@@ -98,7 +98,7 @@ await test('schema：整体校验失败返回 config.invalid 且给首条原因'
 // ── 2. 发现与开关 ────────────────────────────────────────────────────────
 const logs = [];
 const host = createModuleHost({
-  pluginVersion: '0.7.23',
+  pluginVersion: '1.0.0',
   log: (...args) => logs.push(args.join(' ')),
   core: {},
   getConfig: () => ({}),
@@ -165,7 +165,7 @@ await test('依赖：用户模块声明不存在的依赖 → 启用报 blocker 
   }), 'utf8');
   fs.writeFileSync(path.join(userDir, 'index.js'), 'export async function setup() {}\n', 'utf8');
 
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   const blockers = fresh.blockers('dep-demo');
   assert.ok(blockers.some((b) => b.code === 'module.missing-dep'), `应报 missing-dep：${JSON.stringify(blockers)}`);
   let threw = null;
@@ -182,7 +182,7 @@ await test('依赖：被依赖方禁用时拒绝停用', async () => {
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, name: id, apiVersion: 1, deps, defaultEnabled: true }), 'utf8');
     fs.writeFileSync(path.join(dir, 'index.js'), 'export async function setup() {}\n', 'utf8');
   }
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   let threw = null;
   try { await fresh.setEnabled('base-mod', false); } catch (error) { threw = error; }
   assert.ok(threw instanceof ModuleError, `应拒绝停用被依赖的模块（dependents=${JSON.stringify(fresh.dependentsOf('base-mod'))}）`);
@@ -191,7 +191,7 @@ await test('依赖：被依赖方禁用时拒绝停用', async () => {
 
 await test('权限：未申请的 core 能力调用抛 module.permission', () => {
   const guarded = createModuleHost({
-    pluginVersion: '0.7.23',
+    pluginVersion: '1.0.0',
     getConfig: () => ({}),
     core: { qq: { config: () => ({ ok: true }) } },
   });
@@ -206,7 +206,7 @@ await test('权限：未申请的 core 能力调用抛 module.permission', () =>
 
 // ── 3. 启停生命周期（不依赖 QQ）───────────────────────────────────────────
 await test('start/stop：voice 起得来、注册了路由、停得掉', async () => {
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   await fresh.start('voice');
   assert.equal(fresh.isRunning('voice'), true);
   const status = fresh.describe().modules.find((m) => m.id === 'voice');
@@ -216,7 +216,7 @@ await test('start/stop：voice 起得来、注册了路由、停得掉', async (
 });
 
 await test('模块路由：未命中的子路径返回 route.not-found（JSON）', async () => {
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   await fresh.start('voice');
   const res = {
     statusCode: 0,
@@ -253,13 +253,13 @@ await test('registerTool：坏定义给结构化错误，不静默通过', async
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id: 'bad-tool', name: '坏工具模块', apiVersion: 1, defaultEnabled: true }), 'utf8');
   fs.writeFileSync(path.join(dir, 'index.js'), "export async function setup(ctx) { ctx.registerTool({ name: 'X', description: '', handler: async () => 'x' }); }\n", 'utf8');
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   await fresh.start('bad-tool').catch(() => { /* 有的版本会 rethrow，有的只记 lastError */ });
   assert.equal(fresh.describe().modules.find((m) => m.id === 'bad-tool')?.lastError?.code, 'module.tool-name');
 });
 
 await test('registerTool：进 definitions、callTool 能执行、停用后立刻拒绝', async () => {
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   await fresh.start('voice');
   const defs = fresh.toolsSnapshot().definitions;
   assert.ok(defs.some((d) => d.name === 'surfcore_voice_status' && d.module === 'voice'), 'voice 的示范工具应进 definitions');
@@ -275,7 +275,7 @@ await test('API_VERSION 不匹配 → blocker 而非崩溃', () => {
   const dir = path.join(STATE_DIR, 'modules.user', 'future-mod');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id: 'future-mod', name: '未来模块', apiVersion: 99 }), 'utf8');
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   assert.ok(fresh.blockers('future-mod').some((b) => b.code === 'module.api-version'));
 });
 
@@ -285,7 +285,7 @@ await test('安装：从目录装进 modules.user，重复安装默认拒，over
   fs.writeFileSync(path.join(src, 'manifest.json'), JSON.stringify({ id: 'install-demo', name: '安装演示', apiVersion: 1 }), 'utf8');
   fs.writeFileSync(path.join(src, 'index.js'), 'export async function setup() {}\n', 'utf8');
   fs.writeFileSync(path.join(src, 'sub', 'extra.txt'), 'x', 'utf8');
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
 
   const first = await fresh.installFromDir(src);
   assert.equal(first.ok, true);
@@ -324,7 +324,7 @@ await test('熔断：handler 连续抛错到上限 → 自动停用并写进 sta
     '',
   ].join('\n'), 'utf8');
 
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   await fresh.start('crash-demo');
   assert.ok(fresh.describe().modules.find((m) => m.id === 'crash-demo')?.routes.includes('GET /boom'), '路由应注册成功');
 
@@ -356,7 +356,7 @@ await test('超时：handler 不返回 → 抛 module.timeout 而不是挂住内
     '',
   ].join('\n'), 'utf8');
 
-  const fresh = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const fresh = createModuleHost({ pluginVersion: '1.0.0', getConfig: () => ({}) });
   await fresh.start('slow-demo');
   const startedAt = Date.now();
   let error = null;

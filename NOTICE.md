@@ -1,12 +1,12 @@
 # NOTICE — 来源、版权与改动说明
 
-**SurfCore-X 0.7.23** 是 `surfcore` 的**非官方修改分支**（unofficial fork），
+**SurfCore-X 1.0.0** 是 `surfcore` 的**非官方修改分支**（unofficial fork），
 与上游作者没有任何隶属、赞助或背书关系。
 
 ## 1. 上游与原始版权
 
 - 上游项目：**surfcore** — https://github.com/Mieksido/surfcore
-- 本分支由上游代码修改而来，版本号沿用 `0.7.23`
+- 本分支从上游 `0.7.23` 分叉；版本线改用 `1.0.0` 起，与上游 `0.7.x` 独立编号，避免被误认为上游新版本
 - 原始版权声明（`LICENSE` 原文，本分支**未修改**该文件）：
 
 ```

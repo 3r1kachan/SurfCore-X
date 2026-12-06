@@ -7,6 +7,34 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 发布规则见 [docs/guides/VERSIONS.md](docs/guides/VERSIONS.md)。
 
+## [1.0.0] - 2026-12-06
+
+**SurfCore-X 的第一个版本。** 从上游 `0.7.23` 分叉，不再跟上游编号，避免混淆。
+
+### 新增
+
+- 模块系统：语音 / B站 / 陪伴 / 记忆搬进 `plugins/surfcore/modules/builtin/`，可整块启用、停用、改配置、重载；
+- 模块自带 MCP 工具：`ctx.registerTool()` → `src/mcp-modules.js` 动态暴露，工具表热刷新；
+- 设置页「模块」标签：分组配置表单、从目录安装 / 重新扫描 / 卸载、熔断状态与日志；
+- `docs/guides/MODULES.md`：写模块的完整契约（manifest / ctx / 事件）。
+
+### 变更
+
+- 内核 `lib/index.js` 4165 → 3350 行：`handleVoice` / `handleBili` / `handlePet` / `handleMc` 全部搬进模块；
+- 老 `extensions/` 扩展标为「仅兼容」，示例迁到 `modules/examples/`；
+- 界面展示名统一为 SurfCore-X（内部包名与插件 id 仍是 `surfcore`）。
+
+### 修复
+
+- 工具白名单文案会误导模型（拼错服务器名→「不在 preset 白名单」→无限重试），改为拼写建议；
+- `config.json` 默认值覆盖界面开关（#98）；
+- 模块路由超时与连续崩溃自动停用（#97）。
+
+### 合规
+
+- 移除上游自带的 24 张设置页截图（含第三方真实账号）；
+- `plugins/surfcore/tools/docs/*.md` 补 CC BY-NC 4.0 署名，并在 NOTICE 声明不适用 MIT。
+
 ## [0.7.23] - 2026-10-31
 
 ### 新增（Phase 0A：上下文/成本遥测，只测量）
