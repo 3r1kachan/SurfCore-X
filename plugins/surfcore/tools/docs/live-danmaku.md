@@ -360,7 +360,7 @@ curl 'https://api.live.bilibili.com/xlive/web-room/v1/dM/GetDMConfigByGroup?room
 | medal | array | 粉丝勋章信息? | 格式不明 |
 | title | array | 标题? | 格式不明 |
 | user_level | array | 用户等级信息? | 格式不明 |
-| rank | num | 排名? | [用户空间详细信息](../user/info.md#获取用户详细信息) |
+| rank | num | 排名? | 用户空间详细信息 |
 | teamid | num |  | |
 | rnd | str | 随机数种子? |  |
 | user_title | str | 用户头衔? |格式不明|
@@ -1757,7 +1757,7 @@ curl 'https://api.live.bilibili.com/xlive/web-room/v1/dM/AjaxSetConfig' \
 
 `data.mode_info` 对象:
 
-基本上与[直播间信息流#弹幕 (DANMU_MSG)](message_stream.md#弹幕-danmu_msg)的`info[0][15]`对象相同。
+基本上与直播间信息流#弹幕 (DANMU_MSG)的`info[0][15]`对象相同。
 
 **示例：**
 
