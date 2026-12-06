@@ -242,6 +242,16 @@ node plugins/SurfCore-X/scripts/test-modules-route.mjs  # 模块路由接管（9
 
 ---
 
+## 合规、免责与边界
+
+- **平台规则**：本插件通过 SnowLuma 收发 QQ 消息、通过 B 站网页接口操作 B 站账号。
+  这类自动化通常不符合平台服务条款，账号可能被限制或封禁——风险由使用者承担。
+- **不要**用它做绕过风控、批量骚扰、刷量、规避审核之类的事；发现被平台处罚与本项目无关。
+- **非商业内容**：`plugins/surfcore/tools/docs/` 下的 B 站接口文档来自
+  [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)（CC BY-NC 4.0），
+  不适用本仓库的 MIT 许可；商业用途请先删除该目录。
+- **第三方运行时**：SnowLuma 为专有软件，本仓库不分发其代码，需自行安装并遵守其 EULA。
+- **素材**：仓库不含任何第三方插画/角色图；设置页截图也已移除（原图含真实账号信息）。
 ## 许可与来源
 
 - 本分支：**MIT**，见 [LICENSE](LICENSE)。

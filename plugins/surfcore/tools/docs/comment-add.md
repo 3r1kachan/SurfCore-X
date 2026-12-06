@@ -1,3 +1,9 @@
+<!--
+本文档摘自 bilibili-API-collect：https://github.com/SocialSisterYi/bilibili-API-collect
+原许可：Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0，署名—非商业性使用）。
+**本文件不适用本仓库根目录的 MIT 许可**；再分发时请保留本段说明与 NOTICE.md 的相关小节。
+本仓库的改动：仅把指向上游仓库其它文件的相对链接改为纯文本，正文内容未改。
+-->
 # 评论区操作
 
 ## 发表评论
