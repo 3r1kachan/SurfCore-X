@@ -62,14 +62,14 @@
 - 五个模块各增 `feature.js`：`voice` 9.9KB、`bili` 16.2KB、`pet` 6.4KB、`游戏模块` 3.9KB、`memory` 3.0KB；`index.js` 里 `ctx.routeTop('ANY', '/xxx', …)` 接管。
   - `voice`/`bili`/`pet` 用工厂 `createXFeature({ apiPrefix, shared })`（内部 `const currentDshUrl = () => env.dshUrl()`、`const getConfig = () => env.shared.config`，每次重读，不缓存）。
   - `游戏模块` 是模块级函数，API 前缀由 `setApiPrefix(ctx.apiPrefix)` 注入（原本是闭包常量）。
-- `qq-tool-restrict.mjs` 不用改（第一版已读 `tools.json` 的 `denied`），验证时确认 `denied` 仍含 `mcp__游戏服务器__`。
+- `qq-tool-restrict.mjs` 不用改（第一版已读 `tools.json` 的 `denied`），验证时确认 `denied` 仍含 `mcp__游戏模块__`。
 - 为什么选这条：不动的部分最多（`store.js` / `paths.js` / `bridge.js` / `http-guard.js` 全部照旧），且「停用模块 = 路由不存在」这一条对用户是可见的强语义。
 
 ## 验证
 
 - `node plugins/surfcore/scripts/test-modules.mjs` → **17 项全部通过**
 - `node plugins/surfcore/scripts/test-modules-route.mjs` → **9 通过 / 0 失败**（含 `/api/memoryx` 不误抢、未搬模块不抢路径、停止后不再接管）
-- `node _smoke.cjs`（`<工作区>\_dev\_smoke.cjs`）→ 12 项全过：5 个模块 start 成功、`topRoutes` 都在、`denied` 含 `mcp__游戏服务器__`、基础白名单仍在
+- `node _smoke.cjs`（`<工作区>\_dev\_smoke.cjs`）→ 12 项全过：5 个模块 start 成功、`topRoutes` 都在、`denied` 含 `mcp__游戏模块__`、基础白名单仍在
 - `node _smoke2.cjs` 真调用：`/api/memory` → **200**、`/api/pet/status` → 405（只收 POST）、`/api/voice/tts-check` → 401（控制台令牌）、`/api/mc/status` → **200**（`agent.pid=0, alive=false`）
 - 回归：`test-setup-dsh-idempotent` / `test-greeting` / `test-memory-card` / `test-self-identity` / `test-identity-guard` 全 PASS
 - `node --check` 18 个改动文件 bad=0；插件内 JSON 坏 0

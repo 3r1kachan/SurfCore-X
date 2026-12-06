@@ -68,13 +68,13 @@ const keywords = (list) => list.map((item) => item.keyword);
   const inputs = [
     { text: 'DeepSeek 插件', source: 'history', weight: 3 },
     { text: 'DeepSeek 教程', source: 'history', weight: 3 },
-    { text: '示例UP主 视频', source: 'history', weight: 3 },
-    { text: '示例UP主 合集', source: 'history', weight: 3 },
+    { text: '蓝色大肥鱼 视频', source: 'history', weight: 3 },
+    { text: '蓝色大肥鱼 合集', source: 'history', weight: 3 },
     { text: '猫咪 日常', source: 'history', weight: 3 },
     { text: '猫咪 合集', source: 'history', weight: 3 },
     { text: '猫咪 视频', source: 'history', weight: 3 },
   ];
-  const result = keywords(rankPreferenceCandidates(inputs, { existing: ['DeepSeek', '示例UP主'], limit: 20 }));
+  const result = keywords(rankPreferenceCandidates(inputs, { existing: ['DeepSeek', '蓝色大肥鱼'], limit: 20 }));
   assert.equal(result.some((word) => word.toLowerCase() === 'deepseek'), false, '已有偏好不应重复推荐');
   assert.equal(result.includes('大肥鱼'), false, '被已有长词覆盖的短词也不再推荐');
   assert.ok(result.includes('猫咪'), '不在已有列表里的词照常推荐');

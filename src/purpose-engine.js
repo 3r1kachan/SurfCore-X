@@ -62,9 +62,21 @@ function clampInt(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+/**
+ * 按码点安全截断：不把代理对（emoji）劈成孤立高位代理，否则发给模型会被拒。
+ * 本文件零 import，所以这里自带一份最小实现（等价于 src/safe-text.js 的 sliceHead）。
+ */
+function cutSafe(text, max) {
+  const s = String(text ?? '');
+  let i = Math.max(0, Math.min(Number(max) || 0, s.length));
+  const code = s.charCodeAt(i - 1);
+  if (code >= 0xd800 && code <= 0xdbff) i -= 1;
+  return s.slice(0, i);
+}
+
 function clip(text, max = 120) {
   const s = String(text ?? '').replace(/\s+/g, ' ').trim();
-  return s.length > max ? `${s.slice(0, max)}…` : s;
+  return s.length > max ? `${cutSafe(s, max)}…` : s;
 }
 
 /** 群聊素材里常带 QQ 号；给主人看的摘要不带号，只留事。 */
@@ -911,7 +923,7 @@ function cleanTopic(text, max = 24) {
     .replace(/(怎么玩|怎么样|是什么|好不好|在哪|多少钱|干什么|是什么样)$/g, '')
     .replace(/[，。！？；、,.!?;:~～]+$/g, '')
     .trim();
-  return s.length > max ? `${s.slice(0, max)}…` : s;
+  return s.length > max ? `${cutSafe(s, max)}…` : s;
 }
 
 /** 从一句话/标题里抽一个可复述的「那件事」——模板里要用它，不能只写「那个东西」。 */

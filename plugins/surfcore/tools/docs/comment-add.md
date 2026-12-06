@@ -1,9 +1,3 @@
-<!--
-本文档摘自 bilibili-API-collect：https://github.com/SocialSisterYi/bilibili-API-collect
-原许可：Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0，署名—非商业性使用）。
-**本文件不适用本仓库根目录的 MIT 许可**；再分发时请保留本段说明与 NOTICE.md 的相关小节。
-本仓库的改动：仅把指向上游仓库其它文件的相对链接改为纯文本，正文内容未改。
--->
 # 评论区操作
 
 ## 发表评论
@@ -19,7 +13,7 @@
 | 参数名     | 类型 | 内容                     | 必要性         | 备注                                                         |
 | ---------- | ---- | ------------------------ | -------------- | ------------------------------------------------------------ |
 | access_key | str  | APP登录Token             | APP方式必要    |                                                              |
-| type       | num  | 评论区类型代码           | 必要           | **类型代码见表**                 |
+| type       | num  | 评论区类型代码           | 必要           | **[类型代码见表](readme.md#评论区类型代码)**                 |
 | oid        | num  | 目标评论区id             | 必要           |                                                              |
 | root       | num  | 根评论rpid               | 非必要         | 二级评论以上使用                                             |
 | parent     | num  | 父评论rpid               | 非必要         | 二级评论同根评论id<br />大于二级评论为要回复的评论id         |
@@ -54,8 +48,8 @@
 | root_str       | str                           | 根评论rpid     | 字串格式                                                     |
 | parent         | num                           | 回复父评论rpid | 若为一级评论则为0<br />若为二级评论则为根评论id<br />大于二级评论为上一级评论id |
 | parent_str     | str                           | 回复父评论rpid | 字串格式                                                     |
-| emote          | obj                           | 表情转义符信息 | 对象定义见表                       |
-| reply          | 有效时：obj<br />无效时：null |                | 对象定义见表                       |
+| emote          | obj                           | 表情转义符信息 | [对象定义见表](readme.md#评论条目对象)                       |
+| reply          | 有效时：obj<br />无效时：null |                | [对象定义见表](readme.md#评论条目对象)                       |
 
 **示例：**
 
@@ -245,7 +239,7 @@ curl 'https://api.bilibili.com/x/v2/reply/add' \
 | 参数名     | 类型 | 内容                     | 必要性         | 备注                                         |
 | ---------- | ---- | ------------------------ | -------------- | -------------------------------------------- |
 | access_key | str  | APP登录Token             | APP方式必要    |                                              |
-| type       | num  | 评论区类型代码           | 必要           | **类型代码见表** |
+| type       | num  | 评论区类型代码           | 必要           | **[类型代码见表](readme.md#评论区类型代码)** |
 | oid        | num  | 目标评论区id             | 必要           |                                              |
 | rpid       | num  | 目标评论rpid             | 必要           |                                              |
 | action     | num  | 操作代码                 | 非必要         | 默认为0<br />0：取消赞<br />1：点赞          |
@@ -303,7 +297,7 @@ curl 'https://api.bilibili.com/x/v2/reply/action' \
 | 参数名     | 类型 | 内容                     | 必要性         | 备注                                         |
 | ---------- | ---- | ------------------------ | -------------- | -------------------------------------------- |
 | access_key | str  | APP登录Token             | APP方式必要    |                                              |
-| type       | num  | 评论区类型代码           | 必要           | **类型代码见表** |
+| type       | num  | 评论区类型代码           | 必要           | **[类型代码见表](readme.md#评论区类型代码)** |
 | oid        | num  | 目标评论区id             | 必要           |                                              |
 | rpid       | num  | 目标评论rpid             | 必要           |                                              |
 | action     | num  | 操作代码                 | 非必要         | 默认为0<br />0：取消踩<br />1：点踩          |
@@ -361,7 +355,7 @@ curl 'https://api.bilibili.com/x/v2/reply/hate' \
 | 参数名     | 类型 | 内容                     | 必要性         | 备注                                         |
 | ---------- | ---- | ------------------------ | -------------- | -------------------------------------------- |
 | access_key | str  | APP登录Token             | APP方式必要    |                                              |
-| type       | num  | 评论区类型代码           | 必要           | **类型代码见表** |
+| type       | num  | 评论区类型代码           | 必要           | **[类型代码见表](readme.md#评论区类型代码)** |
 | oid        | num  | 目标评论区id             | 必要           |                                              |
 | rpid       | num  | 目标评论rpid             | 必要           |                                              |
 | csrf       | str  | CSRF Token（位于cookie） | Cookie方式必要 |                                              |
@@ -417,7 +411,7 @@ curl 'https://api.bilibili.com/x/v2/reply/del' \
 | 参数名     | 类型 | 内容                     | 必要性         | 备注                                         |
 | ---------- | ---- | ------------------------ | -------------- | -------------------------------------------- |
 | access_key | str  | APP登录Token             | APP方式必要    |                                              |
-| type       | num  | 评论区类型代码           | 必要           | **类型代码见表** |
+| type       | num  | 评论区类型代码           | 必要           | **[类型代码见表](readme.md#评论区类型代码)** |
 | oid        | num  | 目标评论区id             | 必要           |                                              |
 | rpid       | num  | 目标评论rpid             | 必要           |                                              |
 | action     | num  | 操作代码                 | 非必要         | 默认为0<br />0：取消置顶<br />1：设为置顶    |
@@ -473,7 +467,7 @@ curl 'https://api.bilibili.com/x/v2/reply/top' \
 | 参数名     | 类型 | 内容                     | 必要性         | 备注                                         |
 | ---------- | ---- | ------------------------ | -------------- | -------------------------------------------- |
 | access_key | str  | APP登录Token             | APP方式必要    |                                              |
-| type       | num  | 评论区类型代码           | 必要           | **类型代码见表** |
+| type       | num  | 评论区类型代码           | 必要           | **[类型代码见表](readme.md#评论区类型代码)** |
 | oid        | num  | 目标评论区id             | 必要           |                                              |
 | rpid       | num  | 目标评论rpid             | 必要           |                                              |
 | reason     | num  | 举报类型                 | 必要           | **类型代码见下表**                           |

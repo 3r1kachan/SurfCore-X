@@ -22,6 +22,19 @@ import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-p
 import { SENSITIVE_RE } from './sensitive.js';
 import { looksLikeUnfinished } from './v2-wait.js';
 import { assertJudgePreset, createWakeGate, normalizeGateConfig } from './wake-gate.js';
+import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy } from './group-policy.js';
+import { isSpamCommandText } from './command-spam.js';
+import { hasStrictDirectUnread, isHardDirectWakeReason } from './wake-policy.js';
+import { isJunkMessage } from './wake-filter.js';
+import { batchWindowFor } from './wake-batch.js';
+import { buildHandoffBlock, handoffIsUseful, normalizeRolloverConfig, shouldRollSession } from './session-rollover.js';
+import { createOutbox } from './outbox.js';
+import { catalogChoices, pickCatalogFallback } from './model-options.js';
+import { defaultSelectionOf, effectiveChatModel } from './dsh-model-follow.js';
+import { dedupeSessionMappings } from './session-map.js';
+import { planClose } from './action-planner.js';
+import { buildContextSnapshot } from './context-snapshot.js';
+import { checkProfileMcp, presetMismatch } from './dsh-health.js';
 import { compactModelMessage } from './qq-model-view.js';
 import {
   historyWatermark, normalizeHistoryConfig,
@@ -199,14 +212,21 @@ function normalizeModeInput(value) {
  * 写哪读哪：`user` 里有显式值就用它，否则回退 `value`（从没写过时 `user` 是空对象，
  * 老行为不变；DSH 以后修好热更新也继续正确）。
  */
-function settingFromDshNamespace(ns, key) {
-  if (!ns || typeof ns !== 'object') return undefined;
-  for (const layer of [ns.user, ns.value]) {
-    if (!layer || typeof layer !== 'object' || Array.isArray(layer)) continue;
-    if (Object.prototype.hasOwnProperty.call(layer, key) && layer[key] !== undefined) return layer[key];
+  function settingFromDshNamespace(ns, key) {
+    if (!ns || typeof ns !== 'object') return undefined;
+    for (const layer of [ns.user, ns.value]) {
+      if (!layer || typeof layer !== 'object' || Array.isArray(layer)) continue;
+      // schemastery 3.18.3+ 会把值包成 volatile：{ get() }，必须拆包再比较。
+      if (!Object.prototype.hasOwnProperty.call(layer, key)) continue;
+      const value = layer[key];
+      if (value === undefined) continue;
+      if (value && typeof value.get === 'function') {
+        try { return value.get(); } catch { return undefined; }
+      }
+      return value;
+    }
+    return undefined;
   }
-  return undefined;
-}
 
 // 读取 JSON 文件并容错：Windows 下常见 UTF-8 BOM（\uFEFF）会令 JSON.parse 失败。
 // required=true 时文件缺失或解析失败直接抛错（用于启动必需配置，fail-fast）。
@@ -283,6 +303,48 @@ function atomicWriteJson(file, obj) {
  * 对照表，guard 再按 sessionId 查最近发言人是不是 ownerQQ。
  */
 const WAKE_REQUESTER_FILE = path.join(STATE_DIR, 'wake-requester.json');
+
+// 群分层策略（2026-12-06 从上游 0.8.x 移植）：小群积极，大群只认点名。
+// 存在 state/group-policy.json，一次读盘后按 mtime 缓存，控制台保存后立刻生效。
+const GROUP_POLICY_FILE = path.join(STATE_DIR, 'group-policy.json');
+
+/** 只有"连接断了"才值得排队补发；内容被策略拦下的不要留在队列里反复撞。 */
+function isConnectionSendError(error) {
+  const text = String(error?.message ?? error ?? '');
+  return /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|socket hang up|network|timeout|timed out|aborted|未连接|WS 未连接|not connected|closed/i.test(text);
+}
+
+/** 出站暂存：SnowLuma / OneBot 掉线时先把要发的话收起来，账号上线边沿再补发。 */
+const outbox = createOutbox({
+  file: path.join(STATE_DIR, 'outbox.json'),
+  isConnectionError: isConnectionSendError,
+  send: async (entry) => {
+    await onebotSend(entry.kind, entry.id, entry.text, entry.replyToMessageId, entry.atUserId);
+  },
+  log: (...args) => log(...args),
+});
+let groupPolicyCache = { key: '', value: normalizeGroupPolicy(DEFAULT_GROUP_POLICY) };
+function readGroupPolicy() {
+  try {
+    const stat = fs.statSync(GROUP_POLICY_FILE);
+    const key = `${stat.mtimeMs}:${stat.size}`;
+    if (groupPolicyCache.key === key) return groupPolicyCache.value;
+    const raw = JSON.parse(fs.readFileSync(GROUP_POLICY_FILE, 'utf8'));
+    groupPolicyCache = { key, value: normalizeGroupPolicy(raw) };
+    return groupPolicyCache.value;
+  } catch {
+    return normalizeGroupPolicy(DEFAULT_GROUP_POLICY);
+  }
+}
+function writeGroupPolicy(next) {
+  const value = normalizeGroupPolicy(next);
+  atomicWriteJson(GROUP_POLICY_FILE, value);
+  groupPolicyCache = { key: '', value };
+  return value;
+}
+// 群元信息缓存：群号 -> { memberCount, name, ts }。10 分钟内复用，超期才回源。
+const groupMetaCache = new Map();
+
 function recordWakeRequester(sessionId, key, qq) {
   if (!sessionId) return;
   let doc = { version: 1, bySession: {} };
@@ -926,6 +988,7 @@ function loadConfig() {
       autoReplyCheckMs: 30000,
       agentPreset: 'qq-chat-v2',
       provideRecommendations: true,
+      ignoreSpamCommands: true,       // 群里 #短指令（#sl 等）非主人不唤醒；false 关闭过滤
       tools: {
         getPrompt: true,
         getUnread: true,
@@ -3459,6 +3522,30 @@ async function main() {
   const markReadCalledKeys = new Set();
   const wakeConfigMissCount = new Map();
   const reverse = new Map(); // sessionId -> conv key
+  // 启动审计：多个 QQ 会话不能共用同一个 DSH sessionId，否则上下文会串成「一个会话」。
+  const sessionAudit = dedupeSessionMappings(state.sessions);
+  if (sessionAudit.removed.length) {
+    for (const key of sessionAudit.removed) {
+      delete state.sessions[key];
+      delete state.sessionPolicies[key];
+    }
+    saveState();
+    const message = `检测到 ${sessionAudit.duplicates.length} 个 sessionId 被多个 QQ 会话共用，已删除 ${sessionAudit.removed.length} 条映射；这些会话下一条消息会重建独立会话。`;
+    log(`⚠️ ${message}`);
+    try {
+      gateEvents.record({
+        gate: 'session',
+        kind: 'fault',
+        event: 'session-map-duplicate',
+        action: 'repaired',
+        reason: { code: 'SESSION_MAP_DUPLICATE', message },
+        impact: '修复前这些群/私聊会共享同一段 DSH 上下文；修复后会各自重建。',
+        recommendation: '无需操作；如仍看到同一会话，检查 DSH 侧是否把多个 key 指到同一 sessionId。',
+      });
+    } catch (error) {
+      log(`[session] 记录重复会话审计失败：${error?.message ?? error}`);
+    }
+  }
   for (const [key, sessionId] of Object.entries(state.sessions)) reverse.set(sessionId, key);
   // 新版 DSH 事件流需要显式 follow；启动时为已持久化的 QQ 会话补上。
   for (const sessionId of Object.values(state.sessions)) api.events.follow(sessionId);
@@ -3856,6 +3943,138 @@ async function main() {
     })();
   }
 
+  /**
+   * DSH 健康审计（只报告，不擅自重建会话）：
+   *   ① profile 里的 MCP 注册被升级摘掉 → 新会话拿不到 qq_* 工具，机器人只会「收到消息发不出去」。
+   *   ② 会话 preset 与当前配置不一致 → 工具表是建会话时定死的，理论上要重建。
+   * ② 默认**只记事件**；真要让桥接自己退役会话，得显式打开 socialV2.dsh.autoRebuildSession。
+   */
+  async function auditDshHealth(reason = 'dsh-ready') {
+    try {
+      const home = process.env.USERPROFILE || os.homedir();
+      const check = checkProfileMcp(home);
+      if (check.checked > 0 && !check.ok) {
+        const broken = check.broken[0];
+        gateEvents.record({
+          gate: 'dsh', kind: 'fault', event: 'dsh-profile-mcp-missing', action: 'blocked',
+          level: 'L2',
+          reason: { code: 'DSH_PROFILE_MCP_MISSING', message: `profile ${broken?.profile ?? '?'} 缺少 MCP：${(broken?.missing ?? []).join(', ')}` },
+          impact: 'DSH 升级可能摘掉了 surfcore 的 MCP 注册：新会话拿不到 qq_* 工具，机器人收到消息也发不出来。',
+          recommendation: '请在**宿主机终端**运行 node scripts/setup-dsh.mjs <profile>（QQ 会话里的模型没有本地工具权限，跑不了这条）；脚本本身不会重启 DSH，跑完需完全退出并重开 DSH；旧会话可能仍需在控制台重置一次。',
+          confidence: 'confirmed',
+          dedupeKey: 'dsh-profile-mcp-missing',
+          evidence: { manualOnly: true, quote: 'setup-dsh.mjs', checked: check.checked, broken: check.broken.map((b) => b.profile) },
+        });
+        log(`⚠️ DSH profile 缺 MCP（${broken?.profile ?? '?'}）：${(broken?.missing ?? []).join(', ')}；qq_* 工具可能不可用，请重跑 setup-dsh.mjs 并重启 DSH`);
+      }
+    } catch (error) {
+      log(`[dsh-health] profile 检查失败（继续）：${error?.message ?? error}`);
+    }
+    try {
+      const list = unwrap(await withTimeout(api.sessions.list({}), DSH_CONTROL_TIMEOUT_MS, 'sessions.list'), 'session.list');
+      const byId = new Map((list.items ?? []).map((item) => [item.sessionId, item]));
+      const autoRebuild = cfg.socialV2?.dsh?.autoRebuildSession === true;
+      let rebuilt = 0;
+      const details = [];
+      for (const [key, sid] of Object.entries(state.sessions ?? {})) {
+        const item = byId.get(sid);
+        if (!item) continue;
+        const expected = modePreset(key, currentMode, cfg);
+        if (!presetMismatch(expected, item.agentPreset)) continue;
+        details.push({ key, expected: expected ?? '', actual: item.agentPreset });
+        if (autoRebuild) { retireSession(key); rebuilt += 1; }
+      }
+      if (details.length > 0) {
+        gateEvents.record({
+          gate: 'dsh', kind: 'fault', event: 'session-preset-rebuilt', action: autoRebuild ? 'blocked' : 'observed',
+          level: 'L1',
+          reason: { code: 'SESSION_PRESET_MISMATCH', message: `${details.length} 个会话的 preset 与当前配置不一致${autoRebuild ? '，已重建' : '（未自动重建）'}` },
+          impact: autoRebuild
+            ? '旧会话的工具表在创建时定死；重建后会按当前 preset 重新拉 qq_* 工具（上下文会重新开始）。'
+            : '旧会话的工具表在创建时定死；不重建的话，这条会话可能一直调用不到当前 preset 里的工具。',
+          recommendation: '无需操作；若仍没有 qq_* 工具，请在宿主机终端运行 setup-dsh.mjs（QQ 内模型无法执行本地命令），再完全重启 DSH。要桥接自动重建，打开 socialV2.dsh.autoRebuildSession。',
+          confidence: 'confirmed',
+          dedupeKey: 'session-preset-rebuilt',
+          evidence: { manualOnly: true, autoRebuild, rebuilt, details: details.slice(0, 10) },
+        });
+        log(`[dsh-health] preset 不一致的会话 ${details.length} 个（${autoRebuild ? '已重建' : '仅记录'}）：${details.map((d) => d.key).join(', ')}`);
+      }
+    } catch (error) {
+      log(`[dsh-health] 会话审计失败（继续）：${error?.message ?? error}`);
+    }
+  }
+
+  /** 取出「上一次换会话时留下的交接」，取一次就清（避免下一轮重复注入）。 */
+  function consumeHandoffV2(key) {
+    const st = getSocialV2State(key);
+    const block = String(st?.handoffPending ?? '').trim();
+    if (!block) return '';
+    st.handoffPending = '';
+    try { saveSocialV2State(); } catch { /* 状态写失败不影响这一轮 */ }
+    return block;
+  }
+
+  /**
+   * 会话滚动：上下文到阈值就换一个新会话（默认关，`socialV2.context.enabled`）。
+   *
+   * 三条硬约束（照上游 v0.8.9 的教训）：
+   *   ① 不在「这一轮正要投递」时 retireSession——它会轮换 agentToken，而模型手里的提示词
+   *      还是旧 token，结果这一轮回复 403 丢失。所以先记 `rolloverPending`，下一轮投递开始前再换。
+   *   ② 交接块只在「真的换会话」那一轮生成；生成不出来（内容太少）就不注入，宁可没有。
+   *   ③ 换会话后把轮数/token 基线清零，否则下一个会话一开始就判定该滚。
+   */
+  function maybeRollSessionV2(key, { forceRoll = false } = {}) {
+    const sessionId = state.sessions[key];
+    if (!sessionId) return null;
+    const st = getSocialV2State(key);
+    if (!st || st.rolling) return null;
+    const rollCfg = normalizeRolloverConfig(cfg.socialV2?.context ?? {});
+    if (rollCfg.enabled !== true && st.rolloverPending !== true) return null;
+    const contextTokens = Math.max(0, Number(tokenLedger.sessionContextTokens?.(sessionId)) || 0);
+    const totalTokens = Math.max(0, tokenLedger.sessionTotal(sessionId) - (Number(st.sessionBaseTokens) || 0));
+    const wakes = (Number(st.sessionTurns) || 0) + 1;
+    const shouldRoll = st.rolloverPending === true
+      || shouldRollSession({ contextTokens, turns: wakes, config: rollCfg })
+      || (forceRoll && rollCfg.enabled === true);
+    if (!shouldRoll) {
+      st.sessionTurns = wakes;
+      st.sessionTokens = totalTokens;
+      saveSocialV2State();
+      return null;
+    }
+    if (st.rolloverPending !== true && forceRoll !== true) {
+      st.sessionTurns = wakes;
+      st.sessionTokens = totalTokens;
+      st.rolloverPending = true;
+      saveSocialV2State();
+      log(`[rollover] ${key} 上下文 ${contextTokens} / 累计 ${totalTokens} token / ${wakes} 次唤醒，下一轮投递开始前换会话（本轮不轮换，避免 token 失效）`);
+      return { deferred: true, contextTokens, totalTokens, wakes };
+    }
+    st.rolling = true;
+    try {
+      const closureSummary = String(st.closure?.summary ?? '').trim();
+      const block = rollCfg.summary
+        ? buildHandoffBlock({
+          key,
+          recent: Array.isArray(st.recentMessages) ? st.recentMessages : [],
+          closure: closureSummary,
+          config: rollCfg,
+        })
+        : '';
+      st.handoffPending = handoffIsUseful(block) ? block : '';
+      st.sessionTurns = 0;
+      st.sessionTokens = 0;
+      st.sessionBaseTokens = 0;
+      st.rolloverPending = false;
+      saveSocialV2State();
+      retireSession(key);
+      log(`[rollover] ${key} 上下文 ${contextTokens} / 累计 ${totalTokens} token / ${wakes} 次唤醒，换新会话${st.handoffPending ? '（带交接）' : ''}`);
+      return { contextTokens, totalTokens, wakes, handoff: Boolean(st.handoffPending) };
+    } finally {
+      st.rolling = false;
+    }
+  }
+
   function retireSession(key) {
     const sessionId = state.sessions[key];
     delete state.sessions[key];
@@ -4055,6 +4274,8 @@ async function main() {
         dshReady = true;
         lastMode = currentMode;
         log(`DSH 已就绪（模式: ${currentMode}）`);
+        // 升级后自检：MCP 注册还在不在、会话 preset 是否过期（只报告，不擅自重建）。
+        void auditDshHealth('dsh-ready');
         // 每天定时早安（DSH 在线才排定；桥接重启会重新排）
         try { scheduleMorningGreeting(); } catch (error) { log(`[早安] 排定失败：${error?.message ?? error}`); }
         // 在线时每群每小时最多主动 @ 一次
@@ -4413,6 +4634,7 @@ async function main() {
         log(`[history] QQ 账号会话已上线（${source}），检查离线期间的历史消息`);
         void runHistoryCatchUp(`online:${source}`).catch((error) => log(`[history] 上线补历史异常：${error?.message ?? error}`));
       }
+      void outbox.flush(`account-online:${source}`).catch((error) => log(`[outbox] 上线补发异常：${error?.message ?? error}`));
     }
   }
 
@@ -5665,6 +5887,33 @@ async function main() {
           return;
         }
 
+        // ── 开关「QQ 工作区跟随 DSH 默认模型」──────────────────────────────
+        // 默认跟随；关掉就退回 config.json 的 dsh.provider/model（老行为）。
+        if (req.method === 'POST' && url.pathname === '/api/dsh/follow-default') {
+          const body = await readBody();
+          const follow = body?.follow !== false;
+          const configFile = path.join(ROOT, 'config.json');
+          try {
+            // fail-fast：配置损坏时直接报错，绝不覆盖写。
+            const file = readConfigObject(configFile);
+            file.dsh = { ...(file.dsh ?? {}), followDefaultModel: follow };
+            atomicWriteJson(configFile, file);
+          } catch (error) {
+            sendJson({
+              ok: false,
+              code: 'config-write-failed',
+              error: `保存失败：${error?.message ?? error}`,
+              hint: `手动把 ${configFile} 里的 dsh.followDefaultModel 改成 ${follow}，或检查该文件是否只读`,
+            }, 500);
+            return;
+          }
+          cfg.dsh = { ...(cfg.dsh ?? {}), followDefaultModel: follow };
+          modelSelectionEpoch += 1;
+          log(`控制台：QQ 工作区${follow ? '跟随' : '不再跟随'} DSH 默认模型（下一条消息生效）`);
+          sendJson({ ok: true, followDefaultModel: follow });
+          return;
+        }
+
         // ── 安全拦截通知设置 ─────────────────────────────────────────────────
         if (req.method === 'GET' && url.pathname === '/api/security') {
           sendJson({
@@ -5954,7 +6203,7 @@ async function main() {
           }
           const isV2 = currentMode === 'reserved2';
           const roleState = readRoleState();
-          const roleLine = roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）\n\n` : '';
+          const roleLine = personaWakeBlockV2(key);
           // 二代必须带会话令牌，否则 AI 调用任何 MCP 状态/发送工具都会被拒。
           let tokenLine = '';
           if (isV2) {
@@ -6386,6 +6635,32 @@ async function main() {
           });
           return;
         }
+        if (req.method === 'GET' && url.pathname === '/api/socialV2/snapshot') {
+          const key = String(url.searchParams.get('key') ?? '').trim();
+          if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
+          if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
+          if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
+          if (req.headers['x-agent-token'] && !v2ToolEnabled('getSnapshot')) { sendJson({ ok: false, error: '工具未启用：qq_get_context_snapshot' }, 403); return; }
+          const include = String(url.searchParams.get('include') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+          const st = getSocialV2State(key);
+          const configured = cfg.socialV2?.snapshot ?? {};
+          const caps = {
+            unread: url.searchParams.get('unreadLimit') ?? configured.unread,
+            recent: url.searchParams.get('recentLimit') ?? configured.recent,
+            activeMembers: url.searchParams.get('activeLimit') ?? configured.activeMembers,
+            textChars: url.searchParams.get('textChars') ?? configured.textChars,
+          };
+          const snapshot = buildContextSnapshot({
+            key,
+            st,
+            groupName: groupProfile(key, st).name || '',
+            include,
+            caps,
+            afterSeq: Number(url.searchParams.get('afterSeq') ?? 0) || 0,
+          });
+          sendJson({ ...snapshot, ...(unreadNoticeV2(st) || {}) });
+          return;
+        }
         if (req.method === 'GET' && url.pathname === '/api/socialV2/unread') {
           const key = String(url.searchParams.get('key') ?? '').trim();
           const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 30));
@@ -6658,6 +6933,46 @@ async function main() {
             });
           }
           sendJson({ ok: true, conversations: list });
+          return;
+        }
+        // 群分层策略：读当前策略 + 每个群的画像；POST 保存后立刻生效（不用重启桥接）。
+        if (url.pathname === '/api/socialV2/group-policy') {
+          if (req.method === 'GET') {
+            const policy = readGroupPolicy();
+            const groups = [];
+            for (const [groupKey, groupSt] of socialV2.conversations) {
+              if (!String(groupKey).startsWith('group:')) continue;
+              const gid = String(groupKey).split(':')[1];
+              await ensureGroupMeta(gid);
+              const profile = groupProfile(groupKey, groupSt);
+              groups.push({
+                key: groupKey,
+                name: profile.name || '',
+                memberCount: profile.memberCount || 0,
+                activityCount: profile.activityCount || 0,
+                tier: profile.tier,
+                source: profile.source,
+                override: policy.overrides[groupKey] || 'auto',
+              });
+            }
+            groups.sort((a, b) => (b.memberCount || 0) - (a.memberCount || 0));
+            sendJson({ ok: true, policy, groups });
+            return;
+          }
+          if (req.method === 'POST') {
+            const body = await readBody();
+            const current = readGroupPolicy();
+            const next = normalizeGroupPolicy({
+              ...current,
+              ...(body && typeof body === 'object' ? body : {}),
+              overrides: body?.overrides && typeof body.overrides === 'object' ? body.overrides : current.overrides,
+            });
+            const saved = writeGroupPolicy(next);
+            log(`控制台：群分层策略已保存（开关 ${saved.enabled ? '开' : '关'}，大群阈值 ${saved.largeThreshold} 人，覆盖 ${Object.keys(saved.overrides).length} 个群）`);
+            sendJson({ ok: true, policy: saved });
+            return;
+          }
+          sendJson({ ok: false, code: 'group-policy.method', error: '只支持 GET/POST', hint: '刷新设置页后重试' }, 405);
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/socialV2/wake') {
@@ -10031,10 +10346,19 @@ async function main() {
           assertSendAllowed();
           await onebotSend(kind, id, msg, useReply, useAt);
           sent.push(msg);
+          try { outbox.markSent(kind, id, msg); } catch { /* 队列清理失败不该影响发送 */ }
         })
         .catch((error) => {
           log(`QQ 发送失败 (${key}):`, error?.message ?? error);
           failed.push(error);
+          if (isConnectionSendError(error)) {
+            try {
+              const queued = outbox.push(kind, id, msg, { replyToMessageId: useReply, atUserId: useAt });
+              if (queued) log(`[outbox] 连接不可用，已暂存 1 条（${key}），账号上线后补发`);
+            } catch (queueError) {
+              log(`[outbox] 暂存失败：${queueError?.message ?? queueError}`);
+            }
+          }
         });
       if (i < delays.length) {
         const d = delays[i];
@@ -10102,15 +10426,83 @@ async function main() {
   // 返回 'applied' | 'not-found' | 'failed'。
   // 'not-found' 表示 DSH 侧会话已经不存在（DSH 重启、异常退出、归档竞态），
   // 本地映射已失效，调用方必须退役重建，否则每条消息都会对着一个不存在的会话重试。
+  /**
+   * QQ 工作区该用哪个模型：默认跟随 DSH 默认模型（设置 → 模型），
+   * 读不到默认或用户关掉 dsh.followDefaultModel 才退回 config.json 的 provider/model。
+   */
+  async function resolveChatModel() {
+    const followDefault = cfg.dsh?.followDefaultModel !== false;
+    let defaultSelection = null;
+    let defaultError = null;
+    if (followDefault) {
+      try {
+        if (!modelCatalogInFlight) {
+          modelCatalogInFlight = withTimeout(fetchModelCatalog(), 3000, 'session/modelCatalog')
+            .finally(() => { modelCatalogInFlight = null; });
+        }
+        const catalog = unwrap(await modelCatalogInFlight, 'session/modelCatalog');
+        defaultSelection = defaultSelectionOf(catalog);
+      } catch (error) {
+        defaultError = String(error?.message ?? error);
+      }
+    }
+    return effectiveChatModel({
+      followDefault,
+      config: { provider: cfg.dsh?.provider, model: cfg.dsh?.model, reasoningEffort: cfg.dsh?.reasoningEffort },
+      defaultSelection,
+      defaultError,
+    });
+  }
+
+  /** 模型是否支持 reasoningEffort；不支持过的模型记下来，下次直接不带强度。 */
+  const modelsWithoutEffort = new Set();
+
+  let lastDefaultModelError = null;
+
+  function followsDefaultModel() {
+    return cfg.dsh?.followDefaultModel !== false;
+  }
+
+  /** 读 DSH 的默认模型（session/modelCatalog 的 default）。读不到返回 null。 */
+  async function resolveDefaultModel() {
+    // 读不到就返回 null，并把原因写进 lastDefaultModelError（调用方据此给提示，不抛）。
+    lastDefaultModelError = null;
+    try {
+      if (!modelCatalogInFlight) {
+        modelCatalogInFlight = withTimeout(fetchModelCatalog(), 3000, 'session/modelCatalog')
+          .finally(() => { modelCatalogInFlight = null; });
+      }
+      const catalog = unwrap(await modelCatalogInFlight, 'session.modelCatalog');
+      return defaultSelectionOf(catalog);
+    } catch (error) {
+      lastDefaultModelError = String(error?.message ?? error);
+      return null;
+    }
+  }
   async function ensureChatModel(sessionId) {
     const desiredEffort = String(sessionEffort.get(sessionId) || cfg.dsh?.reasoningEffort || REASONING_EFFORT_DEFAULT);
     if (modelAppliedSessions.get(sessionId) === modelSelectionEpoch
         && modelAppliedEffort.get(sessionId) === desiredEffort) return 'applied';
-    const provider = String(cfg.dsh?.provider || 'deepseek-official');
-    const model = String(cfg.dsh?.model || 'deepseek-flash');
-    const effort = desiredEffort;
+    const followDefault = followsDefaultModel();
+    const followed = followDefault ? await resolveDefaultModel() : null;
+    const defaultError = lastDefaultModelError;
+    const chosen = effectiveChatModel({
+      followDefault,
+      config: {
+        provider: cfg.dsh?.provider,
+        model: cfg.dsh?.model,
+        reasoningEffort: cfg.dsh?.reasoningEffort,
+      },
+      defaultSelection: followed,
+      defaultError,
+    });
+    let provider = chosen.provider;
+    let model = chosen.model;
+    let effort = chosen.reasoningEffort || desiredEffort;
+    if (modelsWithoutEffort.has(`${provider}/${model}`)) effort = '';
     let lastError = null;
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
+    let fallbackTried = false;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
         const result = unwrap(await api.sessions.selectModel({ sessionId, provider, model, reasoningEffort: effort }), 'session.selectModel');
         modelAppliedSessions.set(sessionId, modelSelectionEpoch);
@@ -10120,6 +10512,35 @@ async function main() {
       } catch (error) {
         lastError = error;
         log(`设置会话模型失败 ${sessionId}（第 ${attempt}/2 次）: ${error?.message ?? error}`);
+        const reason = String(error?.message ?? error ?? '');
+        if (effort && /does not support reasoning effort/i.test(reason)) {
+          modelsWithoutEffort.add(`${provider}/${model}`);
+          log(`${provider}/${model} does not support reasoning effort，去掉强度重试`);
+          effort = '';
+          continue;
+        }
+        // 配置里的 provider/model 可能属于旧版 DSH（例如 deepseek-official 在 rc.5 已不存在）。
+        // 只在 DSH 明确说模型不可用时，从真实目录挑一个可用项重试一次，别硬撞两次同样的错。
+        if (!fallbackTried && /model-unavailable|select an available model|unknown model|model.*(?:not available|not found|unavailable)/i.test(reason)) {
+          fallbackTried = true;
+          try {
+            if (!modelCatalogInFlight) {
+              modelCatalogInFlight = withTimeout(fetchModelCatalog(), 3000, 'session/modelCatalog')
+                .finally(() => { modelCatalogInFlight = null; });
+            }
+            const catalog = unwrap(await modelCatalogInFlight, 'session.modelCatalog');
+            const choices = catalogChoices(catalog);
+            const alt = pickCatalogFallback(choices.models, provider, model);
+            if (alt) {
+              log(`配置模型 ${provider}/${model} 不可用，回退到目录中的 ${alt.provider}/${alt.model}`);
+              provider = alt.provider;
+              model = alt.model;
+              continue;
+            }
+          } catch (catalogError) {
+            log(`模型不可用，读取 DSH 目录也失败：${String(catalogError?.message ?? catalogError)}`);
+          }
+        }
         if (attempt < 2) await sleep(1000);
       }
     }
@@ -11144,9 +11565,14 @@ async function main() {
     if (st && typeof st === 'object') st.tokenTurnSent = 0;
   }
 
-  function isDirectFishGuardWake(reason) {
+  // 小群恢复原来的积极 direct 语义（question 也算）；大群改用严格策略（见 wake-policy.js）。
+  function isSmallGroupDirectWake(reason) {
     const base = String(reason ?? '').split(':')[0];
     return ['atMention', 'nameMention', 'question', 'poke', 'admin', 'bootstrap'].includes(base);
+  }
+
+  function isDirectFishGuardWake(reason) {
+    return isSmallGroupDirectWake(reason);
   }
 
   function formatParticipationV2(st) {
@@ -11280,6 +11706,18 @@ async function main() {
       throw error;
     }
     const st = getSocialV2State(key);
+    // 收尾前先问行动规划器：刚发失败的话不该再收尾（否则用户永远看不到那句话）。
+    const plan = planClose({ st, sendFailed: lastSendFailed.get(key) === true });
+    if (plan.blocked) {
+      if (plan.code === 'CLOSE_AFTER_SEND_FAILED') {
+        const error = new Error(plan.error);
+        error.statusCode = 409;
+        error.code = plan.code;
+        error.hint = plan.hint;
+        throw error;
+      }
+      return { ok: true, key, ...plan };
+    }
     // 观察窗口：刚说完话的 lingerMs 内不收尾，先让她看一会儿有没有人接话。
     const lingerUntil = Number(st.lingerUntil) || 0;
     if (lingerUntil > Date.now()) {
@@ -11741,7 +12179,7 @@ async function main() {
 
   function purposeContextBlocks() {
     const roleState = readRoleState();
-    const roleLine = roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）` : '';
+    const roleLine = personaWakeBlockV2(key);
     const identityLine = selfIdentityTextV2();
     const adminText = adminPromptLine(true);
     const personaText = purposePersonaText();
@@ -12218,6 +12656,32 @@ async function main() {
    * @param {{manual?:boolean}=} options manual=true（设置页试发）不占用「今天已发」名额
    * @returns {Promise<{ok:boolean, retry?:boolean, reason?:string}>}
    */
+  /** 发送前先问一次 OneBot 能不能发；不能发就别记"已发"，交给排程重试。 */
+  async function probeOneBotSendable() {
+    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+    try {
+      const res = await fetch(`${httpUrl}/get_status`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {}),
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return false;
+      const body = await res.json().catch(() => ({}));
+      if (body?.status !== 'ok' || body?.retcode !== 0) return false;
+      const online = body?.data?.online;
+      const good = body?.data?.good;
+      if (online === false) return false;
+      if (good === false) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function fireMorningGreeting({ manual = false } = {}) {
     const conf = cfg.greetings?.morning;
     if (!conf) return { ok: false, reason: '未配置' };
@@ -12253,6 +12717,12 @@ async function main() {
         }
       }
       return { ok: false, reason };
+    }
+    // 只凭 deliverPrompt 成功就记「今天已发」是错的：SnowLuma 掉线时它照样返回成功。
+    // 先探一次 OneBot 能不能发，不能发就让排程重试，别把当天的名额白白用掉。
+    if (!(await probeOneBotSendable())) {
+      log('[早安] QQ 暂不可发送（OneBot /get_status 不通或状态不 ok），本轮不投递');
+      return { ok: false, retry: true, reason: 'QQ 暂不可发送' };
     }
     if (!dshReady) {
       // 以前这里直接把整天丢掉；现在交给排程重试，DSH 一恢复就能补上。
@@ -12339,9 +12809,17 @@ async function main() {
     }
     let sessionId;
     try {
+      // 上一轮标记的滚动在这里落地：此时提示词还没构建，token 一定是最新的。
+      if (getSocialV2State(key)?.rolloverPending === true) maybeRollSessionV2(key);
       sessionId = await ensureSession(key);
       // 共享会话：记住这一轮属于哪个 QQ 会话，事件回流时按它归属
       activeKeyBySession.set(sessionId, key);
+      // 新会话的 token 基线：滚动判定看「本会话涨了多少」，不是历史累计。
+      const stBase = getSocialV2State(key);
+      if (stBase && !Number(stBase.sessionBaseTokens)) {
+        stBase.sessionBaseTokens = Number(tokenLedger.sessionTotal(sessionId)) || 0;
+        try { saveSocialV2State(); } catch { /* 状态写失败不影响这一轮 */ }
+      }
     } catch (error) {
       if (String(error?.message ?? error).includes('会话创建期间已重置')) {
         enqueueForRetry(key, promptText, opts);
@@ -12359,6 +12837,11 @@ async function main() {
       wakeState = getSocialV2State(key);
       wakeToken = wakeState.agentToken;
       promptText = buildWakePromptV2(key, opts.wakeReason);
+      // 换会话留下的交接块贴在这里：必须在「正文已构建」之后，否则会被重建覆盖掉。
+      {
+        const handoffBlock = consumeHandoffV2(key);
+        if (handoffBlock) promptText += `\n\n${handoffBlock}`;
+      }
       wakeSnapshot = buildWakeSnapshotV2(key);
       if (wakeSnapshot) {
         promptText += `\n\n【本次消息快照】\n${JSON.stringify(wakeSnapshot)}\n以上消息已提供，无需重复查询；partial=true 时用 qq_get_unread_messages(afterSeq=readThroughSeq) 继续读取。先处理当前消息；回复前如需确认后续补充，用 qq_wait_for_messages(purpose="reply") 补足短静默，已安静够久会立即返回，不要先长等。收尾只确认你已处理的 readThroughSeq（本地 seq，非 QQ messageId），传给 qq_mark_read 或 qq_set_wake_config 的 throughSeq；新到消息留待处理。`;
@@ -12785,7 +13268,10 @@ async function main() {
 
   // 按仿真模式取用：先用标题里的 〔一代〕/〔二代〕 标记筛掉另一模式的专属小节，
   // **再**按上限截断——这样另一模式的内容不会白白占掉本次的注入预算。
-  function roleHintForMode(mode, key = '') {
+  function roleHintForMode(mode, key = '', _unused = '', opts = {}) {
+    // personaOnly：唤醒时只要「我是谁」这一层。管理员规则、B站简报、记忆卡都由
+    // buildWakePromptV2 自己按顺序拼，这里再拼一遍就是重复三份、白烧上下文。
+    const personaOnly = opts?.personaOnly === true;
     const core = roleRawContent();
     const sceneId = personaSceneFromKey(key);
     const scene = sceneId ? readPersonaLayerText('scene', sceneId) : '';
@@ -12794,6 +13280,7 @@ async function main() {
       core, scene, daily, mode, maxChars: roleInjectMaxChars, sceneId,
     });
     const base = composed.text || '';
+    if (opts.personaOnly) return base;
     // B站记忆单独追加：不受人格卡 6000 字上限影响（上限只保护角色卡本身）。
     // 这样群友问起 B 站经历时，她知道那就是自己的 B站账号，而不是“另一个人”。
     const biliBrief = cfg.biliBridge?.enabled && cfg.biliBridge?.memory?.enabled !== false
@@ -13542,13 +14029,57 @@ async function main() {
     return text;
   }
 
+  // 群元信息：人数/群名。只在群消息、群策略接口里用，失败不抛、按 0 人处理（视为小群，不误伤）。
+  async function ensureGroupMeta(groupId) {
+    const gid = String(groupId ?? '');
+    if (!gid) return null;
+    const hit = groupMetaCache.get(gid);
+    if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit;
+    try {
+      const info = await bot.getGroupInfo(Number(gid));
+      const meta = {
+        memberCount: Number(info?.member_count ?? info?.memberCount ?? 0) || 0,
+        name: String(info?.group_name ?? info?.groupName ?? '').trim(),
+        ts: Date.now(),
+      };
+      groupMetaCache.set(gid, meta);
+      if (groupMetaCache.size > 100) {
+        for (const [k, v] of groupMetaCache) if (Date.now() - v.ts > 30 * 60 * 1000) groupMetaCache.delete(k);
+      }
+      return meta;
+    } catch {
+      groupMetaCache.set(gid, { memberCount: 0, name: '', ts: Date.now() });
+      return null;
+    }
+  }
+
+  // 群画像：override → 人数 → 近 10 分钟活跃度 → 默认小群。
+  function groupProfile(key, st) {
+    const m = /^group:(\d+)$/.exec(String(key ?? ''));
+    if (!m) return { tier: 'small', large: false, source: 'not-group', memberCount: 0, activityCount: 0 };
+    const meta = groupMetaCache.get(m[1]) || null;
+    const policy = readGroupPolicy();
+    const activityCount = Array.isArray(st?.recentMessages)
+      ? st.recentMessages.filter((msg) => msg && !msg.isSelf && Date.now() - Number(msg.time || 0) <= policy.activeWindowMs).length
+      : 0;
+    const tier = groupTier({ key, memberCount: meta?.memberCount || 0, activityCount, policy });
+    return { ...tier, name: meta?.name || '', memberCount: meta?.memberCount || 0, activityCount };
+  }
+
   function evaluateWakeTriggerV2(key, st, event, kind, textContent, plainContent, quoteTargetIsSelf) {
     if (kind === 'private') return 'private';
     const tr = st.wakeConfig?.triggers ?? {};
+    const groupProfileNow = groupProfile(key, st);
+    const large = groupProfileNow.large;
     // passiveOnly：只被 @ / 叫名字 / 戳一戳唤醒，其余（任意消息、关键词、提问、指定发言者、
     // 概率）一律不醒。2026-11-29 用户要求：S Q M H 群只在对点名叫到时说话。
     const passiveOnly = st.wakeConfig?.passiveOnly === true;
-    if (tr.anyMessage && !passiveOnly) return 'anyMessage';
+    // 灌水判断（wake-filter.js）：纯表情/纯标点/复读的"666""哈哈哈"不值得为它烧一次唤醒。
+    // 只影响 anyMessage 这条路，点名叫到、关键词、私聊都照旧。
+    if (tr.anyMessage && !passiveOnly && !large) {
+      if (st.wakeConfig?.junkFilter !== false && isJunkMessage(plainContent)) return null;
+      return 'anyMessage';
+    }
     if (tr.atMention) {
       const atSelf = Array.isArray(event?.message) && event.message.some((seg) => seg?.type === 'at' && String(seg.data?.qq) === String(event?.self_id ?? ''));
       if (atSelf || quoteTargetIsSelf) return 'atMention';
@@ -13572,7 +14103,7 @@ async function main() {
         }
       }
     }
-    if (tr.question && !passiveOnly && isDirectedAtAi(plainContent)) return 'question';
+    if (!large && tr.question && !passiveOnly && isDirectedAtAi(plainContent)) return 'question';
     if (Array.isArray(tr.speakerIds) && tr.speakerIds.length && !passiveOnly) {
       const speakerId = String(event?.user_id ?? event?.sender?.user_id ?? '');
       if (speakerId && tr.speakerIds.some((id) => String(id) === speakerId)) {
@@ -13761,9 +14292,38 @@ async function main() {
   // 用户要求（2026-11-28）：每次发言前必须把角色卡完整读一遍，再自检。
 const ROLE_READ_LINE = '【发言前】按角色卡自检四点：我是谁、和这人什么关系、这轮该什么语气、有没有踩禁忌；过完再发。\n\n';
 
+// 唤醒侧的「随身身份证」：把人格卡正文直接塞进第一条提示，而不是只给一个指针。
+// 只给指针时，模型要先用一次工具调用才「想起自己是谁」，醒来的第一句常常因此跑偏。
+function personaWakeBlockV2(key) {
+  const roleState = readRoleState();
+  let card = '';
+  try {
+    card = roleHintForMode('v2', key, '', { personaOnly: true });
+  } catch (error) {
+    log(`唤醒人格卡组装失败（降级为指针）：${error?.message ?? error}`);
+  }
+  if (!card) {
+    // 没有卡（角色名为空 / 文件读不到）时保持旧行为，至少给个指针。
+    return roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）\n\n` : '';
+  }
+  const name = roleState.role || '（未命名角色）';
+  return `【当前角色】${name}\n${card}\n（完整角色卡 / 场景语气 / 推荐值 / 可用工具：可调用 qq_get_prompt 查看）\n\n`;
+}
+
+// 「你还没收尾」提醒也要带上人格卡：否则这条提醒会以「系统通知」的口吻把角色顶掉，
+// 收尾时的语气变成客服腔。身份 + 令牌 + 提醒三件，缺一样都会让她在这一步出戏。
+function buildWakeReminderPromptV2(key) {
+  const roleLine = personaWakeBlockV2(key);
+  const identityLine = selfIdentityTextV2();
+  const st = getSocialV2State(key);
+  const tokenLine = `【会话令牌】${st.agentToken}（调用二代状态工具时请在参数中带上此令牌）\n\n`;
+  const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+  return `${roleLine}${identityLine}${tokenLine}【提醒】你还没有完成回合收尾。请调用 qq_set_wake_config 设置下一次唤醒条件（例如继续潜水多久、@/名字/关键词/提问/概率/指定成员等），或者调用 qq_mark_read 表示你看过且决定不接。这是为了防止你忘记收尾后进入“永眠”。注意：设置潜水前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成沉睡前观察；等待期间有人说话时查看 newMessages，判断不需要你参与即可收尾。`;
+}
+
 function buildWakePromptV2(key, reason) {
     const roleState = readRoleState();
-    const roleLine = roleState.role ? `【当前角色】${roleState.role}（完整角色卡请调用 qq_get_prompt 查看）\n\n` : '';
+    const roleLine = personaWakeBlockV2(key);
     // B站 记忆简报关掉时（biliBridge.memory.enabled=false），B站 侧的自我锚点会整段消失；
     // 那时补一份自我卡，保证「认得自己的 B站 主页」不依赖记忆同步开关。
     const biliMemoryOn = Boolean(cfg.biliBridge?.enabled) && cfg.biliBridge?.memory?.enabled !== false;
@@ -14271,7 +14831,17 @@ function buildWakePromptV2(key, reason) {
       st.sleepTimer = null;
     }
     st.pendingWakeReason = reason;
-    const batchMs = Math.max(1000, Number(st.wakeConfig?.batchWindowMs) || 8000);
+    const batchFixed = Math.max(1000, Number(st.wakeConfig?.batchWindowMs) || 8000);
+    // 按场景分窗（wake-batch.js）：只有显式打开 batch.enabled 才生效，默认行为一字不变。
+    let batchMs = batchFixed;
+    if (st.wakeConfig?.batch?.enabled) {
+      try {
+        batchMs = Math.max(1000, Number(batchWindowFor(key, reason, st.wakeConfig)) || batchFixed);
+      } catch (error) {
+        log(`[batch] 窗口计算失败，回落 ${batchFixed}ms：${error?.message ?? error}`);
+        batchMs = batchFixed;
+      }
+    }
     st.pendingWakeTimer = setTimeout(() => {
       st.pendingWakeTimer = null;
       const finalReason = st.pendingWakeReason || reason;
@@ -14282,8 +14852,15 @@ function buildWakePromptV2(key, reason) {
       // 判成 NO 时不开这一轮，但消息仍在 unread 里，下次真正唤醒会一起带上。
       void (async () => {
         try {
-          const direct = finalReason === 'atMention' || finalReason === 'private' || String(finalReason ?? '').startsWith('speaker:');
-          if (await gateShouldWake(key, st, finalReason, { direct }) === 'no') {
+          const groupProfileNow = groupProfile(key, st);
+          const directWake = groupProfileNow.large
+            ? (isHardDirectWakeReason(finalReason) || finalReason === 'private'
+              || String(finalReason ?? '').startsWith('speaker:')
+              || hasStrictDirectUnread(st.unread, { selfNickname }))
+            : (isSmallGroupDirectWake(finalReason) || finalReason === 'private'
+              || String(finalReason ?? '').startsWith('speaker:')
+              || fishGuardDirectUnread(st) || fishGuardOwnerUnread(st));
+          if (await gateShouldWake(key, st, finalReason, { direct: directWake }) === 'no') {
             log(`[gate] ${key} 判定不接（${finalReason}），本轮不唤醒；未读保留`);
             return;
           }
@@ -14955,6 +15532,8 @@ function buildWakePromptV2(key, reason) {
   // QQ 消息 → DSH prompt
   async function handleIncoming(kind, id, event, cfg) {
     const key = convKey(kind, id);
+    // 群元信息（人数/群名）异步预热：拿不到就按 0 人算小群，不影响本条消息处理。
+    if (kind === 'group') void ensureGroupMeta(id).catch(() => {});
     if (!modeAllowed(key, kind, id, cfg, currentMode)) {
       logThrottled(`unauth:${key}`, 10 * 60_000, `忽略未授权会话 ${key}（当前模式 ${currentMode}，来自 ${event.user_id}；同类日志 10 分钟内只记一次）`);
       return;
@@ -15185,6 +15764,17 @@ function buildWakePromptV2(key, reason) {
         return;
       }
       // 其余 / 开头内容照常发给 DSH（DSH 的斜杠命令原样执行，如 /model）
+    }
+
+    // 群里被刷屏的 # 短指令（#sl 等）：非主人、不带明确指代的消息直接忽略，
+    // 不入未读、不唤醒。普通话题标签（#B站#）不匹配；owner 与 @/引用 一律放行。
+    if (kind === 'group' && !isOwner && cfg.socialV2?.ignoreSpamCommands !== false
+        && !quoteTargetIsSelf && !isDirectAddress(plainContent, event, kind)
+        && isSpamCommandText(plainContent)) {
+      if (logThrottled(`ignore-command:${key}`, 10 * 60_000, `[command-spam] 忽略 ${key} 的短指令：${plainContent.slice(0, 40)}`)) {
+        appendActivity(`${key} [忽略指令] ${displayName}：${plainContent.slice(0, 80)}（同类 10 分钟内只记一次）`);
+      }
+      return;
     }
 
     // 二代仿真模式（reserved2）：唤醒调度

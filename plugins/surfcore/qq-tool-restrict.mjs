@@ -6,7 +6,6 @@
 //   群聊里即使主人本人说话也不算——文件/截图这种能力只在他自己的私聊窗口里开。
 import fsSync from 'node:fs'
 import pathMod from 'node:path'
-import { fileURLToPath } from 'node:url'
 //
 // 本文件是 surfcore bundle 里的**唯一权威实现**，由 qq-chat / qq-chat-v2 两个
 // agent preset 的 qq-tool-restrict 行共同引用（dsh/agent-presets/<preset>/qq-tool-restrict.mjs
@@ -236,9 +235,7 @@ export const SAFE_TOOL_PREFIXES = Object.freeze([...SAFE_PREFIXES])
 // 这些工具会读整台电脑、改工作区目录、截桌面；只允许主人的私聊会话调用。
 const OWNER_ONLY_PREFIXES = ['mcp__fs__']
 const OWNER_ONLY_EXACT = new Set(['see_now'])
-const SURFCORE_ROOT = process.env.SURFCORE_ROOT
-  ? pathMod.resolve(process.env.SURFCORE_ROOT)
-  : pathMod.resolve(pathMod.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const SURFCORE_ROOT = 'D:\\SurfCore-X\\surfcore'
 const OWNER_GUARD_LOG = pathMod.join(SURFCORE_ROOT, 'state', 'fs-owner-guard.log')
 
 function readOwnerQQ() {

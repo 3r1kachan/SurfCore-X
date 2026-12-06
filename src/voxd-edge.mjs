@@ -1,4 +1,4 @@
-// voxd-edge：本地 TTS 小服务，扮演 voxd 的 /v1/speak/file 契约，但引擎是微软 edge-tts。
+﻿// voxd-edge：本地 TTS 小服务，扮演 voxd 的 /v1/speak/file 契约，但引擎是微软 edge-tts。
 //
 // 为什么要它：桥接（src/bridge.js → src/voice-tts.js）只认 voxd 的 HTTP 契约
 // （POST /v1/speak/file → wav 字节 + X-Duration-Ms），而 voxd 需要装 GPT-SoVITS / 火山语音包
@@ -34,7 +34,7 @@ const PROXY = argOf('proxy', '');
 // 角色名 → edge 音色。她自己的名字给一个年轻女声；别的名字按需加。
 const CHARACTER_VOICE = {
   大肥鱼: 'zh-CN-XiaoyiNeural',
-  'SurfCore-X': 'zh-CN-XiaoyiNeural',
+  SurfCore-X: 'zh-CN-XiaoyiNeural',
   默认: 'zh-CN-XiaoxiaoNeural',
 };
 const DEFAULT_VOICE = argOf('voice', 'zh-CN-XiaoyiNeural');

@@ -53,9 +53,11 @@ function clampInt(value, fallback, min, max) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+import { deepWellFormed, sliceHead } from '../../../src/safe-text.js';
+
 function clip(text, max) {
   const s = String(text ?? '').replace(/\r\n/g, '\n').trim();
-  return s.length > max ? `${s.slice(0, Math.max(1, max - 1))}…` : s;
+  return s.length > max ? `${sliceHead(s, Math.max(1, max - 1))}…` : s;
 }
 
 /** 按句号/问号/感叹号截断到 max 字以内；没有标点就硬截。语音回复必须能一次念完。 */
@@ -615,8 +617,8 @@ export function createPetChatService({ ctx, stateDir, pluginLog = () => {}, toke
     const base = {
       provider: target.provider,
       model: target.model,
-      system: String(system || ''),
-      messages: [{ role: 'user', content: [{ type: 'text', text: String(user || '') }] }],
+      system: deepWellFormed(String(system || '')),
+      messages: [{ role: 'user', content: [{ type: 'text', text: deepWellFormed(String(user || '')) }] }],
       maxTokens: clampInt(maxTokens, 800, 128, 4000),
       temperature: Math.min(2, Math.max(0, Number(temperature) || 1)),
       ...(signal ? { signal } : {}),

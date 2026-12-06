@@ -50,6 +50,15 @@
           "keepDays",
           "maxItems"
         ]
+      },
+      {
+        "title": "检索方式",
+        "note": "向量检索能按语义找回旧事，但要先有 embedding 模型；没配好会自动回落关键词，不会报错。",
+        "fields": [
+          "engine",
+          "embeddingModel",
+          "topK"
+        ]
       }
     ]
   },
@@ -101,6 +110,38 @@
       "default": 50,
       "min": 1,
       "max": 500
+    },
+    "engine": {
+      "type": "enum",
+      "label": "检索方式",
+      "options": [
+        {
+          "value": "keyword",
+          "label": "关键词（默认，零依赖）"
+        },
+        {
+          "value": "vector",
+          "label": "向量（按语义找回，需要 embedding 模型）"
+        }
+      ],
+      "default": "keyword",
+      "hint": "选向量但没配模型时自动回落关键词，状态里会说明原因。"
+    },
+    "embeddingModel": {
+      "type": "string",
+      "label": "embedding 模型",
+      "default": "",
+      "placeholder": "如 bge-small-zh / text-embedding-3-small",
+      "advanced": true,
+      "hint": "留空 = 用本地默认；本地/云端可用型号见 docs/guides/MODULES.md。"
+    },
+    "topK": {
+      "type": "integer",
+      "label": "每次取回几条",
+      "default": 5,
+      "min": 1,
+      "max": 50,
+      "advanced": true
     }
   }
 }

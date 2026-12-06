@@ -351,10 +351,29 @@ const TOOL_CONFIG_FLAGS = {
   qq_set_sticker_remark: 'setStickerRemark',
 };
 const disabledTools = [];
+// 工具面（tool profile）：balanced/compact 把「一次就是几十行」的只读工具藏起来，只留真正干活的那批。
+const TOOL_PROFILE = String(cfg.socialV2?.toolProfile || (cfg.socialV2?.tools?.getSnapshot === false ? 'full' : 'balanced'));
+const PROFILE_HIDDEN = {
+  balanced: new Set([
+    // 读消息的两个工具（unread / recent）**不藏**：藏了 AI 就读不到未读，
+    // 只能靠快照工具，实测会直接报 unknown tool（2026-12-06 真机）。
+    'qq_social_state', 'qq_get_active_members', 'qq_get_my_recent_messages',
+  ]),
+  compact: new Set([
+    'qq_get_unread_messages', 'qq_get_recent_messages', 'qq_social_state',
+    'qq_get_active_members', 'qq_get_my_recent_messages',
+    'qq_get_group_members', 'qq_get_group_history',
+    'qq_list_stickers', 'qq_list_voices',
+  ]),
+};
 {
   const registerTool = server.tool.bind(server);
   server.tool = (name, ...rest) => {
     const flag = TOOL_CONFIG_FLAGS[name];
+    if (TOOL_PROFILE !== 'full' && PROFILE_HIDDEN[TOOL_PROFILE]?.has(name)) {
+      disabledTools.push(`${name}(profile:${TOOL_PROFILE})`);
+      return undefined;
+    }
     if (flag && cfg.socialV2?.tools?.[flag] === false) {
       disabledTools.push(`${name}(${flag})`);
       return undefined;
@@ -565,6 +584,36 @@ server.tool(
       return { content: [{ type: 'text', text: serializeModelData(data) }] };
     } catch (error) {
       return { content: [{ type: 'text', text: `获取未读消息失败：${error?.message ?? error}` }], isError: true };
+    }
+  }
+);
+
+server.tool(
+  'qq_get_context_snapshot',
+  '一次拿齐上下文：未读、最近消息、社交状态、活跃成员。截断会如实标记（textTruncated/truncated），被截断的消息给 detail ref，需要全文再用 qq_get_message_detail。适合「刚醒来看一眼现在什么情况」，比连读三个工具省。',
+  {
+    key: z.string().describe('会话 key，格式 group:群号 或 private:QQ号'),
+    token: z.string().describe('会话令牌（见唤醒提示中的【会话令牌】）'),
+    include: z.string().optional().describe('逗号分隔：unread,recent,social,activeMembers；省略=全部'),
+    unreadLimit: z.number().int().min(1).max(100).optional().describe('未读最多几条'),
+    recentLimit: z.number().int().min(1).max(100).optional().describe('最近消息最多几条'),
+    activeLimit: z.number().int().min(1).max(50).optional().describe('活跃成员最多几个'),
+    textChars: z.number().int().min(20).max(4000).optional().describe('每条正文最多多少字'),
+    afterSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional().describe('只看 seq 大于此水位的未读；从最早未读开始传 0'),
+  },
+  async ({ key, token, include, unreadLimit, recentLimit, activeLimit, textChars, afterSeq }) => {
+    try {
+      const qs = new URLSearchParams({ key });
+      if (include) qs.set('include', include);
+      if (unreadLimit !== undefined) qs.set('unreadLimit', String(unreadLimit));
+      if (recentLimit !== undefined) qs.set('recentLimit', String(recentLimit));
+      if (activeLimit !== undefined) qs.set('activeLimit', String(activeLimit));
+      if (textChars !== undefined) qs.set('textChars', String(textChars));
+      if (afterSeq !== undefined) qs.set('afterSeq', String(afterSeq));
+      const data = await agentApi(`/api/socialV2/snapshot?${qs.toString()}`, { headers: { 'x-agent-token': token } });
+      return { content: [{ type: 'text', text: serializeModelData(data) }] };
+    } catch (error) {
+      return { content: [{ type: 'text', text: `获取上下文快照失败：${error?.message ?? error}` }], isError: true };
     }
   }
 );

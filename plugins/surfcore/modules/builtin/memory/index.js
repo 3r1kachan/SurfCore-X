@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { json, wrap } from '../../../lib/modules/http.js';
+import { vectorMemoryConfig, vectorMemoryPathsNow, vectorMemoryStatusNow } from '../../../lib/vector-memory.js';
 import { handleMemory } from './feature.js';
 
 function dirStats(dir) {
@@ -53,6 +54,33 @@ export async function setup(ctx) {
       bytes: stats.bytes,
       updatedAt: stats.newest ? new Date(stats.newest).toISOString() : null,
       policy: { autoSummary: cfg.autoSummary, minTurns: cfg.minTurns, scope: cfg.scope, keepDays: cfg.keepDays, maxItems: cfg.maxItems },
+    });
+  }));
+  // 检索引擎：向量是「第二引擎」，默认关；配置成 vector 但索引/模型没就绪时如实回落关键词。
+  ctx.route('GET', '/engine', wrap(async (req, res) => {
+    const cfg = ctx.config.get();
+    let status = null;
+    try {
+      status = vectorMemoryStatusNow(vectorMemoryConfig({ engine: cfg.engine, embeddingModel: cfg.embeddingModel, topK: cfg.topK }));
+    } catch (error) {
+      status = { error: String(error?.message ?? error) };
+    }
+    const requested = cfg.engine ?? 'keyword';
+    const ready = Boolean(status?.service?.ok) && Number(status?.indexed ?? 0) > 0;
+    json(res, 200, {
+      ok: true,
+      module: 'memory',
+      requested,
+      effective: requested === 'vector' && !ready ? 'keyword' : requested,
+      reason: requested === 'vector'
+        ? (ready ? 'ok' : (!status?.service?.ok ? `embedding 不可用（${status?.service?.error ?? '未配置'}）` : '索引为空'))
+        : 'keyword-by-config',
+      model: status?.model ?? cfg.embeddingModel ?? '(本地默认)',
+      topK: cfg.topK ?? 5,
+      indexed: Number(status?.indexed ?? 0),
+      paths: (() => { try { return vectorMemoryPathsNow(); } catch { return null; } })(),
+      status,
+      hint: '选向量但没索引时自动用关键词；先用关键词跑通，再切向量。',
     });
   }));
 }

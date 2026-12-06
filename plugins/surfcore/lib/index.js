@@ -28,6 +28,7 @@ import {
   QQ_CONFIG, QQBOT_ROOT, STATE_DIR, UNIFIED_FILE, ensureDirs, findNodeExe, maskPath,
 } from './paths.js';
 import { resolvePersonaFile } from './persona.js';
+import { unwrapSchemaValue } from '../../../src/schema-values.js';
 import { discoverSnowLumaConnection } from '../../../src/snowluma-conn.js';
 import { findSnowLumaInstall as findSnowLumaInstallIn, normalizeSnowLumaInstall, snowLumaMissingReport } from './snowluma-install.js';
 import { buildInstallChecks, installOk, planDoctorFix } from './doctor.js';
@@ -1419,16 +1420,27 @@ async function handleMemoryCardFull(req, res, url) {
   // ── 模式 / ownerQQ ─────────────────────────────────────────────────────
   async function handleMode(req, res) {
     if (req.method === 'GET') {
+      // 上游 0.8.9 起：DSH 的 schema 值可能是仓储对象（带 get()）或分层值，
+      // 直接塞给前端会显示成 [object Object] / 空，必须先拆包。
       let dshSetting = null;
+      let dshMode = null;
+      let dshOwnerQQ = null;
       try {
         const settings = ctx.get('settings');
         if (settings?.describe) {
           const rows = settings.describe({ redactSecrets: true });
           const row = rows.find((item) => item.ns === 'qq-mode');
-          if (row) dshSetting = row.value;
+          if (row) {
+            const raw = row.value;
+            dshSetting = unwrapSchemaValue(raw);
+            if (raw && typeof raw === 'object') {
+              dshMode = unwrapSchemaValue(raw.mode) ?? null;
+              dshOwnerQQ = unwrapSchemaValue(raw.ownerQQ) ?? null;
+            }
+          }
         }
       } catch {}
-      json(res, 200, { ok: true, ...parseModeState(), dshSetting });
+      json(res, 200, { ok: true, ...parseModeState(), dshSetting, dshMode, dshOwnerQQ });
       return;
     }
     const body = JSON.parse(await readBody(req) || '{}');
@@ -1718,7 +1730,35 @@ async function handleMemoryCardFull(req, res, url) {
       // 同名检查只留一条（installChecks 与旧 checks 有重叠，比如"QQ 桥接源码"）。
       const seen = new Set();
       const allChecks = [...install, ...checks].filter((c) => (seen.has(c.name) ? false : (seen.add(c.name), true)));
-      json(res, 200, { ok: allChecks.every((c) => c.ok || c.name.includes('可选')), checks: allChecks, installOk: installOk(install), install: installJob, bridge, paths: pathSummary() });
+      // 本分支自检：模块系统 + 工具面（这两个是本分支特有的，上游 0.7.23 没有）
+      let modInfo = { enabled: 0, running: 0, failed: [] };
+      try {
+        const list = moduleHost.describe().modules ?? [];
+        modInfo = {
+          enabled: list.filter((m) => m.enabled).length,
+          running: list.filter((m) => m.running).length,
+          failed: list.filter((m) => m.enabled && !m.running).map((m) => m.id),
+        };
+      } catch { /* 模块系统不可用时保持默认值 */ }
+      const forkInfo = {
+        name: 'SurfCore-X',
+        version: VERSION,
+        base: 'surfcore 0.7.23',
+        upstream: 'Mieksido/surfcore',
+        versionLine: 'independent',
+        note: '1.x 是本分支自己的版本线，不跟随上游自动更新；上游新功能按 docs/guides/UPSTREAM-PORT-PLAN.md 手工比对。',
+        toolProfile: readQqConfig().config?.socialV2?.toolProfile ?? 'balanced',
+      };
+      json(res, 200, {
+        ok: allChecks.every((c) => c.ok || c.name.includes('可选')),
+        checks: allChecks,
+        installOk: installOk(install),
+        install: installJob,
+        bridge,
+        paths: pathSummary(),
+        fork: forkInfo,
+        modules: modInfo,
+      });
       return;
     }
     const body = JSON.parse(await readBody(req) || '{}');
@@ -2123,6 +2163,64 @@ async function handleMemoryCardFull(req, res, url) {
   // 语音：把面板请求原样转发给桥接的 /api/voice/*（语音包安装、启停、规则）。
   // 插件自己不做业务，只负责带控制台令牌转发，桥接那边怎么改这里都不用动。
   // 唤醒设置：读写每个会话的唤醒触发器、隐私闸门状态（2026-11-22）
+  // 群分层策略（桥接侧 state/group-policy.json）：GET 读策略+群画像；POST 保存策略 / 刷屏开关。
+  async function handleGroupPolicy(req, res) {
+    const method = String(req.method || 'GET').toUpperCase();
+    const summarize = (policy, groups, extra = {}) => ({
+      ok: true,
+      policy: policy ?? null,
+      groups: Array.isArray(groups) ? groups : [],
+      ignoreSpamCommands: readQqConfig()?.socialV2?.ignoreSpamCommands !== false,
+      ...extra,
+    });
+    if (method === 'GET') {
+      const r = await callBridge('/api/socialV2/group-policy', { timeoutMs: 8000 });
+      if (!r.data?.ok) {
+        json(res, 200, {
+          ok: false,
+          policy: null,
+          groups: [],
+          ignoreSpamCommands: readQqConfig()?.socialV2?.ignoreSpamCommands !== false,
+          code: 'bridge-unavailable',
+          error: r.error || r.data?.error || '读不到桥接的群分层策略',
+          hint: '先启动 QQ 桥接（概览 → 启动），再回来刷新',
+        });
+        return;
+      }
+      json(res, 200, summarize(r.data.policy, r.data.groups));
+      return;
+    }
+    if (method !== 'POST') {
+      json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: '只支持 GET / POST', hint: '刷新设置页后重试' });
+      return;
+    }
+    let body = {};
+    try { body = JSON.parse((await readBody(req)) || '{}'); } catch { body = {}; }
+    let latest = null;
+    if (body.policy && typeof body.policy === 'object') {
+      const r = await callBridge('/api/socialV2/group-policy', { method: 'POST', body: body.policy, timeoutMs: 10000 });
+      if (!r.data?.ok) {
+        json(res, r.status && r.status >= 400 ? r.status : 502, {
+          ok: false,
+          code: 'bridge-unavailable',
+          error: r.error || r.data?.error || '保存失败：桥接不可用',
+          hint: '先启动 QQ 桥接，再保存',
+        });
+        return;
+      }
+      latest = r.data.policy ?? null;
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'ignoreSpamCommands')) {
+      const doc = readQqConfig() || {};
+      saveQqConfig({ ...doc, socialV2: { ...(doc.socialV2 || {}), ignoreSpamCommands: body.ignoreSpamCommands !== false } });
+    }
+    if (!latest) {
+      const r = await callBridge('/api/socialV2/group-policy', { timeoutMs: 8000 });
+      latest = r.data?.policy ?? null;
+    }
+    json(res, 200, summarize(latest, []));
+  }
+
   async function handleWakeSettings(req, res, url) {
     const method = String(req.method || 'GET').toUpperCase();
     if (method === 'GET') {
@@ -3274,6 +3372,118 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
   // POST /modules/<id>/config     保存（secret 字段收到 ******** 表示保持原值）
   // POST /modules/<id>/reload     改了模块代码之后重载
   // 其余 /modules/<id>/**        交给模块自己注册的路由
+  // DSH 注册修复：只由设置页按钮显式触发，**不在启动时自动跑**（改 profile 属外部副作用）。
+  async function handleDshRepair(req, res) {
+    if (req.method !== 'POST') {
+      json(res, 405, { ok: false, code: 'DSH_REPAIR_METHOD', error: '只支持 POST', hint: '从设置页点「修复 DSH 注册」' });
+      return;
+    }
+    let body = {};
+    try { body = JSON.parse((await readBody(req)) || '{}'); } catch {
+      json(res, 400, { ok: false, code: 'DSH_REPAIR_BODY', error: '请求体不是合法 JSON' });
+      return;
+    }
+    const profile = String(body.profile ?? '').trim();
+    if (profile && (profile === '.' || profile === '..' || /[\\/\x00-\x1f<>:"|?*]/.test(profile) || /[. ]$/.test(profile))) {
+      json(res, 400, { ok: false, code: 'DSH_REPAIR_PROFILE', error: 'profile 名非法', hint: '只填 profile 目录名（如 desktop），不要填路径' });
+      return;
+    }
+    const repoRoot = path.dirname(rootPkg);
+    const script = path.join(repoRoot, 'scripts', 'setup-dsh.mjs');
+    if (!fs.existsSync(script)) {
+      json(res, 400, {
+        ok: false,
+        code: 'DSH_REPAIR_SCRIPT_MISSING',
+        error: `找不到修复脚本：${script}`,
+        hint: '这是 zip 安装缺失 scripts/ 的情况：重新解压完整安装包，或手动在仓库根目录运行 node scripts/setup-dsh.mjs',
+      });
+      return;
+    }
+    const args = [script, ...(profile ? [profile] : [])];
+    // Electron 宿主里 process.execPath 是 DSH 自己，带这个环境变量才按 node 跑。
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PYTHONIOENCODING: 'utf-8' };
+    const run = (cmd) => new Promise((resolve) => {
+      execFile(cmd, args, {
+        cwd: repoRoot, timeout: 180_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env,
+      }, (error, stdout, stderr) => resolve({ error, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }));
+    });
+    let result = await run(process.execPath);
+    if (result.error && (result.error.code === 'ENOENT' || result.error.code === 'EACCES')) {
+      result = await run('node');
+    }
+    const output = `${result.stdout}\n${result.stderr}`.trim();
+    if (result.error) {
+      json(res, 500, {
+        ok: false,
+        code: 'DSH_REPAIR_FAILED',
+        error: String(result.stderr || result.error.message || result.error).slice(0, 1200),
+        hint: '在宿主机终端手动运行 node scripts\\setup-dsh.mjs <profile> 查看完整输出；按提示完全重启 DSH',
+        output: output.slice(-4000),
+      });
+      return;
+    }
+    json(res, 200, {
+      ok: true,
+      profile: profile || '(auto)',
+      requiresRestart: true,
+      hint: '已写回 profile。请**完全退出并重开 DSH**（不是刷新页面），然后到控制台重置旧的 QQ 会话。',
+      output: output.slice(-4000),
+    });
+  }
+
+  // 账单：token-usage-daily.json 只存「今天」，所以每次读的时候把跨天的前一天快照进 billing-days.json。
+  const BILLING_DAYS_FILE = path.join(STATE_DIR, 'billing-days.json');
+  const BILLING_DAYS_KEEP = 60;
+  function billingDayTotal(rec) {
+    const cats = ['qq', 'bili', 'other'];
+    let cost = 0;
+    let tokens = 0;
+    for (const c of cats) {
+      cost += Number(rec?.[c]?.cost) || 0;
+      tokens += Number(rec?.[c]?.tokens) || 0;
+    }
+    return { cost, tokens };
+  }
+  function readBillingDays() {
+    const doc = readJson(BILLING_DAYS_FILE, { days: [] });
+    return Array.isArray(doc?.days) ? doc.days : [];
+  }
+  async function handleBilling(req, res) {
+    const today = readJson(path.join(STATE_DIR, 'token-usage-daily.json'), null);
+    let days = readBillingDays();
+    if (today && today.day) {
+      const rest = days.filter((d) => d.day !== today.day);
+      const merged = [...rest, {
+        day: today.day,
+        at: today.at ?? '',
+        categories: { qq: today.qq ?? {}, bili: today.bili ?? {}, other: today.other ?? {} },
+        ...billingDayTotal(today),
+      }].sort((a, b) => String(a.day).localeCompare(String(b.day))).slice(-BILLING_DAYS_KEEP);
+      if (JSON.stringify(merged) !== JSON.stringify(days)) {
+        days = merged;
+        try {
+          writeJsonAtomic(BILLING_DAYS_FILE, { version: 1, days });
+        } catch (error) {
+          pluginLog(`[billing] 写入 ${BILLING_DAYS_FILE} 失败：${error?.message ?? error}`);
+        }
+      }
+    }
+    const budget = readJson(path.join(STATE_DIR, 'token-budget.json'), null);
+    const week = days.slice(-7);
+    json(res, 200, {
+      ok: true,
+      today: today ? { day: today.day, at: today.at ?? '', categories: { qq: today.qq ?? {}, bili: today.bili ?? {}, other: today.other ?? {} }, ...billingDayTotal(today) } : null,
+      days,
+      week: {
+        days: week.length,
+        cost: Number(week.reduce((s, d) => s + (Number(d.cost) || 0), 0).toFixed(4)),
+        tokens: week.reduce((s, d) => s + (Number(d.tokens) || 0), 0),
+      },
+      budget: budget ?? null,
+      note: '按天累计；token-usage-daily.json 只保留当天，跨天后自动归档到 billing-days.json（最多 60 天）。',
+    });
+  }
+
   async function handleModules(req, res, url) {
     const base = `${API_PREFIX}/modules`;
     const suffix = url.pathname.slice(base.length);
@@ -3453,6 +3663,8 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     // 模块可以接管原路径（/api/memory、/api/voice…）：停用模块后这些接口就不存在了。
     const moduleRoute = moduleHost.matchTopRoute(req.method, pathname);
     if (moduleRoute) { await moduleRoute.handler(req, res, url); return; }
+    if (pathname === `${API_PREFIX}/dsh/repair`) { await handleDshRepair(req, res); return; }
+    if (pathname === `${API_PREFIX}/billing`) { await handleBilling(req, res); return; }
     if (pathname === `${API_PREFIX}/modules` || pathname.startsWith(`${API_PREFIX}/modules/`)) { await handleModules(req, res, url); return; }
     if (pathname === `${API_PREFIX}/overview`) { json(res, 200, await overview()); return; }
     if (pathname === `${API_PREFIX}/config`) { await handleConfig(req, res); return; }
@@ -3470,6 +3682,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     if (pathname === `${API_PREFIX}/memory-impressions`) { await handleImpressions(req, res); return; }
     if (pathname === `${API_PREFIX}/services`) { await handleServices(req, res); return; }
     if (pathname === `${API_PREFIX}/wake`) { await handleWakeSettings(req, res, url); return; }
+    if (pathname === `${API_PREFIX}/group-policy`) { await handleGroupPolicy(req, res); return; }
     if (pathname === `${API_PREFIX}/align`) { await handleAlign(req, res); return; }
     if (pathname === `${API_PREFIX}/mode`) { await handleMode(req, res); return; }
     if (pathname === `${API_PREFIX}/extensions`) { await handleExtensions(req, res); return; }

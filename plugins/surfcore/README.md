@@ -22,7 +22,7 @@
 
 > 本页其余章节（QQ/B站/语音/桌宠/记忆的功能说明、配置项、控制台、排错）**沿用上游原文，本分支未改动**；需要看「和上游到底差在哪」请看根目录 [README.md](../../README.md) 与 [NOTICE.md](../../NOTICE.md)。
 
-（设置页截图未随仓库发布：原截图含真实账号信息，需要时请自行截取并打码。）
+![设置窗口](docs/ui-overview.png)
 
 ## 它合体了什么
 
@@ -94,6 +94,7 @@ plugin_manager install_bundle target="<你的仓库路径>\plugins\surfcore"
 
 ## 目的栏目：主动搭话的载体（2026-10-25）
 
+![目的](docs/ui-purpose.png)
 
 目的机制从 QQ 页独立出来，成为「**目的**」栏目。它和 QQ / B站 / 记忆共用同一套逻辑与状态：
 
@@ -117,6 +118,7 @@ plugin_manager install_bundle target="<你的仓库路径>\plugins\surfcore"
 
 ## 桌宠对话（2026-10-25）
 
+![桌宠对话参数](docs/ui-pet-chat.png)
 
 桌宠不再只是会动的形象：右键「**文本对话 / 语音对话**」打开对话框，她用人设卡 + 记忆卡 + 目的心事回答；
 文本模式回文字，语音模式回 TTS 语音。**每一句都会在桌宠气泡里显示文字**，所有气泡都带「回复」按钮
@@ -135,7 +137,9 @@ plugin_manager install_bundle target="<你的仓库路径>\plugins\surfcore"
 
 ## Token 额度（2026-10-23，按自然日）
 
+![Token 额度](docs/ui-tokens.png)
 
+![Token 额度 · 总额度与分项](docs/ui-tokens-full.png)
 
 设置页 **Token 额度** 是唯一的额度入口（QQ 页原来的「近 24h 花费上限」已迁走）：
 

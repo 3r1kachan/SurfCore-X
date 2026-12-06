@@ -1,9 +1,3 @@
-<!--
-本文档摘自 bilibili-API-collect：https://github.com/SocialSisterYi/bilibili-API-collect
-原许可：Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0，署名—非商业性使用）。
-**本文件不适用本仓库根目录的 MIT 许可**；再分发时请保留本段说明与 NOTICE.md 的相关小节。
-本仓库的改动：仅把指向上游仓库其它文件的相对链接改为纯文本，正文内容未改。
--->
 # 发布动态
 
 ## 为图片动态上传图片
@@ -369,8 +363,8 @@ curl 'https://api.vc.bilibili.com/dynamic_svr/v1/dynamic_svr/create' \
 | 参数名 | 类型 | 内容 | 必要性 | 备注 |
 | ------ | ---- | ---- | ------ | ---- |
 | raw_text | string | 文本 | 必要 |    |
-| type | number | 组件类型 id | 不必要 | 参见 富文本节点类型 |
-| biz_id | string | 动态组件的内容id转字符串 | 不必要 | 参见 富文本节点类型 |
+| type | number | 组件类型 id | 不必要 | 参见 [富文本节点类型](../opus/rich_text_nodes.md) |
+| biz_id | string | 动态组件的内容id转字符串 | 不必要 | 参见 [富文本节点类型](../opus/rich_text_nodes.md) |
 
 `dyn_req.topic` 对象:
 

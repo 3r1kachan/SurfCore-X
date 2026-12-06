@@ -2471,7 +2471,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
       const tools = Object.keys(cfg?.socialV2?.tools ?? {});
       const groups = [...QQ_FIELDS];
       if (tools.length) {
-        groups.push({ group: "二代 · 工具开关", note: "关掉即从模型工具面移除", fields: tools.map((key) => F(`socialV2.tools.${key}`, TOOL_LABELS[key] ?? key, key, "switch")) });
+        groups.push({ group: "二代 · 工具开关", note: "关掉即从模型工具面移除；工具面模式（socialV2.toolProfile = full / balanced / compact）决定一次给模型多少只读工具，默认 balanced 省上下文", fields: tools.map((key) => F(`socialV2.tools.${key}`, TOOL_LABELS[key] ?? key, key, "switch")) });
       }
       groups.push({ group: "表情包", fields: [
         F("socialV2.sticker.enabled", "启用表情包", "", "switch"),
@@ -3895,6 +3895,143 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           "密钥只写在本机包内的 config.toml，不上传任何服务器。安装包不预置任何密钥，AppID 和 Access Key 都要自己填（别人的填进去会花别人的额度）。"));
     }
 
+    function GroupPolicyPanel({ toast }) {
+      const [state, setState] = useState(null);
+      const [busy, setBusy] = useState("");
+      const [err, setErr] = useState("");
+      const load = useCallback(async () => {
+        setBusy("load");
+        try {
+          const r = await api("/group-policy");
+          setState(r);
+          setErr(r.ok ? "" : (r.error || "读取失败"));
+        } catch (e) {
+          setErr(String(e?.message ?? e));
+        } finally {
+          setBusy("");
+        }
+      }, []);
+      useEffect(() => { load(); }, [load]);
+      const policy = state?.policy || {};
+      const groups = Array.isArray(state?.groups) ? state.groups : [];
+      const save = async (patch, note) => {
+        setBusy("save");
+        try {
+          const r = await api("/group-policy", { method: "POST", body: { policy: { ...policy, ...patch } } });
+          if (!r.ok) throw new Error(r.error || "保存失败");
+          setState(r);
+          toast?.(note || "✓ 已保存");
+        } catch (e) {
+          toast?.(`✗ ${e.message}`);
+        } finally {
+          setBusy("");
+        }
+      };
+      const setOverride = (key, value) => {
+        const overrides = { ...(policy.overrides || {}) };
+        if (value === "auto") delete overrides[key];
+        else overrides[key] = value;
+        save({ overrides }, "✓ 已保存（立即生效）");
+      };
+      const setSpam = async (next) => {
+        setBusy("spam");
+        try {
+          const r = await api("/group-policy", { method: "POST", body: { ignoreSpamCommands: next } });
+          if (!r.ok) throw new Error(r.error || "保存失败");
+          setState((prev) => ({ ...(prev || {}), ignoreSpamCommands: next }));
+          toast?.(next ? "✓ 已开启 #短指令过滤" : "✓ 已关闭过滤（群友发 #sl 也会唤醒她）");
+        } catch (e) {
+          toast?.(`✗ ${e.message}`);
+        } finally {
+          setBusy("");
+        }
+      };
+      const tierLabel = (tier) => (tier === "large" ? "大群" : "小群");
+      const sourceLabel = { memberCount: "按人数", activity: "按活跃度", override: "手动指定", default: "默认小群", disabled: "已关闭", "not-group": "非群" };
+      return h("div", { className: "qbw-card", style: { marginBottom: "10px" } },
+        h("h4", { style: { margin: "0 0 6px" } }, "群分层 · 大群只认点名"),
+        h("p", { style: { fontSize: "12px", opacity: 0.75, margin: "0 0 8px" } },
+          "小群保持原来的积极唤醒；大群（人数或活跃度超阈值）只在她真的被 @、被引用、被指定发言或私聊时醒。",
+          "把某个群改成小群会显著提高它的唤醒频率，", h("b", {}, "将大大加快您的 Token 消耗速度"), "。"),
+        err ? h("div", { className: "qbw-err", style: { marginBottom: "8px" } }, err, "（桥接没启动时也会这样；先到「概览」启动 QQ 桥接）") : null,
+        h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center", marginBottom: "8px" } },
+          h("label", { style: { display: "flex", gap: "6px", alignItems: "center", fontSize: "13px" } },
+            h("input", {
+              type: "checkbox",
+              checked: policy.enabled !== false,
+              disabled: busy === "save",
+              onChange: (e) => save({ enabled: e.target.checked }, e.target.checked ? "✓ 群分层已启用" : "✓ 群分层已关闭（全部按小群）"),
+            }),
+            "启用群分层"),
+          h("label", { style: { display: "flex", gap: "6px", alignItems: "center", fontSize: "13px" } },
+            "大群人数阈值",
+            h("input", {
+              className: "qbw-input",
+              type: "number",
+              min: 20,
+              max: 5000,
+              defaultValue: policy.largeThreshold ?? 200,
+              style: { width: "90px" },
+              onBlur: (e) => {
+                const v = Number(e.target.value);
+                if (!Number.isFinite(v) || v === Number(policy.largeThreshold)) return;
+                save({ largeThreshold: v }, "✓ 人数阈值已保存");
+              },
+            })),
+          h("label", { style: { display: "flex", gap: "6px", alignItems: "center", fontSize: "13px" } },
+            "10 分钟活跃阈值",
+            h("input", {
+              className: "qbw-input",
+              type: "number",
+              min: 5,
+              max: 5000,
+              defaultValue: policy.activeMessageThreshold ?? 60,
+              style: { width: "90px" },
+              onBlur: (e) => {
+                const v = Number(e.target.value);
+                if (!Number.isFinite(v) || v === Number(policy.activeMessageThreshold)) return;
+                save({ activeMessageThreshold: v }, "✓ 活跃阈值已保存");
+              },
+            })),
+          h(Btn, { kind: "qbw-btn2", disabled: busy === "load", onClick: load }, busy === "load" ? "刷新中…" : "刷新")),
+        h("div", { style: { borderTop: "1px solid rgba(127,127,127,.2)", margin: "8px 0" } }),
+        groups.length === 0
+          ? h("div", { className: "qbw-hint" }, "还没有群会话记录（等某个群来第一条消息后出现）。")
+          : h("div", {},
+            h("div", { style: { fontSize: "12px", opacity: 0.65, marginBottom: "6px" } }, "下面的覆盖选择即保存，改完下一轮唤醒就按新档位走。"),
+            ...groups.map((g) => h("div", {
+              key: g.key,
+              style: { display: "flex", gap: "10px", alignItems: "center", justifyContent: "space-between", padding: "7px 0", borderBottom: "1px solid rgba(127,127,127,.12)", flexWrap: "wrap" },
+            },
+              h("div", { style: { minWidth: "180px" } },
+                h("div", { style: { fontSize: "13px" } }, g.name || g.key),
+                h("div", { style: { fontSize: "11px", opacity: 0.6 } },
+                  `${g.key} · ${g.memberCount || 0} 人 · 近 10 分钟 ${g.activityCount || 0} 条 · ${tierLabel(g.tier)}（${sourceLabel[g.source] || g.source}）`)),
+              h("select", {
+                className: "qbw-input",
+                value: g.override || "auto",
+                disabled: busy === "save",
+                style: { width: "130px" },
+                onChange: (e) => setOverride(g.key, e.target.value),
+              },
+                h("option", { value: "auto" }, "跟随自动"),
+                h("option", { value: "small" }, "强制小群"),
+                h("option", { value: "large" }, "强制大群"))))),
+        h("div", { style: { borderTop: "1px solid rgba(127,127,127,.2)", margin: "10px 0 8px" } }),
+        h("label", { style: { display: "flex", gap: "8px", alignItems: "flex-start", fontSize: "13px" } },
+          h("input", {
+            type: "checkbox",
+            checked: state?.ignoreSpamCommands !== false,
+            disabled: busy === "spam",
+            style: { marginTop: "3px" },
+            onChange: (e) => setSpam(e.target.checked),
+          }),
+          h("span", {},
+            "忽略群里的 # 短指令（#sl、#help 这类刷屏）",
+            h("span", { style: { display: "block", fontSize: "11px", opacity: 0.6 } },
+              "只拦非主人的纯指令消息，进出都不留未读；话题标签（#B站#）和带 @/引用的消息不受影响。配置项：socialV2.ignoreSpamCommands"))));
+    }
+
     function WakeTab({ toast }) {
       useStyleOnce();
       const [data, setData] = useState(null);
@@ -3955,6 +4092,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         h("span", {}, label),
       ]);
       return h("div", { class: "sc-stack", style: { display: "grid", gap: "14px" } }, [
+        h(GroupPolicyPanel, { toast }),
         h(Section, { title: "唤醒规则（每个会话一份）", note: "关键词和「叫名字」已按你的要求关掉；私聊不受触发词限制，任何消息都会唤醒。", defaultOpen: true }, [
           data?.error ? h("div", { class: "sc-hint" }, `读取失败：${data.error}`) : null,
           convs.length === 0 ? h("div", { class: "sc-hint" }, "还没有会话记录（等某个群/私聊来第一条消息后出现）。") : null,
@@ -4907,6 +5045,23 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     function AdvancedTab({ qq, bili, unified, setQqPath, setBiliPath, setUnifiedPath, busy }) {
       const [query, setQuery] = useState("");
       const [scope, setScope] = useState("qq");
+      const [follow, setFollow] = useState(true);
+      const [followBusy, setFollowBusy] = useState(false);
+      useEffect(() => {
+        api("/status").then((r) => {
+          const v = r?.qq?.dsh?.followDefaultModel ?? r?.dsh?.followDefaultModel;
+          if (typeof v === "boolean") setFollow(v);
+        }).catch(() => {});
+      }, []);
+      const toggleFollow = async (next) => {
+        setFollowBusy(true);
+        try {
+          await api("/dsh/follow-default", { method: "POST", body: { follow: next } });
+          setFollow(next);
+        } finally {
+          setFollowBusy(false);
+        }
+      };
       const current = scope === "qq" ? qq : scope === "bili" ? bili : unified;
       const setter = scope === "qq" ? setQqPath : scope === "bili" ? setBiliPath : setUnifiedPath;
       const fields = useMemo(() => flattenFields(current ?? {}), [current]);
@@ -4923,6 +5078,17 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         return [...out.entries()];
       }, [filtered]);
       return h("div", null,
+        h("div", { className: "qbw-card", style: { marginBottom: "10px" } },
+          h("label", { style: { display: "flex", gap: "8px", alignItems: "center" } },
+            h("input", {
+              type: "checkbox",
+              checked: follow,
+              disabled: followBusy,
+              onChange: (e) => toggleFollow(e.target.checked),
+            }),
+            h("span", {}, "跟随 DSH 默认模型")),
+          h("div", { className: "qbw-hint" },
+            "开启时 QQ 工作区用「设置 → 模型」里的默认模型；关掉就写 dsh.followDefaultModel=false，固定用 config.json 的 dsh.provider / dsh.model。改完下一条消息生效。")),
         h("div", { className: "qbw-dangerbox" },
           "这里是“真正全部”的参数树：上面标签页没列出的键也能在这里改。",
           "改完仍然要按底部「保存」；不确定的键建议先备份。"),
@@ -5076,6 +5242,15 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         : null;
 
       const cards = diag ? h("div", { className: "qbw-grid", style: { marginTop: "8px" } },
+        h("div", { className: "qbw-card" },
+          h("h4", null, "本分支 ", h("span", { className: "qbw-badge ok" }, `v${diag.fork?.version ?? "?"}`)),
+          h("div", { className: "qbw-kv" }, h("span", null, "身份"), h("span", null, diag.fork?.name ?? "SurfCore-X")),
+          h("div", { className: "qbw-kv" }, h("span", null, "基线"), h("span", null, diag.fork?.base ?? "surfcore 0.7.23")),
+          h("div", { className: "qbw-kv" }, h("span", null, "版本线"), h("span", null, "独立（不跟随上游自动更新）")),
+          h("div", { className: "qbw-kv" }, h("span", null, "模块"), h("span", null,
+            `${diag.modules?.running ?? 0}/${diag.modules?.enabled ?? 0} 运行中${(diag.modules?.failed ?? []).length ? ` · 未起来：${diag.modules.failed.join("、")}` : ""}`)),
+          h("div", { className: "qbw-kv" }, h("span", null, "工具面"), h("span", null, diag.fork?.toolProfile ?? "balanced")),
+          h("div", { className: "qbw-hint" }, diag.fork?.note ?? "本分支版本线独立，上游新功能按 docs/guides/UPSTREAM-PORT-PLAN.md 手工比对。")),
         h("div", { className: "qbw-card" },
           h("h4", null, "体检 ", h("span", { className: "qbw-badge " + (diag.ok ? "ok" : "bad") }, diag.ok ? "通过" : "有项不可用")),
           checkRows),

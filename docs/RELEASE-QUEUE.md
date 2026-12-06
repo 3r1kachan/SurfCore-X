@@ -11,6 +11,58 @@
 
 ## 待发布
 
+### 批次 2026-12-06 13:35 · 上游 v0.8.9 移植：B1–B9（14 条上游测试全绿）
+<!-- release-batch: start=2026-12-06T12:55+08:00 end=2026-12-06T13:35+08:00 commits=worktree -->
+
+**覆盖提交**：`worktree`（仓库无 `.git`）
+**建议**：**1.1.0**（新功能：群分层唤醒、DSH 健康自检、账单端点、记忆第二引擎；不改既有默认行为）
+
+**需求**：用户 m03673/m03800/m03873 —— 把上游 0.8.9 里「与本分支冲突而搁置」的功能逐批移植进来。
+
+**实现**（详见 `docs/cases/2026-12-06-upstream-port-b1-b5.md`、`docs/cases/2026-12-06-upstream-port-b6-b9.md`）：
+- **B1 群分层唤醒**：`groupProfile()` + `state/group-policy.json` + `/api/socialV2/group-policy`；大群只认点名，
+  小群保留 `question`；设置页「唤醒」页新增群分层卡片（每群可强制小群/大群，选择即保存）。
+- **B1 短指令过滤**：`socialV2.ignoreSpamCommands`（默认开）——群里的 `#sl` 这类纯指令不再叫醒她、也不进未读。
+- **B1 硬直唤醒**：`wake-policy.js` 的 `isHardDirectWakeReason` / `hasStrictDirectUnread` 接到 `scheduleWakeV2`。
+- **B3 离线补发**：`src/outbox.js` 接进 `sendMessagesV2`，连接类失败落 `state/outbox.json`，账号上线边沿补发；
+  早报在 SnowLuma 不可发送时不再白烧一轮（`probeOneBotSendable`）。
+- **B4 模型选择**：`selectModel` 不可用时从真实目录挑 fallback；「跟随 DSH 默认模型」（`dsh.followDefaultModel`，
+  默认开）+ `POST /api/dsh/follow-default`；`does not support reasoning effort` 自动去强度重试。
+- **B5 会话与上下文**：`session-map` 启动审计重复会话；`/api/socialV2/snapshot` + `qq_get_context_snapshot` 工具；
+  `close` 走 Action Planner；`settingFromDshNamespace` / `unwrapSchemaValue` 修 DSH schema 值显示 `[object Object]`。
+- **B2 唤醒过滤与分窗**：`isJunkMessage` 拦灌水（只影响 anyMessage）；`batchWindowFor` 分窗（默认关，需 `wake.batch.enabled`）。
+- **B7 DSH 健康自检**：`auditDshHealth()` 在 DSH 就绪后跑，缺 MCP 记 L2 `dsh-profile-mcp-missing`、
+  preset 不一致记 L1 `session-preset-rebuilt`（**默认只记录，不自动重建**）；新增 `POST /api/dsh/repair`（只由按钮触发）。
+- **B9 账单**：`GET /api/billing`（今日 / 近 7 天 / 额度），跨天自动归档到 `state/billing-days.json`（60 天）。
+- **B8 记忆第二引擎**：memory 模块新增 `engine`/`embeddingModel`/`topK` 与 `GET /api/modules/memory/engine`，
+  选 `vector` 但 embedding 或索引没就绪时**如实回落关键词**并说明原因。
+
+**未做**（有意）：`session-rollover`（会重置会话，留到最后单独评估）、`dsh-health` 的自动 `retireSession`
+（默认关，只在 `socialV2.dsh.autoRebuildSession` 打开时生效）、`writesGlobalDefault` 默认关闭。
+
+**case**：`docs/cases/2026-12-06-upstream-port-b1-b5.md`、`docs/cases/2026-12-06-upstream-port-b6-b9.md`
+
+**验证**：
+```powershell
+cd <仓库根>
+# 14 条上游测试（副本与原仓库各跑一遍）
+node scripts\test-group-policy.mjs; node scripts\test-command-spam.mjs; node scripts\test-wake-policy.mjs
+node scripts\test-outbox.mjs; node scripts\test-model-options.mjs; node scripts\test-dsh-model-follow.mjs
+node scripts\test-schema-volatile.mjs; node scripts\test-session-map.mjs; node scripts\test-action-planner.mjs
+node scripts\test-context-snapshot.mjs; node scripts\test-persona-wake-injection.mjs; node scripts\test-dsh-health.mjs
+node scripts\test-qq-at.mjs; node scripts\test-safe-text.mjs
+node plugins\surfcore\scripts\test-modules.mjs        # 22 项
+node plugins\surfcore\scripts\test-modules-route.mjs  # 9 项
+```
+实测 14/14、22/22、9/9 全绿。
+
+**交接（可直接转给发布会话）**：
+> SurfCore-X 待发 **1.1.0**：上游 v0.8.9 功能移植 B1–B9。新增群分层唤醒（设置页「唤醒」页）、
+> 短指令过滤、离线补发、模型跟随 DSH、上下文快照工具、DSH 健康自检与 `POST /api/dsh/repair`、
+> `GET /api/billing`、记忆模块向量引擎（默认关、未就绪自动回落关键词）。
+> 有意未做：会话滚动、自动退役会话、默认写全局模型。
+> 验证：14 条 `scripts/test-*.mjs` + `test-modules`(22) + `test-modules-route`(9) 全绿。
+
 ### 批次 2026-12-06 11:05 · 模块系统第三轮：安装入口 + 超时熔断 + 工具热刷新 + 老扩展收编
 <!-- release-batch: start=2026-12-06T10:20+08:00 end=2026-12-06T11:05+08:00 commits=worktree -->
 
@@ -23,13 +75,13 @@
 - `plugins/surfcore/lib/modules/registry.js`：`guardHandler()` 包住 `route`/`routeTop`/`registerTool`；路由超时 `ROUTE_TIMEOUT_MS`（默认 20s）、连续失败 `CRASH_LIMIT`（默认 5）→ `autoDisabled` + `stop(id,{reason:'auto',disable:true})` + 事件 `module.auto-disabled`；新增 `installFromDir()` / `uninstall()` / `rescan()`；`stop()` 支持 `{reason,disable}`。
 - `plugins/surfcore/lib/index.js`：`POST /modules/_install-dir`、`POST /modules/_uninstall`、`GET /modules/_rescan` 三个接口，错误都带 `code/error/hint`。
 - `src/mcp-modules.js`：工具表从「启动快照」改为 `fs.watch(tools.json)` + 800ms debounce + `sendToolListChanged()`，新启用模块的工具不用重启桥接。
-- `plugins/surfcore/modules/builtin/<游戏模块>/index.js`：新增 `GET /mcp`，读 profile 的 `cordis.patch.yml` 判断 游戏模块 MCP 是否注册，并给出脚本路径与 hint。
+- `plugins/surfcore/modules/builtin/游戏模块/index.js`：新增 `GET /mcp`，读 profile 的 `cordis.patch.yml` 判断 `mcp-游戏模块` 是否注册，并给出脚本路径与 hint。
 - `plugins/surfcore/modules/examples/{bili-live,sts2}/`：老 `extensions/` 两个示例迁成模块格式（配置 schema + 状态路由 + `registerTool` + 失败三件套）；删除旧目录；`extensions/README.md` 改为「旧格式仅兼容保留」。
 - `plugins/surfcore/lib/client.js`：模块页加「从目录安装 / 覆盖同名 / 重新扫描 / 卸载」、`autoDisabled` 徽标与原因、`failures/crashLimit` 提示。
 - 文档：`docs/guides/MODULES.md`（新增 §7.1 界面装卸、§11 超时熔断热刷新、§12 已知边界，§10 迁移表按实际搬迁重写）、`README.md` §3.10、`plugins/surfcore/README.md` 扩展段。
 - 验证脚本：`_dev/_http-probe.mjs` 改为用 `discoverDshSessionCookie()` 自带 Cookie，能真实读写插件 API。
 
-**未做**：① 同步死循环仍会卡死插件（要 worker，未做）；② MCP 无「删工具」接口，停用模块的工具仍在 `tools/list` 里；③ `manifest.version` 不参与版本校验；④ 游戏模块 MCP 的进程启停仍归 DSH profile。
+**未做**：① 同步死循环仍会卡死插件（要 worker，未做）；② MCP 无「删工具」接口，停用模块的工具仍在 `tools/list` 里；③ `manifest.version` 不参与版本校验；④ `mcp-游戏模块` 的进程启停仍归 DSH profile。
 
 **case**：[docs/cases/2026-12-06-modules-round3.md](cases/2026-12-06-modules-round3.md)
 **验证**：`test-modules.mjs` **22 项全过**（新增安装/熔断/超时）；`test-modules-route.mjs` 9 项；`_dev/_feature-probe.mjs` 全过；`_dev/_http-probe.mjs http://127.0.0.1:62836` = **11 OK / 3 FAIL**，3 项均为「62836 跑的是 09:47 的旧代码」导致（config.json 无 `modules` 段、state.json 里 voice 仍 enabled），**重启后需复跑**；`node --check` 7 文件全过。

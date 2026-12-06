@@ -67,7 +67,7 @@ cd plugins/surfcore && npm test # 必须 0 失败
    node scripts/version.mjs bump patch   # 或 minor
    ```
 2. **写 CHANGELOG**：`## [x.y.z] - YYYY-MM-DD`，`### 修复 / 新增 / 变更`，
-   末尾加 `> 调查记录：标题`。
+   末尾加 `> 调查记录：[标题](docs/cases/xxx.md)`。
 3. **提交本地**：`git add -A && git commit -m "release: vX.Y.Z（一句话）"`。
 4. **同步公开仓库** `D:\deepseekwork\opensource\surfcore`：
    逐个 `cp` 本次改动的文件（不要整目录覆盖），提交、`git tag -a vX.Y.Z`。

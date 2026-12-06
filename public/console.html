@@ -1791,7 +1791,8 @@ button:active:not(:disabled) {
       <div id="connectionAlert" class="connection-alert" role="alert" hidden></div>
       <div id="overviewSummary" class="overview-summary span-all" data-page="overview">
         <div class="metric"><span>DSH 连接</span><strong id="metricDsh">连接中</strong><small id="metricDshHint">等待服务响应</small></div>
-        <div class="metric"><span>SnowLuma 上游</span><strong id="metricSnowluma">读取中</strong><small id="metricSnowlumaHint">等待网关健康上报</small></div>
+                  <label class="metric" style="cursor:pointer"><span>QQ 跟随 DSH 默认模型</span><input type="checkbox" id="dshFollowDefault" checked><small id="dshFollowNote">关闭后使用 config.json 的 dsh.provider / dsh.model</small></label>
+<div class="metric"><span>SnowLuma 上游</span><strong id="metricSnowluma">读取中</strong><small id="metricSnowlumaHint">等待网关健康上报</small></div>
         <div class="metric"><span>当前运行模式</span><strong id="metricMode">—</strong><small id="metricRole">正在读取角色</small></div>
         <button class="metric metric-link" data-view="sessions"><span>已建立会话</span><strong id="metricSessions">—</strong><small>查看会话映射 <span aria-hidden="true">↗</span></small></button>
         <button class="metric metric-link" data-view="sessions" data-target="section-pending"><span>待处理请求</span><strong id="metricPending">—</strong><small>提问与工具审批 <span aria-hidden="true">↗</span></small></button>
@@ -5411,5 +5412,28 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 </script>
+<script>
+(function () {
+  const box = document.getElementById('dshFollowDefault');
+  const note = document.getElementById('dshFollowNote');
+  if (!box) return;
+  box.addEventListener('change', async function () {
+    try {
+      const res = await fetch('/api/dsh/follow-default', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ follow: box.checked }),
+      });
+      const body = await res.json().catch(function () { return {}; });
+      if (!res.ok || body.ok === false) throw new Error(body.hint || body.error || ('HTTP ' + res.status));
+      if (note) note.textContent = box.checked ? '已开启：使用 DSH 默认模型' : '已关闭：使用 config.json 的 dsh.provider / dsh.model';
+    } catch (error) {
+      box.checked = !box.checked;
+      if (note) note.textContent = '保存失败：' + (error && error.message ? error.message : error);
+    }
+  });
+})();
+</script>
 </body>
+
 </html>

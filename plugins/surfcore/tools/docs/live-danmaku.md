@@ -1,9 +1,3 @@
-<!--
-本文档摘自 bilibili-API-collect：https://github.com/SocialSisterYi/bilibili-API-collect
-原许可：Creative Commons Attribution-NonCommercial 4.0 International（CC BY-NC 4.0，署名—非商业性使用）。
-**本文件不适用本仓库根目录的 MIT 许可**；再分发时请保留本段说明与 NOTICE.md 的相关小节。
-本仓库的改动：仅把指向上游仓库其它文件的相对链接改为纯文本，正文内容未改。
--->
 # 直播间弹幕
 
 ## 获取当前用户对应直播间可发弹幕配置
@@ -366,7 +360,7 @@ curl 'https://api.live.bilibili.com/xlive/web-room/v1/dM/GetDMConfigByGroup?room
 | medal | array | 粉丝勋章信息? | 格式不明 |
 | title | array | 标题? | 格式不明 |
 | user_level | array | 用户等级信息? | 格式不明 |
-| rank | num | 排名? | 用户空间详细信息 |
+| rank | num | 排名? | [用户空间详细信息](../user/info.md#获取用户详细信息) |
 | teamid | num |  | |
 | rnd | str | 随机数种子? |  |
 | user_title | str | 用户头衔? |格式不明|
@@ -1763,7 +1757,7 @@ curl 'https://api.live.bilibili.com/xlive/web-room/v1/dM/AjaxSetConfig' \
 
 `data.mode_info` 对象:
 
-基本上与直播间信息流#弹幕 (DANMU_MSG)的`info[0][15]`对象相同。
+基本上与[直播间信息流#弹幕 (DANMU_MSG)](message_stream.md#弹幕-danmu_msg)的`info[0][15]`对象相同。
 
 **示例：**
 
