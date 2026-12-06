@@ -9,7 +9,7 @@
 3. 模块与内核同进程，跑飞了会拖死插件
 4. 没有模块安装入口，也没有版本校验
 5. `modules/tools.json` 是启动快照，新启用的模块工具要重启桥接才出现
-6. `mcp-minecraft` 这个 MCP server 仍归 DSH profile 管，模块管不到
+6. 游戏模块的 MCP server 仍归 DSH profile 管，模块管不到
 
 ## 2. 环境
 
@@ -79,13 +79,13 @@ COOKIE = client.discoverDshSessionCookie(BASE) ?? '';
 
 ### 4.6 mc MCP 归属可见化
 
-`GET /api/modules/minecraft/mcp` 读 `$DSH_HOME/profiles/desktop/cordis.patch.yml`，用 `indexOf('id: mcp-minecraft')` 判断是否注册、正则取脚本路径，返回 `{registered, profile, script, note, hint}` —— 模块管不到的事不装作能管，直接告诉用户去哪看。
+`GET /api/modules/<游戏模块>/mcp` 读 `$DSH_HOME/profiles/desktop/cordis.patch.yml`，用 `indexOf('id: 游戏模块 MCP')` 判断是否注册、正则取脚本路径，返回 `{registered, profile, script, note, hint}` —— 模块管不到的事不装作能管，直接告诉用户去哪看。
 
 ## 5. 验证
 
 | 项 | 结果 |
 | --- | --- |
-| `node --check`（registry/index/client/mcp-modules/minecraft/setup-dsh/examples） | 全过 |
+| `node --check`（registry／index／client／mcp-modules／setup-dsh／examples） | 全过 |
 | `plugins/surfcore/scripts/test-modules.mjs` | **22 项全过**（新增安装、熔断、超时 3 组） |
 | `plugins/surfcore/scripts/test-modules-route.mjs` | 9 通过 / 0 失败 |
 | `_dev/_feature-probe.mjs`（ModuleHost 层真调五个模块路由） | 全部通过 |
@@ -133,7 +133,7 @@ after: true false      state: false                            ← 状态写了 
 1. **同步死循环仍会卡死插件**——超时只能救 await；
 2. **MCP 工具删除不了**，停用模块后工具仍在 `tools/list` 里；
 3. **版本校验没做**：`manifest.version` 只是展示，不参与任何比较；
-4. **`mcp-minecraft` 的启停仍归 DSH profile**；
+4. **游戏模块 MCP 的启停仍归 DSH profile**；
 5. **HTTP 探针的 3 项要在重启后复跑**，才算这一轮真正验完。
 
 ## 交接块

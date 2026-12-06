@@ -20,7 +20,7 @@ try {
     at: at('2026-10-23T06:00:00+08:00'),
     bvid: 'BV1KXpN6QEJm',
     aid: '123',
-    title: '杀戮尖塔2 蓝色大肥鱼替换鸡煲皮肤',
+    title: '杀戮尖塔2 示例UP主替换鸡煲皮肤',
     up: '某个UP',
     duration: 321,
     mode: 'meta',
@@ -43,7 +43,7 @@ try {
   const full = appendWatch({
     at: at('2026-10-23T06:10:00+08:00'),
     bvid: 'BV1KXpN6QEJm',
-    title: '杀戮尖塔2 蓝色大肥鱼替换鸡煲皮肤',
+    title: '杀戮尖塔2 示例UP主替换鸡煲皮肤',
     up: '某个UP',
     duration: 321,
     mode: 'full',
