@@ -1,0 +1,54 @@
+{
+  "id": "bili-live",
+  "name": "B站自主直播（模板）",
+  "version": "0.2.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "模板：保留「让角色自己开播、看弹幕」的位置。默认关闭；只演示模块接口，不真的推流。",
+  "author": "local",
+  "permissions": ["bili", "net", "state"],
+  "provides": ["bili.live"],
+  "deps": [],
+  "optionalDeps": [],
+  "requires": [],
+  "conflicts": [],
+  "requiresRestart": false,
+  "defaultEnabled": false,
+  "panel": {
+    "sections": [
+      { "id": "live", "label": "直播", "fields": ["roomId", "autoStart"] },
+      { "id": "danmaku", "label": "弹幕", "fields": ["danmakuEcho", "danmakuPrefix"] }
+    ]
+  },
+  "config": {
+    "roomId": {
+      "type": "string",
+      "label": "房间号",
+      "hint": "留空 = 用 B 站账号自己的直播间",
+      "placeholder": "123456",
+      "maxLen": 20,
+      "default": ""
+    },
+    "autoStart": {
+      "type": "boolean",
+      "label": "记忆同步后自动开播",
+      "hint": "订阅 bili.memory.synced 事件；只在有真实推流实现后才有意义",
+      "default": false,
+      "advanced": true
+    },
+    "danmakuEcho": {
+      "type": "boolean",
+      "label": "把弹幕转发到 QQ 群",
+      "default": false,
+      "advanced": true
+    },
+    "danmakuPrefix": {
+      "type": "string",
+      "label": "弹幕转发前缀",
+      "hint": "转发时加在弹幕前面，便于和普通聊天区分",
+      "default": "[弹幕] ",
+      "maxLen": 40,
+      "advanced": true
+    }
+  }
+}

@@ -1,0 +1,34 @@
+# The `qq-gate` agent preset: 只做一件事——判断一条群消息要不要接。
+#
+# 安全设计：
+#   - 工具面执行期全拒：qq-tool-restrict 的白名单只有一个「匹配不到任何真实工具」的前缀
+#     （mcp__gate-disabled__），任何工具调用都会被执行期 guard 拒绝。
+#     判定器看到的是群友原文，属于不可信输入，给它工具等于把群消息接成本地执行入口。
+#   - 没有人格正文、没有记忆卡、没有 QQ 工具：它不该知道她是谁，也不需要知道。
+#   - 只保留 persona 的通用前缀（{{model}} 由 agent loop 注册），不注入任何角色内容。
+#
+# ⚠️ 2026-11-21 事故记录（别再写回 hideAll: true）：
+#   曾用 `hideAll: true` 让 qq-tool-restrict 调 tools.restrict({ allow: [] })，并在同一分支里
+#   把 ctx.tools.register 换成空实现去挡 automation_* 的 scoped 注册。那个改写是进程级副作用：
+#   DSH 启动后整套 profile 的工具注册通道失效，165 个工具全部消失（连 pwsh/read/write 都没了），
+#   只能把 surfcore 从 profile 摘掉才恢复。
+#   现在 schema 阶段隐藏改为**显式开关** SURFCORE_GATE_HIDEALL=1（默认不开），register 永不改写。
+#   这里的 allowedPrefixes 仍然只触发执行期拒绝。
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    suffix: This session only answers YES or NO about whether a chat message deserves a reply.
+    prefix: >-
+      You are a coding agent powered by the {{model}} model.
+
+      You are a message triage worker. Read the group chat context and the newest
+      message, then answer whether the assistant should engage with that message.
+      Answer with a single word: YES or NO. Never explain. Never call tools.
+
+# ── 唯一保留的守卫行：白名单前缀匹配不到任何真实工具，执行期全拒 ──────────────
+- id: qq-tool-restrict
+  name: ./qq-tool-restrict.mjs
+  config:
+    allowedPrefixes:
+      - 'mcp__gate-disabled__'

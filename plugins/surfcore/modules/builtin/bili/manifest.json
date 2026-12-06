@@ -1,0 +1,106 @@
+{
+  "id": "bili",
+  "name": "B站",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "B站工具箱：搜视频、拉字幕、看弹幕热评、发动态/评论/直播间弹幕、每日分享。停用后「B站」tab 关闭、mcp__social__bili_cli 被工具白名单拒绝、定时分享不再触发。",
+  "installHint": "依赖桥接侧 bili.mjs 与已登录的 B站账号。工具 mcp__social__bili_cli 由 MCP server `mcp-social` 提供。",
+  "author": "SurfCore-X",
+  "defaultEnabled": true,
+  "permissions": [
+    "bili",
+    "net",
+    "state"
+  ],
+  "deps": [],
+  "provides": [
+    "bili.tools"
+  ],
+  "tools": [
+    {
+      "name": "mcp__social__bili_cli",
+      "description": "B站统一入口：search / debrief / subtitles / dynamic / comment / danmaku / dm / feed / likes"
+    }
+  ],
+  "panel": {
+    "title": "B站",
+    "icon": "video",
+    "order": 50,
+    "sections": [
+      {
+        "title": "默认行为",
+        "note": "这几项只在「没人明确指定」时生效——模型自己判断优先级更高。",
+        "fields": [
+          "defaultPartition",
+          "dailyShare",
+          "dailyShareTime"
+        ]
+      },
+      {
+        "title": "频率与额度",
+        "note": "防止机器人在群里刷屏；超限会返回 ok:false + hint，不会静默。",
+        "fields": [
+          "maxPerDay",
+          "searchLimit"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "defaultPartition": {
+      "type": "enum",
+      "label": "默认投稿分区",
+      "options": [
+        {
+          "value": "",
+          "label": "自动判断"
+        },
+        {
+          "value": "动画",
+          "label": "动画"
+        },
+        {
+          "value": "生活",
+          "label": "生活"
+        },
+        {
+          "value": "科技",
+          "label": "科技"
+        },
+        {
+          "value": "游戏",
+          "label": "游戏"
+        }
+      ],
+      "default": ""
+    },
+    "dailyShare": {
+      "type": "boolean",
+      "label": "每天自动分享一条",
+      "default": false,
+      "hint": "需要 config.json 里有 B站登录凭据，否则会在设置页报未登录。"
+    },
+    "dailyShareTime": {
+      "type": "string",
+      "label": "自动分享时间",
+      "default": "20:00",
+      "placeholder": "HH:mm",
+      "hint": "24 小时制；留空则随机在 20:00-22:00。"
+    },
+    "maxPerDay": {
+      "type": "integer",
+      "label": "每天最多发几条动态",
+      "default": 3,
+      "min": 0,
+      "max": 50
+    },
+    "searchLimit": {
+      "type": "integer",
+      "label": "一次搜几条结果",
+      "default": 5,
+      "min": 1,
+      "max": 20
+    }
+  }
+}

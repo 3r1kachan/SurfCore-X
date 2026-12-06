@@ -1,0 +1,13 @@
+# qq-gate：群聊「要不要接这句话」的廉价判定器专用 preset。
+#
+# 与 qq-chat / qq-chat-v2 的关键区别：
+#   - **一个工具都不给**（qq-tool-restrict 用一个匹配不到任何工具的前缀把工具面清空）。
+#     判定器吃的是群友原文，属不可信输入；只要它有工具，就等于把群消息接成了本地执行入口。
+#   - 没有人格、没有记忆、没有 QQ 工具，只有一句「输出 YES 或 NO」的任务说明。
+#   - 温度与思考等级由桥接在 prompt 侧压到最低，这里不做模型侧配置。
+#
+# 这个 preset 只在社交判定开启（social.gate.enabled）时被引用；
+# 见 src/wake-gate.js 与 src/bridge.js 的 gateJudge。
+name: QQ 群聊判定器
+description: 只回答 YES/NO 的无工具会话，用于判断一条群消息要不要唤醒主会话。
+order: 12

@@ -1,0 +1,93 @@
+{
+  "id": "pet",
+  "name": "陪伴（宠物）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "亲密度、称呼、主动搭话、拍一拍与点赞这类「非必要但让机器人像个人」的行为。整块关掉以后它只回答问题，不主动找人说话。",
+  "installHint": "依赖桥接侧陪伴服务（petService）。主动行为受 proactiveGapMin 限速，事件 pet.before-proactive 可被拦截。",
+  "author": "SurfCore-X",
+  "defaultEnabled": true,
+  "permissions": [
+    "qq",
+    "state"
+  ],
+  "deps": [],
+  "provides": [
+    "pet.behavior"
+  ],
+  "tools": [
+    {
+      "name": "mcp__social__qq_send_like",
+      "description": "给名片点赞"
+    },
+    {
+      "name": "mcp__snowluma__qq_send_poke",
+      "description": "拍一拍"
+    }
+  ],
+  "panel": {
+    "title": "陪伴",
+    "icon": "heart",
+    "order": 60,
+    "sections": [
+      {
+        "title": "主动行为",
+        "note": "关掉「主动搭话」后，只有被叫到才说话；拍一拍和点赞也会一起停。",
+        "fields": [
+          "proactive",
+          "proactiveGapMin",
+          "pokeBack"
+        ]
+      },
+      {
+        "title": "称呼与亲密度",
+        "fields": [
+          "callName",
+          "intimacyDecay"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "proactive": {
+      "type": "boolean",
+      "label": "允许主动搭话",
+      "default": true
+    },
+    "proactiveGapMin": {
+      "type": "integer",
+      "label": "两次主动之间至少隔几分钟",
+      "default": 90,
+      "min": 5,
+      "max": 1440,
+      "unit": "分钟"
+    },
+    "pokeBack": {
+      "type": "boolean",
+      "label": "被拍一拍拍回去",
+      "default": true
+    },
+    "callName": {
+      "type": "string",
+      "label": "她怎么称呼主人",
+      "default": "",
+      "placeholder": "留空＝用角色卡里的称呼"
+    },
+    "intimacyDecay": {
+      "type": "enum",
+      "label": "久不聊天时亲密度",
+      "options": [
+        {
+          "value": "hold",
+          "label": "保持不变"
+        },
+        {
+          "value": "slow",
+          "label": "缓慢下降"
+        }
+      ],
+      "default": "hold"
+    }
+  }
+}

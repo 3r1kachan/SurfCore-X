@@ -1,0 +1,40 @@
+{
+  "id": "sts2",
+  "name": "杀戮尖塔启动器（模板）",
+  "version": "0.2.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "模板：把「启动/查询一个外部程序」做成模块。演示 POST 路由、失败三件套（code/error/hint）、shell 权限边界。",
+  "author": "local",
+  "permissions": ["shell", "fs", "state"],
+  "provides": ["sts2.launcher"],
+  "deps": [],
+  "requiresRestart": false,
+  "defaultEnabled": false,
+  "panel": {
+    "sections": [
+      { "id": "launch", "label": "启动", "fields": ["exePath", "args", "launchOnStart"] }
+    ]
+  },
+  "config": {
+    "exePath": {
+      "type": "path",
+      "label": "可执行文件路径",
+      "hint": "留空则只做状态演示，不会启动任何东西",
+      "placeholder": "D:\\\\Games\\\\SlayTheSpire2\\\\SlayTheSpire2.exe",
+      "default": ""
+    },
+    "args": {
+      "type": "list",
+      "label": "启动参数",
+      "hint": "一行一个；留空则不带参数",
+      "default": []
+    },
+    "launchOnStart": {
+      "type": "boolean",
+      "label": "模块启用时自动启动",
+      "default": false,
+      "advanced": true
+    }
+  }
+}

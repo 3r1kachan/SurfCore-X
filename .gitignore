@@ -1,0 +1,37 @@
+# 依赖
+node_modules/
+.npm-cache/
+
+# 运行时私有数据（绝不提交）
+config.json
+config.json.bak*
+state/
+backup/
+logs/
+audio/
+tmp/
+*.log
+
+# 构建与发布产物
+dist/
+release/
+
+# 备份与临时
+*.bak
+*.bak-*
+tmp-*
+.installed-manifest.json
+.installed-meta.json
+_snowluma-catalog.json
+
+# 角色卡与素材（个人人格 / 第三方美术，不进仓库）
+roles/*.md
+!roles/README.md
+!roles/角色卡.md
+assets/*
+!assets/README.md
+
+# 系统
+Thumbs.db
+desktop.ini
+.DS_Store

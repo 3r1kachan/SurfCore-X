@@ -1,0 +1,106 @@
+{
+  "id": "memory",
+  "name": "记忆",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "长期印象、轻量记忆（进行中的话题/想说的话/对某人的印象）、记忆卡导出与清理。关掉以后每个会话都从零开始，且记忆类工具会被拒绝。",
+  "installHint": "纯状态模块：只读记忆目录统计，不额外启动进程。工具由 mcp__snowluma__ / mcp__social__ 提供。",
+  "author": "SurfCore-X",
+  "defaultEnabled": true,
+  "permissions": [
+    "state",
+    "qq"
+  ],
+  "deps": [],
+  "provides": [
+    "memory.store"
+  ],
+  "tools": [
+    {
+      "name": "mcp__social__memory_impressions",
+      "description": "长期印象：分层写/改/删"
+    },
+    {
+      "name": "mcp__snowluma__qq_memory_append",
+      "description": "记一条轻量记忆"
+    },
+    {
+      "name": "mcp__snowluma__qq_memory_query",
+      "description": "查当前会话记忆"
+    }
+  ],
+  "panel": {
+    "title": "记忆",
+    "icon": "brain",
+    "order": 70,
+    "sections": [
+      {
+        "title": "写入策略",
+        "note": "写多了会污染上下文，写少了它记不住你——建议先用默认值感受两周再调。",
+        "fields": [
+          "autoSummary",
+          "minTurns",
+          "scope"
+        ]
+      },
+      {
+        "title": "保留与清理",
+        "fields": [
+          "keepDays",
+          "maxItems"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "autoSummary": {
+      "type": "boolean",
+      "label": "自动提炼长期印象",
+      "default": true
+    },
+    "minTurns": {
+      "type": "integer",
+      "label": "至少聊几轮才提炼",
+      "default": 6,
+      "min": 1,
+      "max": 100,
+      "unit": "轮"
+    },
+    "scope": {
+      "type": "enum",
+      "label": "对谁生效",
+      "options": [
+        {
+          "value": "all",
+          "label": "所有人"
+        },
+        {
+          "value": "owner",
+          "label": "只记主人"
+        },
+        {
+          "value": "trusted",
+          "label": "主人 + 白名单群"
+        }
+      ],
+      "default": "all"
+    },
+    "keepDays": {
+      "type": "integer",
+      "label": "轻量记忆保留天数",
+      "default": 30,
+      "min": 0,
+      "max": 3650,
+      "unit": "天",
+      "hint": "0 表示不过期。"
+    },
+    "maxItems": {
+      "type": "integer",
+      "label": "每个会话最多留几条",
+      "default": 50,
+      "min": 1,
+      "max": 500
+    }
+  }
+}

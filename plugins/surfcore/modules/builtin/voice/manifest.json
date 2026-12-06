@@ -1,0 +1,126 @@
+{
+  "id": "voice",
+  "name": "语音合成（TTS）",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "QQ 语音条：本地 Edge TTS 与云端 breeze 两套引擎、语音库、单条字数与频率上限。停用后 qq_send_voice / qq_list_voices 会被工具白名单直接拒绝，语音页也随之关闭。",
+  "installHint": "依赖本地 TTS 引擎（Edge-TTS 模式 8765 / Breeze 模式 8767）。引擎没起来时 /health 会返回 up:false 与启动提示。",
+  "author": "SurfCore-X",
+  "defaultEnabled": true,
+  "permissions": [
+    "qq",
+    "shell",
+    "state"
+  ],
+  "deps": [],
+  "provides": [
+    "voice.tools"
+  ],
+  "tools": [
+    {
+      "name": "mcp__snowluma__qq_send_voice",
+      "description": "说一句话（现场合成）或转发语音库里的文件"
+    },
+    {
+      "name": "mcp__snowluma__qq_list_voices",
+      "description": "列出语音库里可用的音频"
+    }
+  ],
+  "panel": {
+    "title": "语音",
+    "icon": "mic",
+    "order": 40,
+    "sections": [
+      {
+        "title": "引擎",
+        "note": "两个引擎可以同时开着；发送时按「默认引擎」挑一个，失败会自动回退另一个。",
+        "fields": [
+          "engine",
+          "edgePort",
+          "breezePort"
+        ]
+      },
+      {
+        "title": "合成与上限",
+        "note": "上限同时受 config.json 的 socialV2.voice.* 约束，取更严格的那个。",
+        "fields": [
+          "maxChars",
+          "speed",
+          "defaultPack"
+        ]
+      },
+      {
+        "title": "行为",
+        "fields": [
+          "autoPlay",
+          "announceOnFail"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "engine": {
+      "type": "enum",
+      "label": "默认引擎",
+      "options": [
+        {
+          "value": "edge",
+          "label": "本地 Edge（离线可用）"
+        },
+        {
+          "value": "breeze",
+          "label": "云端 breeze（音色更好）"
+        }
+      ],
+      "default": "edge",
+      "hint": "两个都启动时才会自动回退；只开一个就是唯一选择。"
+    },
+    "edgePort": {
+      "type": "port",
+      "label": "Edge 服务端口",
+      "default": 8765
+    },
+    "breezePort": {
+      "type": "port",
+      "label": "breeze 服务端口",
+      "default": 8767
+    },
+    "maxChars": {
+      "type": "integer",
+      "label": "单条最长字数",
+      "default": 120,
+      "min": 1,
+      "max": 600,
+      "unit": "字",
+      "hint": "超过就截断或改打字；QQ 语音条本身有 60 秒上限。"
+    },
+    "speed": {
+      "type": "integer",
+      "label": "语速",
+      "default": 100,
+      "min": 50,
+      "max": 200,
+      "unit": "%"
+    },
+    "defaultPack": {
+      "type": "string",
+      "label": "默认语音库目录",
+      "default": "",
+      "placeholder": "留空＝用 config.json 的 socialV2.voice.dir",
+      "advanced": true
+    },
+    "autoPlay": {
+      "type": "boolean",
+      "label": "收到语音自动转写",
+      "default": false,
+      "hint": "开启后别人发的语音条会被转成文字再进模型；关掉则只处理文本。"
+    },
+    "announceOnFail": {
+      "type": "boolean",
+      "label": "合成失败时在群里说明",
+      "default": true,
+      "hint": "关掉就静默改打字——不推荐，失败不可见。"
+    }
+  }
+}
