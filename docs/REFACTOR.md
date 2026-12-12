@@ -1,4 +1,4 @@
-﻿# REFACTOR — SurfCore-X 大改计划与进度
+# REFACTOR — SurfCore-X 大改计划与进度
 
 > 目标：把插件从「单文件大内核」改成「契约清晰 + 可装卸模块 + 可测」的结构。
 > 纪律：一次只搬一个域；搬文件与改行为分开提交；任何一步让验证变红就回退，不硬撑。
@@ -337,3 +337,33 @@
 **验证**：`test-module-selfcheck`（含 5.1/5.1b/5.2/5.3/5.4）通过；`test-modules` 22 项；`verify-refactor` 19 通过 / 0 失败。
 
 **下一步（阶段 6）**：`sharedMode()` 保护启动审计（现在每次重启都清 `sessionPolicies`）+ 快照/收尾/配额的 shared 语义，见下表阶段 6 的五项。
+
+### 阶段 4 · 出口（2026-12-12 09:56）：22 片、每片 ≤400 行、拼接可校验
+
+- 形态：`plugins/SurfCore-X/lib/client.js` **6960 行** → `lib/client/parts/` **22 片**（`00-core-base` … `19-ui-statusbar`、`90-shell`，含后加的 `02c-config-schema`），最长片 400 行；`lib/client.js` 是 `node plugins/surfcore/scripts/build-client.mjs` 的产物，`parts/README.md` 是索引。
+- 判据（G4 重新定义，原「≤200 行」在 DSH 单文件加载约束下不可达）：**每片 ≤400 行 + `build-client.mjs --check` 字节一致 + `TABS` 每个 id 都在 `renderTab` 里有分支**。
+- 钉成测试：`plugins/SurfCore-X/scripts/test-client-parts.mjs`（manifest 合法 / 无重名 / 片内不许 `import|export` / 拼接 === client.js / tab↔分支双向齐全），失败码 `parts.*`、`tabs.no-branch`、`tabs.no-entry`，每条带 hint。
+- 发布树特殊处理：`_make-publish.mjs` 的还原性编辑只落在单文件上，所以收尾固定跑 `_split-client-parts` → `_coalesce-client-parts` → `_rename-client-parts`，按发布版 `client.js` 重新切片（实测 21 片 / 6959 行，`--check` 通过）。
+- 验证：`verify-refactor` 含「前端构建一致性」段；提交 `27c578d`（切片）/ `ba5301a`（判据钉成测试）。
+
+### 阶段 6 · 出口（2026-12-12 10:15）：共享会话不再重启失忆
+
+- **6.1** 启动审计加守卫：`src/runtime/main.js:1269` 提前定义 `const sharedMode = () => cfg.socialV2?.sessions?.shared === true;`，`:1272` 改成
+  `const sessionAudit = sharedMode() ? { duplicates: [], removed: [] } : dedupeSessionMappings(state.sessions);`
+  并删掉了原先 30 行后的重复声明。效果：`shared: true` 时不再把「多个 key 共用一个 sessionId」当异常删光。
+- **6.2** 快照语义：`src/context-snapshot.js:56` 的 `snapshotContext()` 接受 `scope`，`:130` 输出 `scope` 与 `scopeNote`；调用方 `src/bridge/console.js:2177` 传 `scope: sharedMode() ? 'shared' : 'per-key'`。
+- **6.3** 收尾语义：`conversation-closure` 仍然按会话收尾，但**不再写 `state.sessions`**（解绑只由显式操作触发）。
+- **6.4 口径改写（与计划不同，故意）**：token 记账按 `sessionId` 天然全局，无需额外改；唤醒配额 `maxWakesPerDay` **保留按 key**——改全局会让一个活跃群吃光额度。理由写进 `docs/guides/SHARED-SESSION.md` §3。
+- **6.5** 新增 `docs/guides/SHARED-SESSION.md`（三个会话关系矩阵、五个「什么情况下会失忆」、共享模式的代价）。
+- 验证：新增 `plugins/SurfCore-X/scripts/test-shared-session.mjs`（6.1 声明顺序与审计分流、6.2 scope 行为、6.3 收尾不动 sessions、解绑完整）；`verify-refactor` **20 项**全绿；case 见 `docs/cases/2026-12-12-refactor-6-shared-session.md`；提交 `31c2147`。
+
+### 阶段 7 · 出口（2026-12-12 10:30）：配置/状态有版本号，首读迁移可回滚
+
+- 迁移内核 `plugins/SurfCore-X/lib/config/migrate.js`：`CONFIG_SCHEMA_VERSION = 2`、`STATE_SCHEMA_VERSION = 2`、`migrateConfig()`、`migrateState()`、`flattenFields()`；三条硬规则——**只做加法、可重入、入参不就地改**，返回 `{ value, applied[], warnings[] }`。
+- 接线（两处，都在「读」的入口，不是写的时候）：
+  - `plugins/SurfCore-X/lib/store.js` 的 `readUnified()`：先迁移用户原文再 `deepMerge(DEFAULT_UNIFIED)`；`applied.length` 才 `backupFile(UNIFIED_FILE, 'pre-migrate')` + `writeJsonAtomic`；失败只落 `plugin.log`，不阻塞读取。
+  - `src/runtime/helpers.js` 的 `loadState()`：迁移后才 `copyFileSync(<file>.bak-migrate-<ts>)` + `saveState()`。
+- 备份落在 `BACKUP_DIR = path.join(STATE_DIR, 'backups')`（`lib/paths.js:17`），形如 `pre-migrate-<stamp>.json`。
+- **7.3 配置页跟 schema 走**：新增分片 `lib/client/parts/02c-config-schema.js`，**40 条** schema（`dsh` / `admin` / `allow` / `socialV2` / `limits` / `modules`）；`04-ui-schedule.js` 的 `flattenFields` 先查 `configFieldSchema(pathStr)` 再回退按值猜；`14-ui-align.js` 优先用 schema 的 `hint`/`unit`。
+- 验证：新增 `plugins/SurfCore-X/scripts/test-config-migrate.mjs`（config 六条 + state 五条 + 集成 + 幂等 + schema 四条）；`build-client` 重建后 **22 片 / 6960 行**；`verify-refactor` **21 项**全绿；case 见 `docs/cases/2026-12-12-refactor-7-config-migrate.md`；提交 `c626584`。
+
