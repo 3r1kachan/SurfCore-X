@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { bridgeHarness } from './audit-bridge-harness.mjs';
+import { bridgeHarness, wavFixture } from './audit-bridge-harness.mjs';
+import { spawnSync } from 'node:child_process';
 import http from 'node:http';
 
 let failures = 0;
@@ -58,9 +59,10 @@ await test('old prompt completion cannot delete replacement queue after reset', 
   h.drainPromptQueue('group:456', 'reset');
   const second = h.deliverPrompt('group:456', 'second');
   while (release.length < 2) await new Promise((resolve) => setImmediate(resolve));
-  const replacement = h.promptQueues.get('group:456');
+  const replacement = h.getQueueEntry('group:456');
+  assert.ok(replacement);
   release[0](); await first;
-  assert.equal(h.promptQueues.get('group:456'), replacement);
+  assert.equal(h.getQueueEntry('group:456'), replacement);
   release[1](); await second;
 });
 await test('same-policy sessions are reused but legacy unlabelled sessions are replaced', async (h) => {
@@ -92,7 +94,7 @@ await test('malformed HTTP request targets return 400 without hanging', async (h
     assert.equal(status, 400);
   } finally { await new Promise((resolve) => server.close(resolve)); }
 });
-{ // 控制台重置路径必须与 retireSession 一样：清掉权限元数据并终止 DSH 侧排队的工作。
+{ // 已移除的重置路径应保留会话及其权限元数据。
   const h = await bridgeHarness();
   const server = h.startConsoleServer();
   try {
@@ -110,11 +112,11 @@ await test('malformed HTTP request targets return 400 without hanging', async (h
       request.setTimeout(3000, () => request.destroy(new Error('reset request hung')));
       request.end(JSON.stringify({ key: 'private:123' }));
     });
-    assert.equal(status, 200);
-    assert.equal(h.state.sessions['private:123'], undefined);
-    assert.equal(h.state.sessionPolicies['private:123'], undefined, 'policy must not be orphaned by reset');
-    assert.ok(h.calls.cancelled.includes(sessionId), 'reset must stop the retired DSH session');
-    console.log('PASS console reset drops the session policy and stops the retired DSH session');
+    assert.equal(status, 410);
+     assert.equal(h.state.sessions['private:123'], sessionId);
+     assert.ok(h.state.sessionPolicies['private:123']);
+     assert.equal(h.calls.cancelled.length, 0);
+     console.log('PASS retired console reset leaves session and policy intact');
   } catch (error) { failures++; console.error('FAIL console reset cleanup:', error.message); }
   finally { await new Promise((resolve) => server.close(resolve)); await h.close(); }
 }
@@ -264,17 +266,23 @@ await test('malformed HTTP request targets return 400 without hanging', async (h
     try {
       const dir7 = path.join(h7.temp, 'audio');
       fs.mkdirSync(dir7, { recursive: true });
-      fs.writeFileSync(path.join(dir7, 'a.mp3'), Buffer.alloc(512, 1));
-      const loud = await h7.sendVoiceV2('group:456', path.join(dir7, 'a.mp3'), { guard: false, audit: true, audio: { volume: 2.5 } });
-      assert.equal(loud.volume, 2.5, '音量倍数透传到音频处理');
-      assert.equal(loud.audioMode, 'volume', 'mode 标为 volume');
-      assert.match(loud.audioProcessing, /250%/, '处理说明含百分比');
-      const normal = await h7.sendVoiceV2('group:456', path.join(dir7, 'a.mp3'), { guard: false, audit: true });
+      // 保留原路径的参数校验覆盖，并用真实 WAV 验证可选的转码分支。
+      const audioPath = path.join(dir7, 'a.mp3');
+      fs.writeFileSync(audioPath, wavFixture());
+      const normal = await h7.sendVoiceV2('group:456', audioPath, { guard: false, audit: true });
       assert.equal(normal.audioMode, 'original', '不传音量时保持原样（不转码）');
-      assert.equal(normal.audioProcessing, '原始音量', '原样时说明为"原始音量"');
-      const smart = await h7.sendVoiceV2('group:456', path.join(dir7, 'a.mp3'), { guard: false, audit: true, audio: { normalize: true, loudness: 'loud' } });
-      assert.equal(smart.audioMode, 'loudnorm', '智能音量 mode=loudnorm');
-      assert.match(smart.audioProcessing, /-13/, '智能音量按档位给出目标 LUFS');
+      assert.equal(normal.audioProcessing, '原始音量');
+      if (spawnSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-version']).status === 0) {
+        const loud = await h7.sendVoiceV2('group:456', audioPath, { guard: false, audit: true, audio: { volume: 2.5 } });
+        assert.equal(loud.volume, 2.5);
+        assert.equal(loud.audioMode, 'volume');
+        assert.match(loud.audioProcessing, /250%/);
+        const smart = await h7.sendVoiceV2('group:456', audioPath, { guard: false, audit: true, audio: { normalize: true, loudness: 'loud' } });
+        assert.equal(smart.audioMode, 'loudnorm');
+        assert.match(smart.audioProcessing, /-13/);
+      } else {
+        console.log('SKIP audio conversion checks: ffmpeg unavailable');
+      }
       // 非法音量必须被拦下（而不是把奇怪的值丢给 ffmpeg）
       await assert.rejects(
         () => h7.sendVoiceForV2('group:456', 'a.mp3', { verify: false, audio: { volume: 99 } }),

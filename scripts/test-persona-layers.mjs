@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { composePersonaLayers, personaSceneFromKey } from '../src/persona-layers.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 assert.equal(personaSceneFromKey('group:123'), 'qq-group');
 assert.equal(personaSceneFromKey('private:123'), 'qq-private');
@@ -58,7 +59,7 @@ assert.equal(personaSceneFromKey(''), '');
 }
 
 // 三个注入点都必须走同一套分层逻辑，不能在 UI 分层后桥接仍读单卡。
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = bridgeSource();
 const scheduler = fs.readFileSync(path.resolve('plugins/surfcore/lib/scheduler.js'), 'utf8');
 const pet = fs.readFileSync(path.resolve('plugins/surfcore/lib/pet-chat.js'), 'utf8');
 for (const [name, src] of [['bridge', bridge], ['scheduler', scheduler], ['pet', pet]]) {

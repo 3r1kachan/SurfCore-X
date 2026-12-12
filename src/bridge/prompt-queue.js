@@ -74,7 +74,7 @@ export function createPromptQueue(deps = {}) {
   }
   // 只读访问：给「诊断/状态」类调用方看队列积压，不允许拿它改结构。
   function getQueueEntry(key) {
-    return promptQueues.get(key);
+    return promptQueues.get(promptQueueKey(key));
   }
 
   return { promptQueueKey, deliverPrompt, processPromptQueue, drainAllPromptQueues, getQueueEntry, drainQueue };

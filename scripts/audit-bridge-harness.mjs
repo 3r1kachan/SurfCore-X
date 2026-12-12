@@ -85,7 +85,7 @@ import { unwrap, createTurnCollector } from '../src/dsh-client.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 /** 0.1s / 16k 单声道的最小 wav（只要头正确，voice-tts 就不会当成空文件）。 */
-function wavFixture() {
+export function wavFixture() {
   const n = 1600;
   const data = Buffer.alloc(n * 2);
   const h = Buffer.alloc(44);
@@ -221,7 +221,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
   }, { out: [], droppingImport: false }).out.join('\n');
   // 阶段 3.5 起工具层/主流程都是 ESM 模块（顶层有 export），VM 里要剥掉。
   source = source.replace(/^export /gm, '');
-  source = source.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(path.join(temp, 'src/bridge.js')).href));
+  // helpers.js 的 ROOT 以 src/runtime 为基准；VM 也必须模拟真实模块位置，
+  // 否则 ROOT 会错误地退到临时目录的父级，进而读不到 fixture config.json。
+  source = source.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(path.join(temp, 'src/runtime/helpers.js')).href));
   const cut = source.indexOf("process.on('SIGINT'");
   if (cut > 0) source = source.slice(0, cut);
   source = source.replace('  bot.onPrivateMessage(async (event) => {', `

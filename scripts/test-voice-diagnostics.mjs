@@ -1,5 +1,6 @@
 // 回归：语音失败分类 + 换路策略 + 自检接线
 // 2026-10-30：用户分不清「火山挂了 / 本地服务没起 / 音色映射错 / 限流」，全被转述成“TTS 没起来”。
+import { bridgeSource } from './_bridge-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,14 +41,14 @@ for (const [msg, code, stage] of cases) {
 
 // 3) 接线：桥接/插件/前端三处都要有
 {
-  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
-  ok(bridge.includes("from './voice-diagnostics.js'"), '桥接使用 voice-diagnostics');
+  const bridge = bridgeSource();
+  ok(bridge.includes("from '../voice-diagnostics.js'") || bridge.includes("from './voice-diagnostics.js'"), '桥接使用 voice-diagnostics');
   ok(/logVoiceError\(/.test(bridge), '桥接记录语音失败');
   ok(bridge.includes("err.code = 'voice.rate-limited'"), '限流错误带 code');
   ok(bridge.includes('/api/voice/tts-check'), '桥接提供语音自检端点');
   ok(/pickFallbackRoute\(/.test(bridge), '桥接调用换路策略');
 
-  const host = fs.readFileSync(path.resolve('plugins/surfcore/lib/index.js'), 'utf8');
+  const host = fs.readFileSync(path.resolve('plugins/SurfCore-X/modules/builtin/voice/feature.js'), 'utf8');
   ok(/voice\/tts-check/.test(host), '插件代理自检接口');
 
   const client = fs.readFileSync(path.resolve('plugins/surfcore/lib/client.js'), 'utf8');

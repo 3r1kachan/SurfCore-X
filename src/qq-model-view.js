@@ -11,7 +11,12 @@ const OPTIONAL_FIELDS = new Set([
 function isRecord(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  if (prototype === null) return true;
+  // Bridge modules can supply records from another realm in the audit harness.
+  const ctor = Object.getOwnPropertyDescriptor(prototype, 'constructor')?.value;
+  return typeof ctor === 'function' &&
+    ctor.prototype === prototype &&
+    Function.prototype.toString.call(ctor) === Function.prototype.toString.call(Object);
 }
 
 function isEmpty(value) {

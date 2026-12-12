@@ -16,6 +16,7 @@ import {
   normalizeHistoryConfig, selectMissedHistory, summarizeHistoryCatchup,
 } from '../src/history-catchup.js';
 import { bridgeHarness } from './audit-bridge-harness.mjs';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const NOW = Date.UTC(2026, 9, 24, 2, 0, 0);
 
@@ -226,13 +227,13 @@ try {
 
 // 源码级接线：VM 夹具在 `bot.on('open')` 之前就 return 了，自动触发路径只能静态钉住，
 // 防止以后重构把「上线」入口删掉却仍然让手动接口测试通过。
-const bridgeSource = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
-assert.match(bridgeSource, /runHistoryCatchUp\('connect'\)/, '连接成功后必须触发首次补历史');
-assert.match(bridgeSource, /setAccountOnline\(event\.status\.online, 'heartbeat'\)/, '心跳 online 边沿必须触发补历史');
-assert.match(bridgeSource, /setAccountOnline\(sub === 'online', 'bot_status'\)/, 'bot_status 上线必须触发补历史');
-assert.match(bridgeSource, /setAccountOnline\(body\.data\.online, 'get_status'\)/, 'get_status 兜底轮询也必须触发补历史');
-assert.match(bridgeSource, /\/api\/socialV2\/history-catchup/, '控制台必须有手动检查接口');
-assert.match(bridgeSource, /adminOnlyV2Paths[\s\S]{0,400}\/api\/socialV2\/history-catchup/, '补历史接口不得暴露给 agent token');
+const bridgeCode = bridgeSource();
+assert.match(bridgeCode, /runHistoryCatchUp\('connect'\)/, '连接成功后必须触发首次补历史');
+assert.match(bridgeCode, /setAccountOnline\(event\.status\.online, 'heartbeat'\)/, '心跳 online 边沿必须触发补历史');
+assert.match(bridgeCode, /setAccountOnline\(sub === 'online', 'bot_status'\)/, 'bot_status 上线必须触发补历史');
+assert.match(bridgeCode, /setAccountOnline\(body\.data\.online, 'get_status'\)/, 'get_status 兜底轮询也必须触发补历史');
+assert.match(bridgeCode, /\/api\/socialV2\/history-catchup/, '控制台必须有手动检查接口');
+assert.match(bridgeCode, /adminOnlyV2Paths[\s\S]{0,400}\/api\/socialV2\/history-catchup/, '补历史接口不得暴露给 agent token');
 const example = JSON.parse(fs.readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'));
 assert.equal(example.socialV2?.history?.enabled, true, 'config.example.json 默认必须勾选打开');
 

@@ -16,7 +16,7 @@ const DEPS = [
 export function createTelemetryDomain(deps = {}) {
   const missing = DEPS.filter((k) => deps[k] === undefined);
   if (missing.length) throw new Error('telemetry 域缺少依赖：' + missing.join(', '));
-  const { cfg, log, health, readJsonSafe, noteReceiveHealth, setAccountOnline, silenceWarnMs, statusPollMs } = deps;
+  const { cfg, log, health, readJsonSafe, noteReceiveHealth, setAccountOnline, silenceWarnMs, statusPollMs, fetchImpl = globalThis.fetch } = deps;
 
   let snowlumaWatchStarted = false;
   const SNOWLUMA_SILENCE_WARN_MS = silenceWarnMs;
@@ -48,11 +48,11 @@ function logPetFocusSkip() {
 /** 供 /api/status 与控制台使用的只读快照。 */
 function snowlumaHealthSnapshot() {
   const now = Date.now();
-  const agoMs = snowlumaHealth.lastPacketAt ? now - snowlumaHealth.lastPacketAt : null;
-  const silent = snowlumaHealth.lastPacketAt > 0 && agoMs > SNOWLUMA_SILENCE_WARN_MS;
+  const agoMs = health.lastPacketAt ? now - health.lastPacketAt : null;
+  const silent = health.lastPacketAt > 0 && agoMs > SNOWLUMA_SILENCE_WARN_MS;
   // 只有 SnowLuma **明确自报** good=false 才算"确认坏了"（接收链路）。
   // 「静默」只能说明连它的进程/WS 都没动静了 —— 那是**另一个**故障面，措辞必须分开。
-  const confirmed = snowlumaHealth.good === false;
+  const confirmed = health.good === false;
   let hint = null;
   if (confirmed) {
     hint = 'SnowLuma 自报接收链路异常（good=false）：它的 [Hook] 收不到 QQ 客户端的数据，'
@@ -64,16 +64,16 @@ function snowlumaHealthSnapshot() {
       + '请直接查看 SnowLuma 的 logs/snowluma-*.log。';
   }
   return {
-    // 只读 snowlumaHealth.connected（由 bot 的 open/close 维护），**不要**在这里引用
+    // 只读 health.connected（由 bot 的 open/close 维护），**不要**在这里引用
     // `bot`：它在本闭包里声明得晚得多（`const`，TDZ），一旦有人把本函数提前调用就会
     // 抛 "Cannot access 'bot' before initialization"。
-    connected: snowlumaHealth.connected,
-    accountOnline: snowlumaHealth.accountOnline,
-    good: snowlumaHealth.good,
-    goodSource: snowlumaHealth.goodSource || null,
-    goodError: snowlumaHealth.goodError || null,
+    connected: health.connected,
+    accountOnline: health.accountOnline,
+    good: health.good,
+    goodSource: health.goodSource || null,
+    goodError: health.goodError || null,
     lastPacketAgoMs: agoMs,
-    lastPacketKind: snowlumaHealth.lastPacketKind || null,
+    lastPacketKind: health.lastPacketKind || null,
     silent,
     degraded: confirmed || silent,
     hint,
@@ -83,15 +83,15 @@ function snowlumaHealthSnapshot() {
 /** 边沿触发地告警/恢复，避免每轮探测都刷一行日志。 */
 function reportSnowlumaHealth() {
   const snap = snowlumaHealthSnapshot();
-  if (snap.degraded && !snowlumaHealth.degraded) {
-    snowlumaHealth.degraded = true;
-    snowlumaHealth.reason = snap.hint ?? '';
+  if (snap.degraded && !health.degraded) {
+    health.degraded = true;
+    health.reason = snap.hint ?? '';
     log(`⚠️ SnowLuma 上游不健康：${snap.hint}`);
     log('   这不是桥接的问题：桥接没有任何原生/注入面，也不控制 SnowLuma 或 QQ。');
     log('   排查：SnowLuma 的 logs/snowluma-*.log 里搜 [Hook]（看是否有 "receive path stale" 或 "process enumeration timed out"）。');
-  } else if (!snap.degraded && snowlumaHealth.degraded) {
-    snowlumaHealth.degraded = false;
-    snowlumaHealth.reason = '';
+  } else if (!snap.degraded && health.degraded) {
+    health.degraded = false;
+    health.reason = '';
     log('✅ SnowLuma 上游已恢复正常（good≠false 且事件包在流动）');
   }
 }
@@ -106,7 +106,7 @@ function reportSnowlumaHealth() {
 async function pollSnowlumaStatus() {
   const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
   try {
-    const res = await fetch(`${httpUrl}/get_status`, {
+    const res = await fetchImpl(`${httpUrl}/get_status`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -117,15 +117,15 @@ async function pollSnowlumaStatus() {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body.status !== 'ok') {
-      snowlumaHealth.goodError = `HTTP ${res.status}${body?.wording ? ` ${body.wording}` : ''}`;
+      health.goodError = `HTTP ${res.status}${body?.wording ? ` ${body.wording}` : ''}`;
     } else {
       noteReceiveHealth(body.data?.good, 'get_status');
       if (typeof body.data?.online === 'boolean') setAccountOnline(body.data.online, 'get_status');
     }
   } catch (error) {
-    snowlumaHealth.goodError = error?.message ?? String(error);
+    health.goodError = error?.message ?? String(error);
   }
-  snowlumaHealth.goodCheckedAt = Date.now();
+  health.goodCheckedAt = Date.now();
   reportSnowlumaHealth();
 }
 

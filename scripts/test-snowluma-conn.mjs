@@ -4,6 +4,7 @@
 // （<SnowLuma>/config/onebot_<QQ号>.json），每个账号一个 token，HTTP 与 WS 还各不相同。
 // 换 QQ 账号登录后，任何把 token 写死在 config.json 里的工具都会 401 ——
 // 这正是"换个账号登录，发语音工具就不行了"的原因。
+import { bridgeSource } from './_bridge-source.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -112,7 +113,7 @@ console.log('## 独立工具确实用它（源码级）');
     ok(/discoverSnowLumaConnection/.test(src), `${rel} 调用自动发现`);
   }
   // ↓ 下面两条查的是本仓库的 bridge.js，与工具在不在无关，照跑。
-  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  const bridge = bridgeSource(ROOT);
   ok(/healTokenIfStale/.test(bridge), 'bridge 有 token 自愈');
   ok(/persistToken/.test(bridge), 'bridge 会把有效 token 写回 config.json');
 }

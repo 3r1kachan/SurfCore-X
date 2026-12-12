@@ -1,4 +1,4 @@
-﻿# 发布待办队列（编辑会话 → 发布会话）
+# 发布待办队列（编辑会话 → 发布会话）
 
 > 用途：编辑会话每完成一批改动，在这里追加**一个带时间戳的批次**：覆盖到哪个提交、
 > 改了哪些文件/功能、case 路径、建议版本、可直接复制的交接块。
@@ -23,17 +23,17 @@
   - 阶段 5：模块权限分能力/标记、`sharedSafe`、`GET /modules/<id>/selfcheck`、`registerTool` 契约测试
   - 阶段 6：共享会话（`sharedMode()` 提前、快照 `scope`、配额口径）+ `docs/guides/SHARED-SESSION.md`
   - 阶段 7：配置/状态 `schemaVersion` 首读迁移 + 备份 + 幂等；「全部参数」40 条 schema 表单
-  - 阶段 8：三层测试（unit 3 / contract 19 / e2e 1）+ `npm run verify` + 禁止项静态检查
+  - 阶段 8：三层测试（unit 3 / contract 20 / e2e 1）+ `npm run verify` + 禁止项静态检查
 - **未做**：阶段 9.3（重建发布树 → tag → release）按用户要求**停在这里**，等外部模型复核后再发。
 - **case**：`docs/cases/2026-12-12-refactor-3-5-runtime.md`、`...-3-9-console.md`、`...-4-client-parts.md`、`...-5-selfcheck.md`、`...-6-shared-session.md`、`...-7-config-migrate.md`、`...-8-test-gate.md`
-- **验证**：`npm run verify`（结构门禁 21 项测试 + 禁止项 0 处）、`npm test`（23 个测试文件全绿）、发布树重建后同样全绿（`_publish/surfcore-x`）
+- **验证**：`npm run verify`（结构门禁 21 项测试 + 禁止项 0 处）、`npm test`（24 个测试文件全绿）、发布树重建后同样全绿（`_publish/surfcore-x`）
 - **交接块（可直接转发）**：
 
 ```
 批次：2026-12-12 10:50 · 大改十阶段（0–8）
 建议版本：2.0.0
 git（发布树 E:\项目（DeepSeek Harness）\001\_publish\surfcore-x）：HEAD a017a9e
-验证：npm run verify ✓ / npm test ✓（unit 3 · contract 19 · e2e 1）
+验证：npm run verify ✓ / npm test ✓（unit 3 · contract 20 · e2e 1）
 必须先复核的点：
   1) src/bridge.js 只剩 22 行入口，main() 在 src/runtime/main.js（8604 行），改动都在 src/bridge/*.js
   2) 配置迁移只跑一次：先读 config.json → 若 schemaVersion<2 则备份到 state/backups/pre-migrate-*.json

@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const index = fs.readFileSync(path.join(root, 'plugins/surfcore/lib/index.js'), 'utf8');
-const client = fs.readFileSync(path.join(root, 'plugins/surfcore/lib/client.js'), 'utf8');
+const client = fs.readFileSync(path.join(root, 'plugins/SurfCore-X/lib/client.js'), 'utf8');
+const bridgeControl = fs.readFileSync(path.join(root, 'plugins/SurfCore-X/lib/services/bridge-control.js'), 'utf8');
 
 for (const action of ['start-selected', 'stop-selected']) {
-  assert.ok(index.includes(action), `后端必须支持 ${action}`);
+  assert.ok(bridgeControl.includes(action), `后端必须支持 ${action}`);
 }
 assert.ok(index.includes('NO_COMPONENTS'), '空选择必须返回结构化错误');
 assert.ok(index.includes('VOICE_BRIDGE_DOWN'), '语音依赖桥接必须返回可行动错误');

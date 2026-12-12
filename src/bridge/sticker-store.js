@@ -26,6 +26,7 @@ export function createStickerStore(deps = {}) {
     sleep,
     randInt,
     enqueueSend,
+    fetchImpl = globalThis.fetch,
     log,
   } = deps;
 
@@ -159,7 +160,7 @@ export function createStickerStore(deps = {}) {
       // 真人发表情前通常会有短暂停顿，避免「文字刚发完表情立刻跟上」的机械感。
       await sleep(randInt(800, 2000));
       assertSendAllowed();
-      const res = await fetch(`${httpUrl}/${action}`, {
+      const res = await fetchImpl(`${httpUrl}/${action}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

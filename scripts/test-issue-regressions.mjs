@@ -68,7 +68,7 @@ await test('#22 refreshMode 采纳控制台刚写入的 user 层（否则 5 秒�
 });
 
 await test('#11/#19 回合判忙：无起始时间的残留 collector 不再永久 busy', async () => {
-  const h = await bridgeHarness();
+  const h = await bridgeHarness({ config: { allow: { private: [], groups: [KEY.split(':')[1]] } } });
   try {
     h.state.sessions[KEY] = SID;
     const st = h.getSocialV2State(KEY);
@@ -91,8 +91,20 @@ await test('#11/#19 回合判忙：无起始时间的残留 collector 不再永�
     h.v2TurnStartAt.set(SID, Date.now());
     assert.equal(h.isConversationBusyV2(KEY, st), true, '只有起始时间（collector 还没建）也算回合在进行');
 
-    h.promptQueues.set(KEY, { running: true, queue: [] });
-    assert.equal(h.isConversationBusyV2(KEY, st), true, 'prompt 在途仍算忙');
+    h.v2TurnStartAt.delete(SID);
+    h.setMode('reserved2');
+    await h.ensureSession(KEY);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    h.api.sessions.prompt = () => held;
+    const delivery = h.deliverPrompt(KEY, 'fixture pending prompt');
+    try {
+      assert.equal(h.getQueueEntry(KEY)?.running, true);
+      assert.equal(h.isConversationBusyV2(KEY, st), true, 'prompt 在途仍算忙');
+    } finally {
+      release({ result: { ok: true, value: {} } });
+      await delivery;
+    }
   } finally { await h.close(); }
 });
 

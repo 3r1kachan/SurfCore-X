@@ -1,6 +1,7 @@
 // 语音系统整体自检（结构层）：把「独立工具 + qq-bridge 语音系统」的所有入口、依赖、
 // 端点、开关、文档一次列全并逐项验证存在性与一致性。
 // 这是"完整检查"的机器可读版本，避免只靠人工翻文件漏项。
+import { bridgeSource } from './_bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -117,7 +118,7 @@ console.log('## 各入口 import 的符号都真实存在');
 
 console.log('## qq-bridge 语音系统：路由与开关');
 {
-  const bridge = read('src/bridge.js');
+  const bridge = bridgeSource(ROOT);
   for (const route of ["'/api/voice/send'", "'/api/send/voice'", "'/api/socialV2/send-voice'", "'/api/voice/list'", "'/api/socialV2/voices'"]) {
     ok(bridge.includes(route), `路由 ${route}`);
   }
@@ -144,7 +145,7 @@ console.log('## qq-bridge 语音系统：MCP 工具与开关映射');
   // 现在工具常注册，是否允许由桥接在调用时判定并返回 code/hint。
   ok(!/if \(cfg\.socialV2\?\.voice\?\.enabled !== false && cfg\.socialV2\?\.tools\?\.sendVoice !== false\)/.test(mcp),
     '不再在注册期按 voice.enabled/sendVoice 过滤（工具常注册）');
-  const bridge = read('src/bridge.js');
+  const bridge = bridgeSource(ROOT);
   ok(/sendVoice: 'qq_send_voice \/ qq_list_voices'/.test(bridge), 'qq_get_prompt 的 toolMap 含语音工具');
   ok(/'sendVoice'\]/.test(bridge), 'config API 的 toolFlags 含 sendVoice');
   const ex = JSON.parse(read('config.example.json'));

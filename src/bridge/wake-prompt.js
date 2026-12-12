@@ -12,7 +12,6 @@ export function createWakePrompter(deps = {}) {
     getCfg,
     getCurrentMode,
     getSocialV2,
-    readRoleState,
     getSocialV2State,
     qqSendChannelStatus,
     log,
@@ -40,7 +39,7 @@ export function createWakePrompter(deps = {}) {
   } = deps;
 
   const need = {
-    getCfg, getCurrentMode, getSocialV2, readRoleState, getSocialV2State, qqSendChannelStatus,
+    getCfg, getCurrentMode, getSocialV2, getSocialV2State, qqSendChannelStatus,
     log, logThrottled, isSessionAllowedInCurrentMode, evaluateConversationFishGuard, fishGuardReasonText,
     isDirectFishGuardWake, fishGuardDirectUnread, fishGuardOwnerUnread, tokenGuardWakeBlock, tokenGuardCfg,
     isTimerWakeReason, isConversationBusyV2, busyReasonV2, cancelReplyCheckV2, resetTokenTurn,
@@ -49,16 +48,6 @@ export function createWakePrompter(deps = {}) {
   };
   for (const [name, value] of Object.entries(need)) {
     if (typeof value === 'undefined') throw new Error(`唤醒投递缺少依赖：${name}`);
-  }
-
-  function buildWakeReminderPromptV2(key) {
-    const cfg = getCfg();
-    const roleState = readRoleState();
-    const roleLine = roleState.role ? `【当前角色】${roleState.role}\n\n` : '';
-    const st = getSocialV2State(key);
-    const tokenLine = `【令牌】${st.agentToken}（调工具要带上）\n\n`;
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
-    return `${roleLine}${tokenLine}【提醒·未收尾】这轮还没收：调 qq_set_wake_config 设下一次唤醒条件，或调 qq_mark_read 表示看过但不接（防止忘记收尾后永眠）。设睡前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成观察；期间有人说话就看 newMessages，不需要你参与即可收。`;
   }
 
   async function sendWakePromptV2(key, reason) {
@@ -139,7 +128,7 @@ export function createWakePrompter(deps = {}) {
     const recentMinute = (st.wakeTimes || []).filter((t) => now - t < 60000).length;
     const recentHour = (st.wakeTimes || []).filter((t) => now - t < 3600000).length;
     // 被直接 @ / 叫到 / 引用 / 拍一拍时，强制实时唤醒：越过 2 分钟间隔和旧的 1 分钟/12 小时限频。
-    // 仍然受 Token 的每日次数与近 24h 花费上限约束，不能靠 @ 无限烧。
+    // 仍然受 Token 的每日次数与当日 token 额度上限约束，不能靠 @ 无限烧。
     const directBypass = directWake && tokenGuardCfg().enabled !== false && tokenGuardCfg().directBypassGap !== false;
     if (!directBypass && ((maxPerMinute > 0 && recentMinute >= maxPerMinute) || (maxPerHour > 0 && recentHour >= maxPerHour))) {
       let retryAfterMs = 0;
@@ -237,5 +226,5 @@ export function createWakePrompter(deps = {}) {
     }
   }
 
-  return { buildWakeReminderPromptV2, sendWakePromptV2 };
+  return { sendWakePromptV2 };
 }

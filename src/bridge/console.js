@@ -6,9 +6,58 @@
  * 传快照会让控制台在配置保存后仍显示旧值，这是线上最容易被当成"缓存 bug"的那一类问题。
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { text } from '@snowluma/sdk';
+import { createVoicePacks } from '../voice-packs.js';
+import { ImportError } from '../voice-pack-import.js';
+import { buildContextSnapshot } from '../context-snapshot.js';
+
 export function createConsoleServer(deps) {
   function startConsoleServer() {
     const {
+      socialV2,
+      closureConfigV2,
+      assessClosureV2,
+      state,
+      pending,
+      fireMorningGreeting,
+      bot,
+      social,
+      seenForwardIds,
+      SOCIAL_V2_FILE,
+      voiceLibrary,
+      voiceCfg,
+      pickWakeTriggersV2,
+      listInitialPrompts,
+      initialPromptMaxChars,
+      isInitialPromptsWritable,
+      getInitialPrompt,
+      setInitialPrompt,
+      MAX_MEDIA_BYTES,
+      MAX_MEDIA_PIXELS,
+      synthesizeVoiceText,
+      resolveVoicePathForOperator,
+      voiceBudgetCheck,
+      sendVoiceV2,
+      voiceBudgetCommit,
+      verifyVoiceMessageSent,
+      voiceTriggerBlock,
+      resolveVoicePathForV2,
+      sendVoiceForV2,
+      modelAppliedSessions,
+      messageMediaStore,
+      setClosedAgentPreset,
+      setSlangEntries,
+      setLastForcedAgentStickerSync,
+      setRoleInjectMaxChars,
+      bumpSessionEpoch,
+      setCurrentMode,
+      setModelCatalogInFlight,
+      bumpModelSelectionEpoch,
+      invalidateStateDirAcl,
       cfg,
       loadOrCreateConsoleToken,
       log,
@@ -17,20 +66,15 @@ export function createConsoleServer(deps) {
       ROOT,
       readConfigObject,
       api,
-      currentMode,
       slangStoreWritable,
       stickerStoreWritable,
       ownerAudit,
       readRoleState,
-      dshReady,
-      closedAgentPreset,
       purposeState,
       getSocialV2State,
       snowlumaHealthSnapshot,
       readActivityTail,
       biliMemory,
-      biliDynamics,
-      biliShare,
       currentRoleHint,
       unwrap,
       MODE_INPUT_ALIASES,
@@ -43,7 +87,6 @@ export function createConsoleServer(deps) {
       cleanupSocialForModeChange,
       clearAllSocialV2Timers,
       drainAllPromptQueues,
-      lastMode,
       reconcileSessionPolicies,
       setupSleepTimerV2,
       scheduleProactiveCheckV2,
@@ -52,7 +95,6 @@ export function createConsoleServer(deps) {
       roleSummaries,
       ROLE_NAME_MAX,
       ROLE_CONTENT_MAX_BYTES,
-      roleInjectMaxChars,
       validateRoleName,
       roleFilePath,
       readRoleContent,
@@ -76,7 +118,6 @@ export function createConsoleServer(deps) {
       PRESET_BACKUP_DIR,
       extractPresetPrefix,
       presetPromptBlockers,
-      slangEntries,
       createSlangEntry,
       SLANG_STATUS,
       saveSlangStore,
@@ -91,14 +132,11 @@ export function createConsoleServer(deps) {
       normalizeOwnerQQ,
       normalizeAllowlist,
       REASONING_EFFORT_OPTIONS,
-      modelCatalogInFlight,
       withTimeout,
       fetchModelCatalog,
       modelCatalogErrorLogged,
       REASONING_EFFORT_DEFAULT,
       normalizeReasoningEffort,
-      modelSelectionEpoch,
-      stateDirHardened,
       manualDirCommand,
       hardenStateDirAcl,
       normalizeIdList,
@@ -207,7 +245,6 @@ export function createConsoleServer(deps) {
       listAudioFiles,
       formatStickerList,
       stickerSyncedAt,
-      lastForcedAgentStickerSync,
       waitStreaks,
       WAIT_STREAK_RESET_MS,
       WAIT_STREAK_LIMIT,
@@ -513,7 +550,7 @@ export function createConsoleServer(deps) {
           return;
         }
         // 模式隔离：带 agent token 的 v2 接口只允许在 reserved2 模式下使用
-        if (req.headers['x-agent-token'] && url.pathname.startsWith('/api/socialV2/') && currentMode !== 'reserved2') {
+        if (req.headers['x-agent-token'] && url.pathname.startsWith('/api/socialV2/') && deps.currentMode !== 'reserved2') {
           sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403);
           return;
         }
@@ -596,22 +633,22 @@ export function createConsoleServer(deps) {
           // 只认 token 会让这类请求落到下面的完整对象上，等于把 A 群的 AI 变成管理端。
           if (req.headers['x-agent-token'] || req.headers['x-agent-call'] !== undefined) {
             sendJson({
-              mode: currentMode,
+              mode: deps.currentMode,
               role: rs.role ?? null,
               roleMode: rs.mode ?? 'active',
-              dshReady,
+              dshReady: deps.dshReady,
               socialV2Paused: socialV2.paused,
             });
             return;
           }
           sendJson({
-            mode: currentMode,
+            mode: deps.currentMode,
             root: ROOT,
             dshBaseUrl: cfg.dsh.baseUrl,
-            closedAgentPreset,
+            closedAgentPreset: deps.closedAgentPreset,
             role: rs.role ?? null,
             roleMode: rs.mode ?? 'active',
-            dshReady,
+            dshReady: deps.dshReady,
             ownerQQ: cfg.ownerQQ ?? null,
             ownerAudit: ownerAudit.health,
             allowGroups: cfg.allow?.groups ?? [],
@@ -662,8 +699,8 @@ export function createConsoleServer(deps) {
           sendJson({
             enabled: cfg.biliBridge?.enabled !== false,
             memory: biliMemory.status(),
-            dynamics: biliDynamics?.status() ?? { enabled: false },
-            share: biliShare?.status() ?? { enabled: false },
+            dynamics: deps.biliDynamics?.status() ?? { enabled: false },
+            share: deps.biliShare?.status() ?? { enabled: false },
             groups: {
               allow: cfg.allow?.groups ?? [],
               dynamics: cfg.biliBridge?.dynamics?.groups ?? [],
@@ -691,14 +728,14 @@ export function createConsoleServer(deps) {
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/bili/share-now') {
-          if (!biliShare) { sendJson({ ok: false, error: '分享调度未启用（检查 biliBridge.share / 白名单群）' }, 400); return; }
-          const result = await biliShare.fireNow();
+          if (!deps.biliShare) { sendJson({ ok: false, error: '分享调度未启用（检查 biliBridge.share / 白名单群）' }, 400); return; }
+          const result = await deps.biliShare.fireNow();
           sendJson({ ok: result?.ok !== false, result });
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/bili/dynamics/poll') {
-          if (!biliDynamics) { sendJson({ ok: false, error: '动态同步未启用（检查 biliBridge.dynamics / 白名单群）' }, 400); return; }
-          const result = await biliDynamics.pollOnce();
+          if (!deps.biliDynamics) { sendJson({ ok: false, error: '动态同步未启用（检查 biliBridge.dynamics / 白名单群）' }, 400); return; }
+          const result = await deps.biliDynamics.pollOnce();
           sendJson({ ok: result?.ok !== false, result });
           return;
         }
@@ -729,7 +766,7 @@ export function createConsoleServer(deps) {
           };
           atomicWriteJson(path.join(STATE_DIR, 'mode.json'), next);
           // 用字符串判断而非真值判断：空串是「显式清空 preset」，也要生效。
-          closedAgentPreset = next.closedAgentPreset;
+          setClosedAgentPreset(next.closedAgentPreset);
           // 写穿到 DSH 设置。refreshMode() 每 5 秒跑一次且以 DSH 的值为准（插件的 base 保证
           // 该命名空间永远有值），所以只写本地 state/mode.json 会在下一次轮询时被静默回滚。
           // 写穿的是**内部拼写**（`simulation` 会写成 `reserved2`）：DSH 里那份值会被 refreshMode
@@ -745,17 +782,16 @@ export function createConsoleServer(deps) {
           }
           // 下面这两个判断比较的是「模式真的变了吗」。必须用归一后的值：拿 `body.mode` 比，
           // 把 `simulation` 与 `reserved2` 当成两种模式，会在模式其实没变时清掉二代定时器与排队投递。
-          if (currentMode === 'reserved' && requestedMode !== 'reserved') {
+          if (deps.currentMode === 'reserved' && requestedMode !== 'reserved') {
             cleanupSocialForModeChange();
             log('控制台：模式离开一代仿真模式，清理社交状态');
           }
-          if (currentMode === 'reserved2' && requestedMode !== 'reserved2') {
+          if (deps.currentMode === 'reserved2' && requestedMode !== 'reserved2') {
             clearAllSocialV2Timers();
             drainAllPromptQueues('模式切换，已取消排队中的投递');
             log('控制台：模式离开二代仿真模式，清理 reserved2 定时器与排队投递');
           }
-          currentMode = requestedMode;
-          lastMode = requestedMode;
+          setCurrentMode(requestedMode);
           reconcileSessionPolicies();
           if (requestedMode === 'reserved2') {
             for (const key of socialV2.conversations.keys()) {
@@ -806,7 +842,7 @@ export function createConsoleServer(deps) {
             roles: summaries.map((role) => role.name),
             summaries,
             current: rs.role ?? null,
-            limits: { nameMax: ROLE_NAME_MAX, contentMaxBytes: ROLE_CONTENT_MAX_BYTES, injectMaxChars: roleInjectMaxChars },
+            limits: { nameMax: ROLE_NAME_MAX, contentMaxBytes: ROLE_CONTENT_MAX_BYTES, injectMaxChars: deps.roleInjectMaxChars },
           });
           return;
         }
@@ -822,7 +858,7 @@ export function createConsoleServer(deps) {
             chars: content.length,
             bytes: Buffer.byteLength(content, 'utf8'),
             warnings: roleWarnings(content),
-            limits: { injectMaxChars: roleInjectMaxChars },
+            limits: { injectMaxChars: deps.roleInjectMaxChars },
             stats: roleCharStats(content),
             // 每个小节在各模式下是否会被注入，供控制台预览「这条规则到底生不生效」
             sections: { v1: roleSectionReport(content, 'v1'), v2: roleSectionReport(content, 'v2') },
@@ -837,7 +873,7 @@ export function createConsoleServer(deps) {
           file.role = { ...(file.role ?? {}), maxInjectChars: next };
           atomicWriteJson(configFile, file);
           cfg.role = { ...(cfg.role ?? {}), maxInjectChars: next };
-          roleInjectMaxChars = next;
+          setRoleInjectMaxChars(next);
           log(`控制台：人格注入上限已设为 ${next} 字符（下一条消息生效）`);
           sendJson({ ok: true, maxInjectChars: next, limits: { injectMaxChars: next } });
           return;
@@ -1017,7 +1053,7 @@ export function createConsoleServer(deps) {
         // ── 黑话库管理 ──────────────────────────────────────────────────────
         if (req.method === 'GET' && url.pathname === '/api/slang') {
           const status = url.searchParams.get('status') || '';
-          const list = status ? slangEntries.filter((e) => e.status === status) : slangEntries;
+          const list = status ? deps.slangEntries.filter((e) => e.status === status) : deps.slangEntries;
           sendJson({ entries: list, config: cfg.slang, writable: slangStoreWritable });
           return;
         }
@@ -1025,7 +1061,7 @@ export function createConsoleServer(deps) {
           const body = await readBody();
           const content = String(body.content ?? '').trim();
           if (!content) { sendJson({ ok: false, error: '黑话内容不能为空' }, 400); return; }
-          if (slangEntries.some((e) => e.content === content)) { sendJson({ ok: false, error: `黑话「${content}」已存在` }, 400); return; }
+          if (deps.slangEntries.some((e) => e.content === content)) { sendJson({ ok: false, error: `黑话「${content}」已存在` }, 400); return; }
           const entry = createSlangEntry({
             content,
             meaning: String(body.meaning ?? '').trim(),
@@ -1037,7 +1073,7 @@ export function createConsoleServer(deps) {
             source: 'manual',
             evidence: Array.isArray(body.evidence) ? body.evidence : []
           });
-          slangEntries.push(entry);
+          deps.slangEntries.push(entry);
           saveSlangStore();
           log(`控制台：新增黑话「${content}」`);
           sendJson({ ok: true, entry });
@@ -1052,11 +1088,11 @@ export function createConsoleServer(deps) {
           }
           let removedCount = 0;
           if (status) {
-            removedCount = slangEntries.filter((e) => e.status === status).length;
-            slangEntries = slangEntries.filter((e) => e.status !== status);
+            removedCount = deps.slangEntries.filter((e) => e.status === status).length;
+            setSlangEntries(deps.slangEntries.filter((e) => e.status !== status));
           } else {
-            removedCount = slangEntries.length;
-            slangEntries = [];
+            removedCount = deps.slangEntries.length;
+            setSlangEntries([]);
             // 清空所有时同步清掉待提取窗口和冷却，避免“删了又回来”
             slangWindows.clear();
             slangExtractionCooldowns.clear();
@@ -1074,9 +1110,9 @@ export function createConsoleServer(deps) {
           const status = String(body.status ?? '').trim();
           if (ids.length) {
             const idSet = new Set(ids);
-            const before = slangEntries.length;
-            slangEntries = slangEntries.filter((e) => !idSet.has(e.id));
-            const removedCount = before - slangEntries.length;
+            const before = deps.slangEntries.length;
+            setSlangEntries(deps.slangEntries.filter((e) => !idSet.has(e.id)));
+            const removedCount = before - deps.slangEntries.length;
             if (!removedCount) { sendJson({ ok: false, error: '没有匹配到要删除的黑话' }, 404); return; }
             saveSlangStore();
             log(`控制台：批量删除黑话 ${removedCount} 条`);
@@ -1088,8 +1124,8 @@ export function createConsoleServer(deps) {
             return;
           }
           if (!status) { sendJson({ ok: false, error: '请提供 ids 或 status' }, 400); return; }
-          const removedCount = slangEntries.filter((e) => e.status === status).length;
-          slangEntries = slangEntries.filter((e) => e.status !== status);
+          const removedCount = deps.slangEntries.filter((e) => e.status === status).length;
+          setSlangEntries(deps.slangEntries.filter((e) => e.status !== status));
           saveSlangStore();
           log(`控制台：批量删除黑话 ${removedCount} 条（${status}）`);
           sendJson({ ok: true, removedCount });
@@ -1103,9 +1139,9 @@ export function createConsoleServer(deps) {
           let skippedCount = 0;
           const skipped = [];
           for (const id of ids) {
-            const idx = slangEntries.findIndex((e) => e.id === id);
+            const idx = deps.slangEntries.findIndex((e) => e.id === id);
             if (idx < 0) { skippedCount++; skipped.push({ id, reason: '不存在' }); continue; }
-            const entry = slangEntries[idx];
+            const entry = deps.slangEntries[idx];
             if (entry.status !== SLANG_STATUS.CANDIDATE) { skippedCount++; skipped.push({ id, content: entry.content, reason: '不是候选' }); continue; }
             if (!entry.meaning || !String(entry.meaning).trim()) { skippedCount++; skipped.push({ id, content: entry.content, reason: '缺少含义' }); continue; }
             entry.status = SLANG_STATUS.CONFIRMED;
@@ -1123,9 +1159,9 @@ export function createConsoleServer(deps) {
           if (!ids.length) { sendJson({ ok: false, error: '请选择要拒绝的黑话' }, 400); return; }
           let rejectedCount = 0;
           for (const id of ids) {
-            const idx = slangEntries.findIndex((e) => e.id === id);
+            const idx = deps.slangEntries.findIndex((e) => e.id === id);
             if (idx < 0) continue;
-            const entry = slangEntries[idx];
+            const entry = deps.slangEntries[idx];
             if (entry.status === SLANG_STATUS.REJECTED) continue;
             entry.status = SLANG_STATUS.REJECTED;
             entry.updatedAt = new Date().toISOString();
@@ -1139,12 +1175,12 @@ export function createConsoleServer(deps) {
         const slangMatch = url.pathname.match(/^\/api\/slang\/([^/]+)(?:\/(confirm|reject))?$/);
         if (req.method === 'PATCH' && slangMatch && !slangMatch[2]) {
           const id = slangMatch[1];
-          const idx = slangEntries.findIndex((e) => e.id === id);
+          const idx = deps.slangEntries.findIndex((e) => e.id === id);
           if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
           const body = await readBody();
-          const entry = { ...slangEntries[idx] };
+          const entry = { ...deps.slangEntries[idx] };
           if (body.content !== undefined) entry.content = String(body.content ?? '').trim();
-          if (body.content !== undefined && slangEntries.some((e) => e.id !== id && e.content === entry.content)) {
+          if (body.content !== undefined && deps.slangEntries.some((e) => e.id !== id && e.content === entry.content)) {
             sendJson({ ok: false, error: `黑话「${entry.content}」已存在` }, 400);
             return;
           }
@@ -1156,7 +1192,7 @@ export function createConsoleServer(deps) {
           if (body.status !== undefined && [SLANG_STATUS.CANDIDATE, SLANG_STATUS.CONFIRMED, SLANG_STATUS.REJECTED].includes(body.status)) entry.status = body.status;
           if (!entry.content) { sendJson({ ok: false, error: '黑话内容不能为空' }, 400); return; }
           entry.updatedAt = new Date().toISOString();
-          slangEntries[idx] = entry;
+          deps.slangEntries[idx] = entry;
           saveSlangStore();
           log(`控制台：更新黑话「${entry.content}」`);
           sendJson({ ok: true, entry });
@@ -1164,10 +1200,10 @@ export function createConsoleServer(deps) {
         }
         if (req.method === 'POST' && slangMatch && slangMatch[2] === 'confirm') {
           const id = slangMatch[1];
-          const idx = slangEntries.findIndex((e) => e.id === id);
+          const idx = deps.slangEntries.findIndex((e) => e.id === id);
           if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
           const body = await readBody();
-          const entry = slangEntries[idx];
+          const entry = deps.slangEntries[idx];
           if (body.meaning !== undefined) entry.meaning = String(body.meaning ?? '').trim();
           if (body.usage !== undefined) entry.usage = String(body.usage ?? '').trim();
           if (body.example !== undefined) entry.example = String(body.example ?? '').trim();
@@ -1186,9 +1222,9 @@ export function createConsoleServer(deps) {
         }
         if (req.method === 'POST' && slangMatch && slangMatch[2] === 'reject') {
           const id = slangMatch[1];
-          const idx = slangEntries.findIndex((e) => e.id === id);
+          const idx = deps.slangEntries.findIndex((e) => e.id === id);
           if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
-          const entry = slangEntries[idx];
+          const entry = deps.slangEntries[idx];
           entry.status = SLANG_STATUS.REJECTED;
           entry.updatedAt = new Date().toISOString();
           saveSlangStore();
@@ -1198,9 +1234,9 @@ export function createConsoleServer(deps) {
         }
         if (req.method === 'DELETE' && slangMatch && !slangMatch[2]) {
           const id = slangMatch[1];
-          const idx = slangEntries.findIndex((e) => e.id === id);
+          const idx = deps.slangEntries.findIndex((e) => e.id === id);
           if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
-          const [removed] = slangEntries.splice(idx, 1);
+          const [removed] = deps.slangEntries.splice(idx, 1);
           saveSlangStore();
           log(`控制台：删除黑话「${removed.content}」`);
           sendJson({ ok: true, removed });
@@ -1226,8 +1262,8 @@ export function createConsoleServer(deps) {
           const body = await readBody();
           const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
           const candidates = ids.length
-            ? slangEntries.filter((e) => ids.includes(e.id) && e.status === SLANG_STATUS.CANDIDATE)
-            : slangEntries.filter((e) => e.status === SLANG_STATUS.CANDIDATE);
+            ? deps.slangEntries.filter((e) => ids.includes(e.id) && e.status === SLANG_STATUS.CANDIDATE)
+            : deps.slangEntries.filter((e) => e.status === SLANG_STATUS.CANDIDATE);
           if (!candidates.length) { sendJson({ ok: false, error: '没有可研究的候选黑话' }, 400); return; }
           queueSlangTask(() => runSlangResearch(candidates));
           sendJson({ ok: true, count: candidates.length });
@@ -1327,7 +1363,7 @@ export function createConsoleServer(deps) {
             }
           }
           // 归一化：去掉机器人自己、确保主人在私聊白名单里、去重（与启动自愈同一套规则）
-          const normalized = normalizeAllowlist({ allow, ownerQQ, selfUserId, allowAllWhenEmpty: (body.allowAllWhenEmpty ?? file.allowAllWhenEmpty ?? cfg.allowAllWhenEmpty) === true });
+          const normalized = normalizeAllowlist({ allow, ownerQQ, selfUserId: deps.selfUserId, allowAllWhenEmpty: (body.allowAllWhenEmpty ?? file.allowAllWhenEmpty ?? cfg.allowAllWhenEmpty) === true });
           allow.private = normalized.allow.private;
           allow.groups = normalized.allow.groups;
           file.allow = allow;
@@ -1353,11 +1389,11 @@ export function createConsoleServer(deps) {
           let providerDefault = null;
           let catalogSource = 'fallback';
           try {
-            if (!modelCatalogInFlight) {
-              modelCatalogInFlight = withTimeout(fetchModelCatalog(), 3000, 'session/modelCatalog')
-                .finally(() => { modelCatalogInFlight = null; });
+            if (!deps.modelCatalogInFlight) {
+              setModelCatalogInFlight(withTimeout(fetchModelCatalog(), 3000, 'session/modelCatalog')
+                .finally(() => { setModelCatalogInFlight(null); }));
             }
-            const catalog = unwrap(await modelCatalogInFlight, 'session.modelCatalog');
+            const catalog = unwrap(await deps.modelCatalogInFlight, 'session.modelCatalog');
             const group = (catalog?.groups ?? []).find((g) => g?.id === provider);
             const entry = (group?.models ?? []).find((m) => m?.id === model);
             const efforts = entry?.reasoning?.efforts ?? [];
@@ -1403,7 +1439,7 @@ export function createConsoleServer(deps) {
           atomicWriteJson(configFile, file);
           cfg.dsh = { ...(cfg.dsh ?? {}), reasoningEffort: effort };
           // 递增代号：已在运行的会话在下一条消息会重新 selectModel（无需重启桥接或 DSH）
-          modelSelectionEpoch += 1;
+          bumpModelSelectionEpoch();
           log(`控制台：DSH 思考强度已设为 ${effort}（对已有会话于下一条消息生效）`);
           sendJson({ ok: true, reasoningEffort: effort });
           return;
@@ -1430,7 +1466,7 @@ export function createConsoleServer(deps) {
             return;
           }
           cfg.dsh = { ...(cfg.dsh ?? {}), followDefaultModel: follow };
-          modelSelectionEpoch += 1;
+          bumpModelSelectionEpoch();
           log(`控制台：QQ 工作区${follow ? '跟随' : '不再跟随'} DSH 默认模型（下一条消息生效）`);
           sendJson({ ok: true, followDefaultModel: follow });
           return;
@@ -1445,7 +1481,7 @@ export function createConsoleServer(deps) {
             // 命令必须取自 state-acl 的**安全**版本：把 (OI)(CI) 授权和 /T 混在一句里
             // 会把子文件 DACL 清空，用户照抄就会把自己的 state/ 弄坏。
             stateDir: {
-              hardened: stateDirHardened,
+              hardened: deps.stateDirHardened,
               path: STATE_DIR,
               manualCommand: process.platform === 'win32'
                 ? manualDirCommand(STATE_DIR)
@@ -1458,9 +1494,9 @@ export function createConsoleServer(deps) {
           const body = await readBody();
           // 支持从控制台**重试**收紧 state/ 权限（用户在管理员终端里配好了权限/换了启动方式后）。
           if (body.rehardenStateDir === true) {
-            stateDirHardened = null;
+            invalidateStateDirAcl();
             hardenStateDirAcl();
-            sendJson({ ok: stateDirHardened === true, hardened: stateDirHardened, path: STATE_DIR });
+            sendJson({ ok: deps.stateDirHardened === true, hardened: deps.stateDirHardened, path: STATE_DIR });
             return;
           }
           const configFile = path.join(ROOT, 'config.json');
@@ -1555,7 +1591,7 @@ export function createConsoleServer(deps) {
           sendJson({
             ok: true,
             enabled: cfg.purpose?.enabled !== false,
-            mode: currentMode,
+            mode: deps.currentMode,
             ownerUin: purposeOwnerId(),
             ownerName: String(adminIdentity()?.displayName || '').trim() || '主人',
             config: cfg.purpose,
@@ -1589,12 +1625,13 @@ export function createConsoleServer(deps) {
           const body = await readBody();
           const kind = body.kind === 'private' ? 'private' : 'group';
           const id = Number(body.id);
+          const key = `${kind}:${id}`;
           const message = String(body.message ?? '').trim();
           if (!Number.isFinite(id) || id <= 0) { sendJson({ ok: false, error: '目标 id 无效' }, 400); return; }
           if (!message) { sendJson({ ok: false, error: '消息不能为空' }, 400); return; }
           { const privacyBlock = privacyBlockFor(key, [message]); if (privacyBlock) { sendJson({ ok: false, error: privacyBlock.error, code: privacyBlock.code }, 403); return; } }
           if (!allowed(kind, id, cfg)) { sendJson({ ok: false, error: `目标不在白名单内（${kind} ${id}），请先加入白名单` }, 403); return; }
-          if (!modeAllowed(`${kind}:${id}`, kind, id, cfg, currentMode)) { sendJson({ ok: false, error: `当前模式（${currentMode}）不允许向 ${kind}:${id} 发送测试消息` }, 403); return; }
+          if (!modeAllowed(`${kind}:${id}`, kind, id, cfg, deps.currentMode)) { sendJson({ ok: false, error: `当前模式（${deps.currentMode}）不允许向 ${kind}:${id} 发送测试消息` }, 403); return; }
           try {
             const safeMessage = escapeCqText(redactKnownTokensOnly(message));
             const result = kind === 'private'
@@ -1711,19 +1748,19 @@ export function createConsoleServer(deps) {
             sendJson({ ok: false, error: 'id 无效' }, 400);
             return;
           }
-          if (!modeAllowed(key, kind, id, cfg, currentMode)) {
-            sendJson({ ok: false, error: `该会话不在当前模式（${currentMode}）允许范围内` }, 403);
+          if (!modeAllowed(key, kind, id, cfg, deps.currentMode)) {
+            sendJson({ ok: false, error: `该会话不在当前模式（${deps.currentMode}）允许范围内` }, 403);
             return;
           }
           if (!state.sessions[key] && !allowed(kind, id, cfg)) {
             sendJson({ ok: false, error: '该会话不在白名单内，且尚未创建' }, 403);
             return;
           }
-          if (!dshReady) {
+          if (!deps.dshReady) {
             sendJson({ ok: false, error: 'DSH 当前不可用，请稍后再试' }, 503);
             return;
           }
-          const isV2 = currentMode === 'reserved2';
+          const isV2 = deps.currentMode === 'reserved2';
           const roleState = readRoleState();
           const roleLine = personaWakeBlockV2(key);
           // 二代必须带会话令牌，否则 AI 调用任何 MCP 状态/发送工具都会被拒。
@@ -1980,9 +2017,9 @@ export function createConsoleServer(deps) {
               ok: true,
               enabled: cfg.socialV2?.privacy?.enabled !== false,
               active: privacyApprovalActive(),
-              until: ownerPrivacyApproval.until,
-              by: ownerPrivacyApproval.by,
-              note: ownerPrivacyApproval.note,
+              until: deps.ownerPrivacyApproval.until,
+              by: deps.ownerPrivacyApproval.by,
+              note: deps.ownerPrivacyApproval.note,
               ttlMs: privacyApprovalTtlMs(),
               mode: String(cfg.socialV2?.privacy?.mode || 'self'),
             });
@@ -1990,7 +2027,7 @@ export function createConsoleServer(deps) {
           }
           if (req.method === 'POST') {
             const body = await readBody();
-            if (body.action === 'grant') { grantOwnerPrivacyApproval(body.note || '控制台授权'); sendJson({ ok: true, active: true, until: ownerPrivacyApproval.until }); return; }
+            if (body.action === 'grant') { grantOwnerPrivacyApproval(body.note || '控制台授权'); sendJson({ ok: true, active: true, until: deps.ownerPrivacyApproval.until }); return; }
             if (body.action === 'revoke') { revokeOwnerPrivacyApproval(); sendJson({ ok: true, active: false }); return; }
             sendJson({ ok: false, error: 'action 必须是 grant 或 revoke' }, 400);
             return;
@@ -1999,7 +2036,7 @@ export function createConsoleServer(deps) {
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/socialV2/reset') {
-          sessionEpoch++;
+          bumpSessionEpoch();
           sessionPromises.clear();
           clearAllSocialV2Timers();
           drainAllPromptQueues('二代状态已重置');
@@ -2106,11 +2143,11 @@ export function createConsoleServer(deps) {
             time: new Date().toISOString(),
             // 机器人自己的身份：agent 需要它才能把「@樰」对到自己身上（issue #29）。
             self: {
-              nickname: selfDisplayName || null,
-              userId: selfUserId || null,
+              nickname: deps.selfDisplayName || null,
+              userId: deps.selfUserId || null,
               line: selfIdentityTextV2().trim() || null
             },
-            role: { name: roleState.role ?? null, hint: currentMode === 'reserved2' ? currentRoleHintV2(key) : currentRoleHint(key) },
+            role: { name: roleState.role ?? null, hint: deps.currentMode === 'reserved2' ? currentRoleHintV2(key) : currentRoleHint(key) },
             memoryCard: memoryCardPromptBlock(),
             recommended: cfg.socialV2?.provideRecommendations === false ? null : {
               wake: cfg.socialV2?.wake ?? {},
@@ -2129,7 +2166,7 @@ export function createConsoleServer(deps) {
             slang: {
               enabled: cfg.slang?.enabled !== false,
               entries: confirmedSlangListV2(),
-              block: buildSlangContext(slangEntries, cfg.slang?.injectMax ?? 8)
+              block: buildSlangContext(deps.slangEntries, cfg.slang?.injectMax ?? 8)
             },
             stickers: {
               enabled: cfg.socialV2?.sticker?.enabled !== false,
@@ -2181,7 +2218,7 @@ export function createConsoleServer(deps) {
             scope: sharedMode() ? 'shared' : 'per-key',
             afterSeq: Number(url.searchParams.get('afterSeq') ?? 0) || 0,
           });
-          sendJson({ ...snapshot, ...(unreadNoticeV2(st) || {}) });
+          sendJson(snapshot);
           return;
         }
         if (req.method === 'GET' && url.pathname === '/api/socialV2/unread') {
@@ -2503,12 +2540,12 @@ export function createConsoleServer(deps) {
           const key = String(body.key ?? '').trim();
           const reason = String(body.reason ?? 'admin').trim() || 'admin';
           if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
-          if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
+          if (deps.currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
           const keyMatch = /^(group|private):(\d+)$/.exec(key);
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
@@ -2633,7 +2670,7 @@ export function createConsoleServer(deps) {
           if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2ToolEnabled('sendBurst')) { sendJson({ ok: false, error: '工具未启用：qq_send_burst' }, 403); return; }
-          if (currentMode !== 'reserved2') {
+          if (deps.currentMode !== 'reserved2') {
             sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403);
             return;
           }
@@ -2645,7 +2682,7 @@ export function createConsoleServer(deps) {
           }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
@@ -2767,13 +2804,13 @@ export function createConsoleServer(deps) {
           if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2ToolEnabled('sendMessage')) { sendJson({ ok: false, error: '工具未启用：qq_send_message' }, 403); return; }
-          if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
+          if (deps.currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
           if (!req.headers['x-agent-token']) { sendJson({ ok: false, error: 'reserved2 模式发送必须携带 agent token' }, 403); return; }
           const keyMatch = /^(group|private):(\d+)$/.exec(key);
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
@@ -2880,7 +2917,7 @@ export function createConsoleServer(deps) {
           const key = String(body.key ?? '').trim();
           const targetUserId = String(body.targetUserId ?? body.userId ?? '').trim();
           if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
-          if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
+          if (deps.currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
           if (!req.headers['x-agent-token']) { sendJson({ ok: false, error: 'reserved2 模式发送拍一拍必须携带 agent token' }, 403); return; }
           if (!agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (!v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
@@ -2890,7 +2927,7 @@ export function createConsoleServer(deps) {
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '当前模式不允许操作该会话' }, 403);
             return;
           }
@@ -3324,7 +3361,7 @@ export function createConsoleServer(deps) {
           const key = String(body.target ?? body.key ?? '').trim();
           const parsedTarget = parseTargetKey(key);
           if (!parsedTarget) { sendJson({ ok: false, error: 'target 格式应为 group:群号 或 private:QQ号' }, 400); return; }
-          if (!modeAllowed(key, parsedTarget.kind, Number(parsedTarget.id), cfg, currentMode)) {
+          if (!modeAllowed(key, parsedTarget.kind, Number(parsedTarget.id), cfg, deps.currentMode)) {
             const a = cfg.allow ?? {};
             sendJson({
               ok: false,
@@ -3439,7 +3476,7 @@ export function createConsoleServer(deps) {
             return;
           }
           if (!key) { sendJson({ ok: false, error: 'key 不能为空（格式 group:群号 或 private:QQ号）' }, 400); return; }
-          if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
+          if (deps.currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
           if (!token) { sendJson({ ok: false, error: 'reserved2 模式发送必须携带 agent token' }, 403); return; }
           if (!agentTokenOk(key, token)) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (!v2ToolEnabled('sendVoice')) {
@@ -3468,7 +3505,7 @@ export function createConsoleServer(deps) {
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
@@ -3563,13 +3600,13 @@ export function createConsoleServer(deps) {
           if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2ToolEnabled('sendSticker')) { sendJson({ ok: false, error: '工具未启用：qq_send_sticker' }, 403); return; }
-          if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
+          if (deps.currentMode !== 'reserved2') { sendJson({ ok: false, error: '该接口仅 reserved2 模式可用' }, 403); return; }
           if (!req.headers['x-agent-token']) { sendJson({ ok: false, error: 'reserved2 模式发送必须携带 agent token' }, 403); return; }
           const keyMatch = /^(group|private):(\d+)$/.exec(key);
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
@@ -3791,8 +3828,8 @@ export function createConsoleServer(deps) {
           // AI 强制刷新加最小间隔，避免反复调用 OneBot 表情接口造成限频/负载。
           if (req.headers['x-agent-token'] && force) {
             const now = Date.now();
-            if (now - lastForcedAgentStickerSync < 10000) force = false;
-            else lastForcedAgentStickerSync = now;
+            if (now - deps.lastForcedAgentStickerSync < 10000) force = false;
+            else setLastForcedAgentStickerSync(now);
           }
           try {
             const synced = await syncStickerLibrary(force);
@@ -3992,7 +4029,7 @@ export function createConsoleServer(deps) {
           }
           const waitedMs = Date.now() - start;
           if (socialV2.conversations.get(canonicalV2Key(key)) !== st ||
-              (req.headers['x-agent-token'] && (currentMode !== 'reserved2' || socialV2.paused || cfg.socialV2?.enabled === false
+              (req.headers['x-agent-token'] && (deps.currentMode !== 'reserved2' || socialV2.paused || cfg.socialV2?.enabled === false
                 || !agentTokenOk(key, req.headers['x-agent-token']) || !v2SessionAllowed(key) || !v2ToolEnabled('waitMessages')))) {
             finishWait();
             sendJson({ ok: false, error: '等待期间会话已重置或权限已变化，请重新读取会话' }, 403);
@@ -4285,7 +4322,7 @@ export function createConsoleServer(deps) {
           const keyMatch = /^(group|private):(\d+)$/.exec(key);
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           if (!id) { sendJson({ ok: false, error: 'id 不能为空' }, 400); return; }
-          if (currentMode !== 'reserved2') {
+          if (deps.currentMode !== 'reserved2') {
             sendJson({ ok: false, error: '合并转发查看仅 reserved2 模式可用' }, 403);
             return;
           }
@@ -4299,7 +4336,7 @@ export function createConsoleServer(deps) {
           }
           const kind = keyMatch[1];
           const num = Number(keyMatch[2]);
-          if (!Number.isFinite(num) || num <= 0 || !modeAllowed(key, kind, num, cfg, currentMode)) {
+          if (!Number.isFinite(num) || num <= 0 || !modeAllowed(key, kind, num, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '当前模式不允许读取该会话' }, 403);
             return;
           }
@@ -4378,7 +4415,7 @@ export function createConsoleServer(deps) {
           if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
           if (req.headers['x-agent-token'] && !v2ToolEnabled('getForwardMsg')) { sendJson({ ok: false, error: '工具未启用：qq_get_forward_msg' }, 403); return; }
-          if (currentMode !== 'reserved2') { sendJson({ ok: false, error: '转发媒体读取仅 reserved2 模式可用' }, 403); return; }
+          if (deps.currentMode !== 'reserved2') { sendJson({ ok: false, error: '转发媒体读取仅 reserved2 模式可用' }, 403); return; }
           if (!media.length) { sendJson({ ok: true, key, media: [], images: [] }); return; }
           try {
             const images = await fetchMediaData(media);
@@ -4586,7 +4623,7 @@ export function createConsoleServer(deps) {
             key,
             total: list.length,
             entries: list,
-            block: buildSlangContext(slangEntries, cfg.slang?.injectMax ?? 8)
+            block: buildSlangContext(deps.slangEntries, cfg.slang?.injectMax ?? 8)
           });
           return;
         }
@@ -4604,7 +4641,7 @@ export function createConsoleServer(deps) {
           if (!content) { sendJson({ ok: false, error: 'content 不能为空' }, 400); return; }
           if (content.length > 50) { sendJson({ ok: false, error: '黑话词条过长（最多 50 字）' }, 400); return; }
           if (!allowSlangSubmit(key)) { sendJson({ ok: false, error: '黑话提交过于频繁，请稍后再试' }, 429); return; }
-          const existing = slangEntries.find((e) => e.content === content);
+          const existing = deps.slangEntries.find((e) => e.content === content);
           if (existing) {
             if (existing.status === SLANG_STATUS.CONFIRMED) {
               sendJson({ ok: true, duplicate: true, status: 'confirmed', entry: publicSlangEntry(existing) });
@@ -4637,7 +4674,7 @@ export function createConsoleServer(deps) {
             status: SLANG_STATUS.CANDIDATE,
             evidence: context ? [{ key, sender: 'AI提交', text: context.slice(0, 200), time: Date.now() }] : []
           });
-          slangEntries.push(entry);
+          deps.slangEntries.push(entry);
           saveSlangStore();
           if (cfg.slang?.autoResearch !== false) {
             queueSlangTask(() => runSlangResearch([entry]));
@@ -4662,7 +4699,7 @@ export function createConsoleServer(deps) {
           }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '当前模式不允许读取该会话' }, 403);
             return;
           }
@@ -4677,11 +4714,11 @@ export function createConsoleServer(deps) {
           const keyMatch = /^(group|private):(\d+)$/.exec(key);
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式应为 group:群号 或 private:QQ号' }, 400); return; }
           if (!messageId) { sendJson({ ok: false, error: 'messageId 不能为空' }, 400); return; }
-          if (currentMode === 'reserved2' && !agentToken) {
+          if (deps.currentMode === 'reserved2' && !agentToken) {
             sendJson({ ok: false, error: 'reserved2 模式读取图片必须携带 agent token' }, 403);
             return;
           }
-          if (currentMode === 'chat' || currentMode === 'reserved') {
+          if (deps.currentMode === 'chat' || deps.currentMode === 'reserved') {
             sendJson({ ok: false, error: '一代 chat/reserved 模式图片已自动内联，按需图片工具仅 reserved2 模式可用' }, 403);
             return;
           }
@@ -4691,7 +4728,7 @@ export function createConsoleServer(deps) {
           }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '当前模式不允许读取该会话' }, 403);
             return;
           }
@@ -4699,7 +4736,7 @@ export function createConsoleServer(deps) {
             sendJson({ ok: false, error: '工具未启用：qq_get_message_images' }, 403);
             return;
           }
-          if (!agentToken && currentMode === 'closed-agent' && !v2ToolEnabled('getImages')) {
+          if (!agentToken && deps.currentMode === 'closed-agent' && !v2ToolEnabled('getImages')) {
             sendJson({ ok: false, error: '工具未启用：qq_get_message_images' }, 403);
             return;
           }
@@ -4734,7 +4771,7 @@ export function createConsoleServer(deps) {
           const key = isPrivate ? `private:${targetId}` : `group:${targetId}`;
           // 安全边界：发送工具只允许在 closed-agent（管理员私聊）或 reserved2（二代 AI 带会话令牌）下使用；
           // chat/reserved 的自动转发已覆盖正常回复，MCP 发送工具不应成为 prompt injection 的越权出口。
-          if (currentMode === 'chat' || currentMode === 'reserved') {
+          if (deps.currentMode === 'chat' || deps.currentMode === 'reserved') {
             sendJson({ ok: false, error: '发送工具仅限 closed-agent / reserved2 模式使用' }, 403);
             return;
           }
@@ -4748,7 +4785,7 @@ export function createConsoleServer(deps) {
             sendJson({ ok: false, error: 'replyToMessageId 不能为空' }, 400);
             return;
           }
-          if (currentMode === 'reserved2' && !token) { sendJson({ ok: false, error: 'reserved2 模式发送必须携带 agent token' }, 403); return; }
+          if (deps.currentMode === 'reserved2' && !token) { sendJson({ ok: false, error: 'reserved2 模式发送必须携带 agent token' }, 403); return; }
           if (token && !agentTokenOk(key, token)) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
           const flag = isPrivate ? 'sendPrivate' : (isReply ? 'reply' : 'sendGroup');
           if (token && !v2ToolEnabled(flag)) { sendJson({ ok: false, error: `工具未启用：${flag}` }, 403); return; }
@@ -4760,7 +4797,7 @@ export function createConsoleServer(deps) {
           if (!keyMatch) { sendJson({ ok: false, error: 'key 格式无效' }, 400); return; }
           const kind = keyMatch[1];
           const id = Number(keyMatch[2]);
-          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, currentMode)) {
+          if (!Number.isFinite(id) || id <= 0 || !modeAllowed(key, kind, id, cfg, deps.currentMode)) {
             sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403);
             return;
           }
@@ -4841,7 +4878,7 @@ export function createConsoleServer(deps) {
           const body = await readBody();
           const key = String(body.key ?? '');
           if (!key || !state.sessions[key]) { sendJson({ ok: false, error: '会话不存在' }, 404); return; }
-          sessionEpoch++;
+          bumpSessionEpoch();
           const oldSessionId = state.sessions[key];
           delete state.sessions[key];
           modelAppliedSessions.delete(oldSessionId);
@@ -4906,7 +4943,7 @@ export function createConsoleServer(deps) {
           return;
         }
         if (false && req.method === 'POST' && url.pathname === '/api/workspace/reset') {
-          sessionEpoch++;
+          bumpSessionEpoch();
           let archivedCount = 0;
           let stoppedCount = 0;
           try {

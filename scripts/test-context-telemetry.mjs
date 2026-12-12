@@ -5,8 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createContextTelemetry } from '../src/context-telemetry.js';
 import { summarize } from './context-telemetry-report.mjs';
-import fsRoot from 'node:fs';
-import pathRoot from 'node:path';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surfcore-telemetry-'));
 const file = path.join(dir, 'telemetry.jsonl');
@@ -73,12 +72,12 @@ const bad = createContextTelemetry({ file: path.join(dir, 'no-such-dir', 'x.json
 try { bad.wake({ wakeId: 'x' }); } catch (error) { assert.fail(`遥测写入不能抛：${error.message}`); }
 
 // 接线：插件必须观察所有 session/event；bridge 必须在投递 wake 时记录 prompt。
-const pluginSource = fsRoot.readFileSync(pathRoot.resolve('plugins/surfcore/lib/index.js'), 'utf8');
-const bridgeSource = fsRoot.readFileSync(pathRoot.resolve('src/bridge.js'), 'utf8');
+const pluginSource = fs.readFileSync(new URL('../plugins/SurfCore-X/lib/index.js', import.meta.url), 'utf8');
+const bridgeCode = bridgeSource();
 assert.ok(pluginSource.includes('createContextTelemetry'), '插件没有创建遥测器');
 assert.ok(pluginSource.includes('contextTelemetry.ingestEvent'), '插件没有观察 session/event');
-assert.ok(bridgeSource.includes('contextTelemetry.wake'), 'bridge 没有记录唤醒');
-assert.ok(bridgeSource.includes('lastWakePromptMeta'), 'bridge 没有记录 prompt 分段');
+assert.match(bridgeCode, /getContextTelemetry\(\)\.wake\(/, 'bridge 没有记录唤醒');
+assert.ok(bridgeCode.includes('lastWakePromptMeta'), 'bridge 没有记录 prompt 分段');
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('✅ 上下文遥测通过');

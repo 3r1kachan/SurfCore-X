@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [桥接运行时接线修复](2026-12-12-bridge-runtime-wiring.md) | 恢复模块拆分后的启动、控制台、唤醒及发送依赖，并加入入口与隔离回归验证 | 待发布 |
 | 2026-12-12 | [阶段 8：测试门禁（三层 + 一条命令 + 禁止项）](2026-12-12-refactor-8-test-gate.md) | `unit/contract/e2e` 分层 + `npm run verify` + `hint` 出口兜底 + 私有路径静态检查（真抓到 mcp-fs 文案） | 待发布 2.0.0 |
 | 2026-12-12 | [阶段 7：配置/状态有了版本号，迁移只跑一次](2026-12-12-refactor-7-config-migrate.md) | `config.json` 加 `schemaVersion`、`sessions.json` 加 `version`，首读迁移 + 备份 + 幂等；「全部参数」改 schema 表单（40 条登记） | 待发布 1.2.0 |
 | 2026-12-12 | [阶段 6：共享会话不再每次重启失忆](2026-12-12-refactor-6-shared-session.md) | `sharedMode()` 提到启动审计之前；快照带 `scope`；收尾只碰本 key；配额按 key 保留（记账天然全局） | 待发布 1.2.0 |

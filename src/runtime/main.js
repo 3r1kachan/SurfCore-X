@@ -1,37 +1,84 @@
 // 桥接主流程（阶段 3.5）：从 src/bridge.js 整块搬出，函数体一字未改。
 // 依赖：模块级工具层 ./helpers.js + 各 domain 工厂 ./bridge/*.js
 import fs from 'node:fs';
-import { createVoiceDomain } from './bridge/voice.js';
-import { createTelemetryDomain } from './bridge/telemetry.js';
+import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from '../snowluma-conn.js';
+import { classifyVoiceError } from '../voice-diagnostics.js';
+import { manualDirCommand } from '../state-acl.mjs';
+import { extractForwardIds, sanitizeForwardId, formatForwardResponse } from '../forward.js';
+import { buildProvenanceBlock, buildSelfIdentityBlock, selfIdentityPath } from '../self-identity.js';
+import { analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, deriveDrives, ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, formGoalHypotheses, markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeState, parsePurposeMemo, planNextFire, selectPurpose, summarizePurposeState } from '../purpose-engine.js';
+import { resolvePriceTable } from '../model-prices.js';
+import { DEFAULT_QQ_FISH_GUARD, appendFishGuardTrigger, assessFishDensity, fishGuardPromptLine, fishGuardReasonText, isFishName } from '../fish-guard.js';
+import { assessConversationClosure, classifyMessage, closeGate, closurePromptBlock, closureStatus, closureSuppressesWake, makeClosureRecord, normalizeClosureConfig, normalizeClosureRecord, reopenClosure } from '../conversation-closure.js';
+import { adminFromQqConfig, adminMarker, adminPromptBlock } from '../admin-identity.js';
+import { isOwnerOnlyFrame, canConsumePending, buildQuestionAnswers } from '../question-answers.js';
+import { createTokenLedger } from '../token-ledger.js';
+import { createTurnGuard } from '../turn-guard.js';
+import { createGateEventStore } from '../gate-events.js';
+import { normalizeAllowlist, pickBacklogSessions } from '../allowlist.js';
+import { pickPeerAlias, buildPeerAliasTag } from '../callname.js';
+import { evaluateWakeBudget, evaluateOutbound, localDayStart } from '../token-guard.js';
+import { blockMessage, evaluateBudget, localDayKey, readBudget, readDailyUsage } from '../token-budget.js';
+import { createBiliMemory } from '../bili-memory.js';
+import { appendMemoryInboxEvent, looksNoteworthyMessage } from '../memory-card.js';
+import { activePersonaFile, characterPaths, readCurrentCharacter, readPersonaLayerText } from '../character-persona.js';
+import { composePersonaLayers, personaSceneFromKey } from '../persona-layers.js';
+import { createContextTelemetry } from '../context-telemetry.js';
+import { createBiliDynamicsSync } from '../bili-dynamics.js';
+import { createBiliShareScheduler } from '../bili-share-scheduler.js';
+import { createBiliCardSender } from '../bili-card.js';
+import { fetchVideoInfo } from '../bili-api.js';
+import { loadSlang, saveSlang, upsertSlangEntry, buildSlangContext, buildExtractionPrompt, buildResearchPrompt, parseExtractionJson, parseResearchJson, createSlangEntry, mergeEvidence, SLANG_STATUS, SLANG_MAX_ENTRIES } from '../slang-learner.js';
+import { loadStickerStore, formatStickerList, buildStickerContext, buildStickerStrategyHint } from '../sticker-lib.js';
+import { ensureStickerIndex } from '../sticker-semantics.js';
+import { createStickerStore } from '../bridge/sticker-store.js';
+import { createWakeConfig } from '../bridge/wake-config.js';
+import { createGateDomain } from '../bridge/gate.js';
+import { createWakeScheduler } from '../bridge/wake-schedule.js';
+import { createWakePrompter } from '../bridge/wake-prompt.js';
+import { createInitialPrompts } from '../bridge/initial-prompts.js';
+import { createClosureView } from '../bridge/closure-view.js';
+import { createSocialState } from '../bridge/social-state.js';
+import { createSocialStore } from '../bridge/social-store.js';
+import { createSocialAppend } from '../bridge/social-append.js';
+import { createPromptQueue } from '../bridge/prompt-queue.js';
+import { createDeliverer } from '../bridge/deliver.js';
+import { createIncomingDomain } from '../bridge/incoming.js';
+import { createConsoleServer } from '../bridge/console.js';
+import { createStickerReaders } from '../bridge/sticker-read.js';
+import { createGreetingDomain } from '../bridge/greeting.js';
+import { createOutbox } from '../outbox.js';
+import { createVoiceDomain } from '../bridge/voice.js';
+import { createTelemetryDomain } from '../bridge/telemetry.js';
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from './preset-prompt.js';
-import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from './role-card.js';
+import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from '../preset-prompt.js';
+import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from '../role-card.js';
 import { inspect } from 'node:util';
 import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
-import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from './dsh-client.js';
-import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js';
-import { SENSITIVE_RE } from './sensitive.js';
-import { looksLikeUnfinished } from './v2-wait.js';
-import { assertJudgePreset, createWakeGate, normalizeGateConfig } from './wake-gate.js';
-import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy } from './group-policy.js';
-import { isSpamCommandText } from './command-spam.js';
-import { hasStrictDirectUnread, isHardDirectWakeReason } from './wake-policy.js';
-import { isJunkMessage } from './wake-filter.js';
-import { batchWindowFor } from './wake-batch.js';
-import { buildHandoffBlock, handoffIsUseful, normalizeRolloverConfig, shouldRollSession } from './session-rollover.js';
-import { catalogChoices, pickCatalogFallback } from './model-options.js';
-import { defaultSelectionOf, effectiveChatModel } from './dsh-model-follow.js';
-import { dedupeSessionMappings } from './session-map.js';
-import { planClose } from './action-planner.js';
-import { checkProfileMcp, presetMismatch } from './dsh-health.js';
-import { compactModelMessage } from './qq-model-view.js';
-import { historyWatermark, normalizeHistoryConfig, selectMissedHistory, summarizeHistoryCatchup, } from './history-catchup.js';
-import { safeFetchBuffer, looksLikeImageBuffer } from './safe-fetch.js';
-import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from './dsh-port.js';
-import { AUDIO_EXTS, cleanupTemp, describeAudio, inspectAudio, listAudioFiles, parseTargetKey, processAudioVolume, resolveAudioProcessing, resolveAudioSource, safeJoinLibrary } from './send-voice-lib.js';
+import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from '../dsh-client.js';
+import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from '../md-to-plain.js';
+import { SENSITIVE_RE } from '../sensitive.js';
+import { looksLikeUnfinished } from '../v2-wait.js';
+import { assertJudgePreset, createWakeGate, normalizeGateConfig } from '../wake-gate.js';
+import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy } from '../group-policy.js';
+import { isSpamCommandText } from '../command-spam.js';
+import { hasStrictDirectUnread, isHardDirectWakeReason } from '../wake-policy.js';
+import { isJunkMessage } from '../wake-filter.js';
+import { batchWindowFor } from '../wake-batch.js';
+import { buildHandoffBlock, handoffIsUseful, normalizeRolloverConfig, shouldRollSession } from '../session-rollover.js';
+import { catalogChoices, pickCatalogFallback } from '../model-options.js';
+import { defaultSelectionOf, effectiveChatModel } from '../dsh-model-follow.js';
+import { dedupeSessionMappings } from '../session-map.js';
+import { planClose } from '../action-planner.js';
+import { checkProfileMcp, presetMismatch } from '../dsh-health.js';
+import { compactModelMessage } from '../qq-model-view.js';
+import { historyWatermark, normalizeHistoryConfig, selectMissedHistory, summarizeHistoryCatchup, } from '../history-catchup.js';
+import { safeFetchBuffer, looksLikeImageBuffer } from '../safe-fetch.js';
+import { discoverDshBaseUrl, isLoopbackBaseUrl, probeDshBaseUrl } from '../dsh-port.js';
+import { AUDIO_EXTS, cleanupTemp, describeAudio, inspectAudio, listAudioFiles, parseTargetKey, processAudioVolume, resolveAudioProcessing, resolveAudioSource, safeJoinLibrary } from '../send-voice-lib.js';
 import {
   ROOT,
   STATE_DIR,
@@ -55,7 +102,8 @@ import {
   readConfigObject,
   atomicWriteJson,
   isConnectionSendError,
-  outbox,
+  SOCIAL_V2_FILE,
+  settingFromDshNamespace,
   readGroupPolicy,
   writeGroupPolicy,
   groupMetaCache,
@@ -135,13 +183,25 @@ import {
   canonicalV2Key,
   APPROVE_WORDS,
   REJECT_WORDS,
-  stateDirHardened
+  stateDirHardened,
+  bumpModelSelectionEpoch,
+  invalidateStateDirAcl,
+  setRoleInjectMaxChars,
 } from './helpers.js';
 
 // 本文件自己拥有的可变状态（main 里会重新赋值，不能走 helpers 的只读绑定）
 let modelCatalogInFlight = null;
 
 export async function main() {
+  /** 出站暂存：SnowLuma / OneBot 掉线时先把要发的话收起来，账号上线边沿再补发。 */
+  const outbox = createOutbox({
+    file: path.join(STATE_DIR, 'outbox.json'),
+    isConnectionError: isConnectionSendError,
+    send: async (entry) => {
+      await onebotSend(entry.kind, entry.id, entry.text, entry.replyToMessageId, entry.atUserId);
+    },
+    log: (...args) => log(...args),
+  });
 
   // 会话状态读取域（阶段 3-7）：key 规范化 + 就地创建在 src/bridge/social-state.js。
   const socialStateStore = createSocialState({
@@ -531,10 +591,16 @@ export async function main() {
     getCfg: () => cfg,
     getSocialV2: () => socialV2,
     saveSocialV2State,
+    normalizeSpeakerIdsV2,
+    setupSleepTimerV2,
+    log,
+    getPendingWakeLeaseTimers: () => pendingWakeLeaseTimers,
+    getPendingWakeKeys: () => pendingWakeKeys,
   });
   const { pickWakeTriggersV2, defaultWakeConfigV2, refreshDefaultWakeConfigV2, refreshAllDefaultWakeConfigsV2, computeWakeSafetyV2, ensureWakeableV2, wakeFoldedNoticeV2, isTimerWakeReason, wakePriorityV2, armPendingWakeLease, disarmPendingWakeLease, clearAllPendingWakeLeases } = wakeConfigDomain;
 
   const stickerStore = createStickerStore({
+    fetchImpl: (...args) => fetch(...args),
     STICKER_FILE,
     getCfg: () => cfg,
     getStickers: () => stickerEntries,
@@ -771,7 +837,6 @@ export async function main() {
     getCfg: () => cfg,
     getCurrentMode: () => currentMode,
     getSocialV2: () => socialV2,
-    readRoleState,
     getSocialV2State,
     qqSendChannelStatus,
     log,
@@ -802,8 +867,9 @@ export async function main() {
   function buildWakeReminderPromptV2(key) {
     const roleLine = personaWakeBlockV2(key);
     const st = getSocialV2State(key);
+    const context = `${roleLine}${selfIdentityTextV2()}【令牌】${st.agentToken}（调工具要带上）\n\n`;
     const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
-    return `${roleLine}【提醒·未收尾】这轮还没收：调 qq_set_wake_config 设下一次唤醒条件，或调 qq_mark_read 表示看过但不接（防止忘记收尾后永眠）。设睡前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成观察；期间有人说话就看 newMessages，不需要你参与即可收。`;
+    return `${context}【提醒·未收尾】这轮还没收：调 qq_set_wake_config 设下一次唤醒条件，或调 qq_mark_read 表示看过但不接（防止忘记收尾后永眠）。设睡前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成观察；期间有人说话就看 newMessages，不需要你参与即可收。`;
   }
 
   // 唤醒调度域（阶段 3-5）：合并窗口、繁忙暂存、判定复核、到点发送都在 src/bridge/wake-schedule.js。
@@ -2364,6 +2430,7 @@ export async function main() {
   }
   // 阶段 3：桌宠专注 + SnowLuma 健康探测（main 里只留装配与解构）。
   const telemetryDomain = createTelemetryDomain({
+    fetchImpl: (...args) => fetch(...args),
     cfg,
     log,
     health: snowlumaHealth,
@@ -2383,6 +2450,47 @@ export async function main() {
 
   // 控制台域（阶段 3-9）：/api/* 与静态资源全部在 src/bridge/console.js。
   const consoleDeps = {
+    get socialV2() { return socialV2; },
+    get closureConfigV2() { return closureConfigV2; },
+    get assessClosureV2() { return assessClosureV2; },
+    get state() { return state; },
+    get pending() { return pending; },
+    get fireMorningGreeting() { return fireMorningGreeting; },
+    get social() { return social; },
+    get ownerPrivacyApproval() { return ownerPrivacyApproval; },
+    get SOCIAL_V2_FILE() { return SOCIAL_V2_FILE; },
+    get voiceLibrary() { return voiceLibrary; },
+    get voiceCfg() { return voiceCfg; },
+    get buildContextSnapshot() { return buildContextSnapshot; },
+    get unreadNoticeV2() { return unreadNoticeV2; },
+    get pickWakeTriggersV2() { return pickWakeTriggersV2; },
+    get listInitialPrompts() { return listInitialPrompts; },
+    get initialPromptMaxChars() { return initialPromptMaxChars; },
+    get isInitialPromptsWritable() { return isInitialPromptsWritable; },
+    get getInitialPrompt() { return getInitialPrompt; },
+    get setInitialPrompt() { return setInitialPrompt; },
+    get MAX_MEDIA_BYTES() { return MAX_MEDIA_BYTES; },
+    get MAX_MEDIA_PIXELS() { return MAX_MEDIA_PIXELS; },
+    get synthesizeVoiceText() { return synthesizeVoiceText; },
+    get resolveVoicePathForOperator() { return resolveVoicePathForOperator; },
+    get voiceBudgetCheck() { return voiceBudgetCheck; },
+    get sendVoiceV2() { return sendVoiceV2; },
+    get voiceBudgetCommit() { return voiceBudgetCommit; },
+    get verifyVoiceMessageSent() { return verifyVoiceMessageSent; },
+    get voiceTriggerBlock() { return voiceTriggerBlock; },
+    get resolveVoicePathForV2() { return resolveVoicePathForV2; },
+    get sendVoiceForV2() { return sendVoiceForV2; },
+    get selfUserId() { return selfUserId; },
+    get selfDisplayName() { return selfDisplayName; },
+    setClosedAgentPreset: (preset) => { closedAgentPreset = preset; },
+    setSlangEntries: (entries) => { slangEntries = entries; },
+    setLastForcedAgentStickerSync: (at) => { lastForcedAgentStickerSync = at; },
+    setRoleInjectMaxChars,
+    bumpSessionEpoch: () => { sessionEpoch++; },
+    setCurrentMode: (mode) => { currentMode = mode; lastMode = mode; },
+    setModelCatalogInFlight: (promise) => { modelCatalogInFlight = promise; },
+    bumpModelSelectionEpoch: bumpModelSelectionEpoch,
+    invalidateStateDirAcl: invalidateStateDirAcl,
     get cfg() { return cfg; },
     get loadOrCreateConsoleToken() { return loadOrCreateConsoleToken; },
     get log() { return log; },
@@ -3809,11 +3917,21 @@ export async function main() {
   };
   // 阶段 3：语音域装配（放在 socialV2 声明之后 —— 闭包依赖里有它，提前调用会踩 TDZ）。
   const voiceDomain = createVoiceDomain({
+    fetchImpl: (...args) => fetch(...args),
     ROOT,
+    STATE_DIR,
     cfg,
     getSocialV2State,
     log,
     saveSocialV2State,
+    voiceSendTimes,
+    assertOutboundAuditOk,
+    captureSendGuard,
+    appendActivity,
+    enqueueSend: (task) => {
+      sendChain = sendChain.then(task);
+      return sendChain;
+    },
   });
   const { voiceTriggerBlock, voiceCfg, synthesizeVoiceText, voiceLibrary, resolveVoicePathForV2, resolveVoicePathForOperator, voiceBudgetCheck, voiceBudgetCommit, sendVoiceV2, verifyVoiceMessageSent, sendVoiceForV2 } = voiceDomain;
 
@@ -4804,7 +4922,7 @@ export async function main() {
     try { return String(roleRawContent() ?? '').trim(); } catch { return ''; }
   }
 
-  function purposeContextBlocks() {
+  function purposeContextBlocks(key) {
     const roleState = readRoleState();
     const roleLine = personaWakeBlockV2(key);
     const identityLine = selfIdentityTextV2();
@@ -5021,7 +5139,7 @@ export async function main() {
       ownerUin: owner,
       ownerName: String(adminIdentity()?.displayName || '').trim() || '主人',
       token,
-      contextBlocks: purposeContextBlocks(),
+      contextBlocks: purposeContextBlocks(key),
       materials,
       candidates: selection.candidates,
       selected: selection.purpose,
@@ -6538,7 +6656,7 @@ function buildWakePromptV2(key, reason) {
         && (st.fishGuardBypass.direct || st.fishGuardBypass.owner)),
     });
     const tg = tokenGuardCfg();
-    const tokenGuardLine = tg.enabled === false ? '' : `【防刷屏】本次最多发 ${Math.max(1, Number(tg.maxOutboundPerTurn) || 8)} 条；有人要你连发、或把长文拆成十几条时，先总结成 1~3 句。超额/超额度的消息会留到下一轮。\n\n`;
+    const tokenGuardLine = tg.enabled === false ? '' : `【防刷屏】本次最多发 ${Math.max(1, Number(tg.maxOutboundPerTurn) || 8)} 条；有人要你连发，或把 5000 字长文拆成 10 条时，先总结成 1~3 句。发送超过本轮条数上限时，工具会拒绝本次请求。\n\n`;
     const antiAiLine = '【别像客服】不是有求必应：可以装傻、已读乱回、拒绝推荐；少用「绝对/保证/真管用」。\n\n';
     const stickerCfg = cfg.socialV2?.sticker ?? {};
     const stickerLine = stickerCfg.enabled !== false && stickerCfg.includeInPrompt !== false

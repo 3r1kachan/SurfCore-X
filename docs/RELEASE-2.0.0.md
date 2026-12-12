@@ -14,7 +14,7 @@
 | 5 | 模块系统升级 | 权限分「能力 / 标记」；`GET /modules/<id>/selfcheck`；模块可自带 MCP 工具 |
 | 6 | 共享会话 | `shared: true` 不再每次重启失忆；快照带 `scope` |
 | 7 | 配置迁移 | `config.json` / `sessions.json` 有版本号，首读迁移 + 备份 + 幂等 |
-| 8 | 测试门禁 | `unit / contract / e2e` 三层 23 个测试文件；`npm run verify` 一条命令 |
+| 8 | 测试门禁 | `unit / contract / e2e` 三层 24 个测试文件；`npm run verify` 一条命令 |
 
 ## 你会感觉到的地方
 

@@ -5,21 +5,30 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { AUDIO_EXTS, cleanupTemp, describeAudio, resolveAudioSource, safeJoinLibrary } from '../send-voice-lib.js';
+import { AUDIO_EXTS, cleanupTemp, describeAudio, inspectAudio, listAudioFiles, processAudioVolume, resolveAudioProcessing, resolveAudioSource, safeJoinLibrary } from '../send-voice-lib.js';
+import { synthesizeToFile } from '../voice-tts.js';
+import { classifyVoiceError, pickFallbackRoute } from '../voice-diagnostics.js';
 import { text } from '@snowluma/sdk';
 import { truncateText } from '../md-to-plain.js';
 
-const DEPS = ["ROOT","cfg","getSocialV2State","log","saveSocialV2State"];
+const DEPS = ["ROOT","STATE_DIR","cfg","getSocialV2State","log","saveSocialV2State","voiceSendTimes","assertOutboundAuditOk","captureSendGuard","appendActivity","enqueueSend"];
 
 export function createVoiceDomain(deps = {}) {
   const missing = DEPS.filter((k) => deps[k] === undefined);
   if (missing.length) throw new Error('voice 域缺少依赖：' + missing.join(', '));
   const {
     ROOT,
+    STATE_DIR,
     cfg,
     getSocialV2State,
     log,
     saveSocialV2State,
+    voiceSendTimes,
+    assertOutboundAuditOk,
+    captureSendGuard,
+    appendActivity,
+    enqueueSend,
+    fetchImpl = globalThis.fetch,
   } = deps;
 
 function voiceTriggerBlock(key, kind, id) {
@@ -336,7 +345,7 @@ async function sendVoiceV2(key, filePath, { guard = false, audit = true, audio =
   let resolveSend;
   let rejectSend;
   const sendPromise = new Promise((resolve, reject) => { resolveSend = resolve; rejectSend = reject; });
-  sendChain = sendChain.then(async () => {
+  enqueueSend(async () => {
     try {
       if (assertSendAllowed) assertSendAllowed();
       // 语音条比图片大、要过一次 SILK 转码，给 60s 预算（文本/图片共用同一 sendChain，
@@ -346,7 +355,7 @@ async function sendVoiceV2(key, filePath, { guard = false, audit = true, audio =
       const params = kind === 'private'
         ? { user_id: Number(id), message: [recordSegment] }
         : { group_id: Number(id), message: [recordSegment] };
-      const res = await fetch(`${httpUrl}/${action}`, {
+      const res = await fetchImpl(`${httpUrl}/${action}`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -421,7 +430,7 @@ async function verifyVoiceMessageSent(messageId) {
   if (!messageId) return null;
   try {
     const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-    const res = await fetch(`${httpUrl}/get_msg`, {
+    const res = await fetchImpl(`${httpUrl}/get_msg`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -470,7 +479,7 @@ async function sendVoiceForV2(key, voiceRef, { label = '', verify = null, readba
   if (wantReadback && sent.messageId) {
     try {
       const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-      const res = await fetch(`${httpUrl}/fetch_ptt_text`, {
+      const res = await fetchImpl(`${httpUrl}/fetch_ptt_text`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',

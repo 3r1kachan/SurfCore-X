@@ -27,8 +27,28 @@ const WAKE_PRIORITY = {
 const TIMER_WAKE_REASONS = new Set(['timeout', 'replyCheck', 'proactiveCheck', 'bootstrap', 'admin', 'history', 'backlog']);
 
 export function createWakeConfig(deps = {}) {
-  const { getWakeTriggerKeys, getCfg, getSocialV2, saveSocialV2State } = deps;
-  for (const [name, value] of Object.entries({ getWakeTriggerKeys, getCfg, getSocialV2, saveSocialV2State })) {
+  const {
+    getWakeTriggerKeys,
+    getCfg,
+    getSocialV2,
+    saveSocialV2State,
+    normalizeSpeakerIdsV2,
+    setupSleepTimerV2,
+    log,
+    getPendingWakeLeaseTimers,
+    getPendingWakeKeys,
+  } = deps;
+  for (const [name, value] of Object.entries({
+    getWakeTriggerKeys,
+    getCfg,
+    getSocialV2,
+    saveSocialV2State,
+    normalizeSpeakerIdsV2,
+    setupSleepTimerV2,
+    log,
+    getPendingWakeLeaseTimers,
+    getPendingWakeKeys,
+  })) {
     if (typeof value === 'undefined') throw new Error(`唤醒配置域缺少依赖：${name}`);
   }
   function pickWakeTriggersV2(source, fallback = {}) {
@@ -153,17 +173,21 @@ export function createWakeConfig(deps = {}) {
   }
 
   function clearAllPendingWakeLeases() {
+    const pendingWakeLeaseTimers = getPendingWakeLeaseTimers();
     for (const t of pendingWakeLeaseTimers.values()) clearTimeout(t);
     pendingWakeLeaseTimers.clear();
   }
 
   function disarmPendingWakeLease(key) {
+    const pendingWakeLeaseTimers = getPendingWakeLeaseTimers();
     const old = pendingWakeLeaseTimers.get(key);
     if (old) clearTimeout(old);
     pendingWakeLeaseTimers.delete(key);
   }
 
   function armPendingWakeLease(key) {
+    const pendingWakeLeaseTimers = getPendingWakeLeaseTimers();
+    const pendingWakeKeys = getPendingWakeKeys();
     const old = pendingWakeLeaseTimers.get(key);
     if (old) clearTimeout(old);
     const timer = setTimeout(() => {

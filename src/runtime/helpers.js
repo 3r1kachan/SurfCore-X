@@ -6,75 +6,75 @@ import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from './preset-prompt.js';
-import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from './role-card.js';
+import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from '../preset-prompt.js';
+import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from '../role-card.js';
 import { fileURLToPath } from 'node:url';
 import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
-import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from './dsh-client.js';
-import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from './md-to-plain.js';
-import { SENSITIVE_RE } from './sensitive.js';
-import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy } from './group-policy.js';
-import { createOutbox } from './outbox.js';
-import { historyWatermark, normalizeHistoryConfig, selectMissedHistory, summarizeHistoryCatchup, } from './history-catchup.js';
+import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from '../dsh-client.js';
+import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from '../md-to-plain.js';
+import { SENSITIVE_RE } from '../sensitive.js';
+import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy } from '../group-policy.js';
+import { createOutbox } from '../outbox.js';
+import { historyWatermark, normalizeHistoryConfig, selectMissedHistory, summarizeHistoryCatchup, } from '../history-catchup.js';
 
-import { createVoicePacks } from './voice-packs.js';
-import { ImportError } from './voice-pack-import.js';
-import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from './snowluma-conn.js';
-import { synthesizeToFile } from './voice-tts.js';
-import { classifyVoiceError, pickFallbackRoute } from './voice-diagnostics.js';
-import { hardenDir, manualDirCommand } from './state-acl.mjs';
-import { extractForwardIds, forwardIdFromData, sanitizeForwardId, formatForwardResponse } from './forward.js';
-import { buildProvenanceBlock, buildSelfIdentityBlock, selfIdentityPath } from './self-identity.js';
+import { createVoicePacks } from '../voice-packs.js';
+import { ImportError } from '../voice-pack-import.js';
+import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from '../snowluma-conn.js';
+import { synthesizeToFile } from '../voice-tts.js';
+import { classifyVoiceError, pickFallbackRoute } from '../voice-diagnostics.js';
+import { hardenDir, manualDirCommand } from '../state-acl.mjs';
+import { extractForwardIds, forwardIdFromData, sanitizeForwardId, formatForwardResponse } from '../forward.js';
+import { buildProvenanceBlock, buildSelfIdentityBlock, selfIdentityPath } from '../self-identity.js';
 import {
   GREETING_RETRY_MS, buildMorningGreetingPrompt, localDateKey, parseGreetingTime,
   pickGreetingTheme, planMorningGreeting,
-} from './greeting-schedule.js';
+} from '../greeting-schedule.js';
 import {
   analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, deriveDrives,
   ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, formGoalHypotheses,
   markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeConfig,
   normalizePurposeState, parsePurposeMemo, planNextFire, selectPurpose, summarizePurposeState,
-} from './purpose-engine.js';
-import { resolvePriceTable } from './model-prices.js';
+} from '../purpose-engine.js';
+import { resolvePriceTable } from '../model-prices.js';
 import {
   DEFAULT_QQ_FISH_GUARD, appendFishGuardTrigger, assessFishDensity, fishGuardPromptLine, fishGuardReasonText,
   isFishName, normalizeQqFishGuard,
-} from './fish-guard.js';
+} from '../fish-guard.js';
 import {
   assessConversationClosure, classifyMessage, closeGate, closurePromptBlock, closureStatus,
   closureSuppressesWake, makeClosureRecord, normalizeClosureConfig,
   normalizeClosureRecord, reopenClosure,
-} from './conversation-closure.js';
+} from '../conversation-closure.js';
 import {
   adminFromQqConfig, adminMarker, adminPromptBlock,
-} from './admin-identity.js';
-import { isOwnerOnlyFrame, canConsumePending, buildQuestionAnswers } from './question-answers.js';
-import { createOwnerAudit } from './owner-audit.js';
-import { createTokenLedger } from './token-ledger.js';
-import { createTurnGuard } from './turn-guard.js';
-import { createGateEventStore } from './gate-events.js';
-import { normalizeAllowlist, pickBacklogSessions } from './allowlist.js';
-import { pickPeerAlias, buildPeerAliasTag } from './callname.js';
-import { evaluateWakeBudget, evaluateOutbound, localDayStart } from './token-guard.js';
+} from '../admin-identity.js';
+import { isOwnerOnlyFrame, canConsumePending, buildQuestionAnswers } from '../question-answers.js';
+import { createOwnerAudit } from '../owner-audit.js';
+import { createTokenLedger } from '../token-ledger.js';
+import { createTurnGuard } from '../turn-guard.js';
+import { createGateEventStore } from '../gate-events.js';
+import { normalizeAllowlist, pickBacklogSessions } from '../allowlist.js';
+import { pickPeerAlias, buildPeerAliasTag } from '../callname.js';
+import { evaluateWakeBudget, evaluateOutbound, localDayStart } from '../token-guard.js';
 // 阶段 7：状态文件版本迁移（只做加法 + 形状守卫）。
-import { migrateState } from '../../../plugins/SurfCore-X/lib/config/migrate.js';
+import { migrateState } from '../../plugins/surfcore/lib/config/migrate.js';
 import {
   blockMessage, evaluateBudget, localDayKey, readBudget, readDailyUsage,
-} from './token-budget.js';
-import { createBiliMemory } from './bili-memory.js';
+} from '../token-budget.js';
+import { createBiliMemory } from '../bili-memory.js';
 import {
   appendMemoryInboxEvent, looksNoteworthyMessage, resolveMemoryCardPaths,
-} from './memory-card.js';
+} from '../memory-card.js';
 import {
   activeMemoryPaths, activePersonaFile, activePlatformStateDir, characterPaths, readCurrentCharacter,
   readPersonaLayerText,
-} from './character-persona.js';
-import { composePersonaLayers, personaSceneFromKey } from './persona-layers.js';
-import { createContextTelemetry } from './context-telemetry.js';
-import { createBiliDynamicsSync } from './bili-dynamics.js';
-import { createBiliShareScheduler } from './bili-share-scheduler.js';
-import { createBiliCardSender, normalizeCardMode } from './bili-card.js';
-import { fetchVideoInfo } from './bili-api.js';
+} from '../character-persona.js';
+import { composePersonaLayers, personaSceneFromKey } from '../persona-layers.js';
+import { createContextTelemetry } from '../context-telemetry.js';
+import { createBiliDynamicsSync } from '../bili-dynamics.js';
+import { createBiliShareScheduler } from '../bili-share-scheduler.js';
+import { createBiliCardSender, normalizeCardMode } from '../bili-card.js';
+import { fetchVideoInfo } from '../bili-api.js';
 import {
   loadSlang,
   saveSlang,
@@ -88,7 +88,7 @@ import {
   mergeEvidence,
   SLANG_STATUS,
   SLANG_MAX_ENTRIES
-} from './slang-learner.js';
+} from '../slang-learner.js';
 import {
   loadStickerStore,
   saveStickerStore,
@@ -99,36 +99,37 @@ import {
   buildStickerStrategyHint,
   applyStickerNote,
   markStickerUsed
-} from './sticker-lib.js';
+} from '../sticker-lib.js';
 import {
   buildStickerMatchHint,
   detectEmotions,
   ensureStickerIndex,
   rankStickers
-} from './sticker-semantics.js';
-import { createStickerStore } from './bridge/sticker-store.js';
-import { createWakeConfig } from './bridge/wake-config.js';
-import { createGateDomain } from './bridge/gate.js';
-import { createWakeScheduler } from './bridge/wake-schedule.js';
-import { createWakePrompter } from './bridge/wake-prompt.js';
-import { createInitialPrompts } from './bridge/initial-prompts.js';
-import { createClosureView } from './bridge/closure-view.js';
-import { createSocialState } from './bridge/social-state.js';
-import { createSocialStore } from './bridge/social-store.js';
-import { createSocialAppend } from './bridge/social-append.js';
-import { createPromptQueue } from './bridge/prompt-queue.js';
-import { createDeliverer } from './bridge/deliver.js';
-import { createIncomingDomain } from './bridge/incoming.js';
-import { createConsoleServer } from './bridge/console.js';
-import { createStickerReaders } from './bridge/sticker-read.js';
+} from '../sticker-semantics.js';
+import { createStickerStore } from '../bridge/sticker-store.js';
+import { createWakeConfig } from '../bridge/wake-config.js';
+import { createGateDomain } from '../bridge/gate.js';
+import { createWakeScheduler } from '../bridge/wake-schedule.js';
+import { createWakePrompter } from '../bridge/wake-prompt.js';
+import { createInitialPrompts } from '../bridge/initial-prompts.js';
+import { createClosureView } from '../bridge/closure-view.js';
+import { createSocialState } from '../bridge/social-state.js';
+import { createSocialStore } from '../bridge/social-store.js';
+import { createSocialAppend } from '../bridge/social-append.js';
+import { createPromptQueue } from '../bridge/prompt-queue.js';
+import { createDeliverer } from '../bridge/deliver.js';
+import { createIncomingDomain } from '../bridge/incoming.js';
+import { createConsoleServer } from '../bridge/console.js';
+import { createStickerReaders } from '../bridge/sticker-read.js';
 
 export const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const ROOT = path.resolve(__dirname, '..');
+export const ROOT = path.resolve(__dirname, '../..');
 export const STATE_DIR = path.join(ROOT, 'state');
 export const STATE_FILE = path.join(STATE_DIR, 'sessions.json');
 export const ROLE_STATE_FILE = path.join(STATE_DIR, 'current-role.json');
 export const SLANG_FILE = path.join(STATE_DIR, 'slang.json');
-export const SLANG_SESSION_FILE = path.join(STATE_DIR, 'slang-session.json');const SOCIAL_V2_FILE = path.join(STATE_DIR, 'social-v2.json');
+export const SLANG_SESSION_FILE = path.join(STATE_DIR, 'slang-session.json');
+export const SOCIAL_V2_FILE = path.join(STATE_DIR, 'social-v2.json');
 // 操作者为每个会话预写的「初始提示词」（见 main() 里的 initialPrompts）。
 // 单独一个文件：它属于操作者配置，不能随 social-v2.json 的会话状态一起被重置清掉。
 export const INITIAL_PROMPTS_FILE = path.join(STATE_DIR, 'initial-prompts.json');
@@ -203,7 +204,7 @@ export function normalizeModeInput(value) {
  * 写哪读哪：`user` 里有显式值就用它，否则回退 `value`（从没写过时 `user` 是空对象，
  * 老行为不变；DSH 以后修好热更新也继续正确）。
  */
-  function settingFromDshNamespace(ns, key) {
+export function settingFromDshNamespace(ns, key) {
     if (!ns || typeof ns !== 'object') return undefined;
     for (const layer of [ns.user, ns.value]) {
       if (!layer || typeof layer !== 'object' || Array.isArray(layer)) continue;
@@ -305,15 +306,6 @@ export function isConnectionSendError(error) {
   return /fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|socket hang up|network|timeout|timed out|aborted|未连接|WS 未连接|not connected|closed/i.test(text);
 }
 
-/** 出站暂存：SnowLuma / OneBot 掉线时先把要发的话收起来，账号上线边沿再补发。 */
-export const outbox = createOutbox({
-  file: path.join(STATE_DIR, 'outbox.json'),
-  isConnectionError: isConnectionSendError,
-  send: async (entry) => {
-    await onebotSend(entry.kind, entry.id, entry.text, entry.replyToMessageId, entry.atUserId);
-  },
-  log: (...args) => log(...args),
-});
 export let groupPolicyCache = { key: '', value: normalizeGroupPolicy(DEFAULT_GROUP_POLICY) };
 export function readGroupPolicy() {
   try {
@@ -1920,3 +1912,8 @@ export const REJECT_WORDS = new Set(['拒绝', '不同意', '不允许', '驳回
 export let stateDirHardened = null;
 
 // ── 主流程 ──────────────────────────────────────────────────────────────────
+
+export function bumpModelSelectionEpoch() { modelSelectionEpoch += 1; }
+export function invalidateStateDirAcl() { stateDirHardened = null; }
+
+export function setRoleInjectMaxChars(value) { roleInjectMaxChars = value; }

@@ -11,6 +11,7 @@
 //   2. text 模式发的是 text 段（含标题和链接），**不能**发 json 卡片，也不调小程序接口；
 //   3. miniapp 是 opt-in，失败要退回文本；文本也失败才返回 false；
 //   4. 桥接/插件接线不能被改回「卡片默认」。
+import { bridgeSource } from './_bridge-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -160,13 +161,14 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
 
 // ── 10. 接线：桥接用这个 sender；插件代理必须带 JSON body（PITFALLS #23）────
 {
-  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  const bridge = bridgeSource(ROOT);
   assert.match(bridge, /createBiliCardSender\(/, 'sendBiliCard 必须走 createBiliCardSender');
-  assert.ok(!bridge.includes('biliCardCache'), '旧的 biliCardCache 已搬进 bili-card.js，不能留两份');
+  const runtime = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'main.js'), 'utf8');
+  assert.ok(!runtime.includes('biliCardCache'), '发卡片的主流程不再维护发送缓存，入站卡片补全有独立缓存');
   assert.match(bridge, /normalizeCardMode\(/, 'config 收敛必须用同一个 normalizeCardMode');
   assert.match(bridge, /cardMode:\s*(shareCardMode|normalizeCardMode)/, 'config 收敛必须带 cardMode');
-  const pluginIndex = fs.readFileSync(path.join(ROOT, 'plugins', 'surfcore', 'lib', 'index.js'), 'utf8');
-  assert.match(pluginIndex, /\/api\/bili\/share-now', \{ method: 'POST', body: \{\}/, '分享代理必须带 JSON body');
+  const biliFeature = fs.readFileSync(path.join(ROOT, 'plugins', 'SurfCore-X', 'modules', 'builtin', 'bili', 'feature.js'), 'utf8');
+  assert.match(biliFeature, /\/api\/bili\/share-now', \{ method: 'POST', body: \{\}/, '分享代理必须带 JSON body');
 }
 
 console.log('test-bili-card-ark: 全部通过');

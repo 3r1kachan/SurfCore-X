@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createGateEventStore, classifyGateEvent } from '../src/gate-events.js';
 import { createTurnGuard } from '../src/turn-guard.js';
+import { bridgeSource as readBridgeSource } from './_bridge-source.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfc-gate-'));
 try {
@@ -80,7 +81,7 @@ try {
   }
 
   // 接线契约：桥接必须真的在回合事件里接上 guard，且用 cancel-only 接口。
-  const bridgeSource = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  const bridgeSource = readBridgeSource();
   const dshSource = fs.readFileSync(path.resolve('src/dsh-client.js'), 'utf8');
   assert.match(bridgeSource, /guardTurnEvent\(frame\.sessionId/, 'bridge 必须在 session/event 接 round guard');
   assert.match(bridgeSource, /api\.cancelTurn\(/, '止血必须调用 cancel-only');

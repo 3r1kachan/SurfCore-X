@@ -444,10 +444,12 @@ await test('busy and rate-limited wake attempts preserve the current observation
   const setObservation = () => { st.preSleepWaitObservedAt = 123; st.preSleepWaitSatisfiedAt = 456; st.preSleepWaitAccumMs = 789; };
   const checkObservation = () => assert.deepEqual([st.preSleepWaitObservedAt, st.preSleepWaitSatisfiedAt, st.preSleepWaitAccumMs], [123, 456, 789]);
   setObservation();
-  h.promptQueues.set(KEY, { running: true, queue: [] });
+  await h.ensureSession(KEY);
+  const busySessionId = h.state.sessions[KEY];
+  h.v2TurnStartAt.set(busySessionId, Date.now());
   await h.sendWakePromptV2(KEY, 'question');
   checkObservation();
-  h.promptQueues.delete(KEY);
+  h.v2TurnStartAt.delete(busySessionId);
   h.cfg.socialV2.wake.maxWakePerMinute = 1;
   st.wakeTimes = [Date.now()];
   await h.sendWakePromptV2(KEY, 'question');

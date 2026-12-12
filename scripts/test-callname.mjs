@@ -1,6 +1,7 @@
 // 回归：称呼按人归属（2026-10-31：主人被叫成对象的「琳琳」）
 // 根因：对齐表的称呼只在群聊注入；私聊没有"当前对方希望被叫"；
 //       记忆卡里非主人的私聊记忆不带说话人，模型把别人的称呼套到眼前的人。
+import { bridgeSource } from './_bridge-source.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,7 +54,7 @@ ok(pickPeerAlias([{ label: '小零', identities: { bili: { id: '1000100011' } } 
 
 // 4) 接线：桥接私聊注入按会话取称呼；群聊不动
 {
-  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  const bridge = bridgeSource();
   ok(bridge.includes('peerAliasTagV2'), '桥接注入当前对方称呼');
   ok(bridge.includes("if (kind !== 'private') return ''"), '只在私聊注入');
   ok(bridge.includes('pickPeerAlias'), '按 QQ 取称呼');

@@ -79,7 +79,7 @@ test('接线：bridge 跟随、控制台和设置页都有开关', () => {
 const bridge = bridgeSource();
   const consoleHtml = fs.readFileSync(path.join(ROOT, 'public/console.html'), 'utf8');
   const client = fs.readFileSync(path.join(ROOT, 'plugins/surfcore/lib/client.js'), 'utf8');
-  assert.match(bridge, /from '\.\/dsh-model-follow\.js'/);
+  assert.match(bridge, /from '\.\.\/dsh-model-follow\.js'/);
   assert.match(bridge, /const followDefault = followsDefaultModel\(\);/);
   assert.match(bridge, /const followed = followDefault \? await resolveDefaultModel\(\) : null;/);
   assert.match(bridge, /const chosen = effectiveChatModel\(\{/);

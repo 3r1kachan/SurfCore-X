@@ -88,15 +88,27 @@ function verifyAt(ref) {
 }
 
 function verifyDir(dir) {
-  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'release/install-manifest.json'), 'utf8'));
-  let ok = 0; const bad = []; const missing = [];
+  const manifestPath = process.env.SURFCORE_MANIFEST
+    ? path.resolve(process.env.SURFCORE_MANIFEST)
+    : path.join(root, 'release/install-manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  let ok = 0; let crlfOk = 0; const bad = []; const missing = [];
   for (const [rel, want] of Object.entries(manifest.files ?? {})) {
     const abs = path.join(dir, rel);
     if (!fs.existsSync(abs)) { missing.push(rel); continue; }
-    const hash = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
-    if (hash === want) ok += 1; else bad.push(rel);
+    const raw = fs.readFileSync(abs);
+    const hash = crypto.createHash('sha256').update(raw).digest('hex');
+    if (hash === want) { ok += 1; continue; }
+    // Windows 检出：工作区是 CRLF、清单是 blob 的 LF。按 LF 归一后再比一次，
+    // 避免「本地检出永远红」的假警报（真二进制文件归一后仍不匹配，不受影响）。
+    const lf = Buffer.from(raw.toString('binary').replace(/\r\n/g, '\n'), 'binary');
+    const lfHash = crypto.createHash('sha256').update(lf).digest('hex');
+    if (lfHash === want) { crlfOk += 1; continue; }
+    bad.push(rel);
   }
-  console.log(`verify-dir ${dir}: ok ${ok} | 不符 ${bad.length} | 缺失 ${missing.length}`);
+  const total = Object.keys(manifest.files ?? {}).length;
+  console.log(`verify-dir ${dir}: 清单 ${total} 个 | ok ${ok} | 换行归一 ${crlfOk} | 不符 ${bad.length} | 缺失 ${missing.length}`);
+  if (crlfOk) console.log(`  ℹ ${crlfOk} 个文件在检出时被转成 CRLF，按 LF 归一后与清单一致（不算问题）`);
   for (const rel of bad.slice(0, 10)) console.log(`  ✗ 不符：${rel}`);
   for (const rel of missing.slice(0, 10)) console.log(`  ✗ 缺失：${rel}`);
   if (bad.length || missing.length) process.exit(1);

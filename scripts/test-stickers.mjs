@@ -2,6 +2,7 @@
 // 1) sticker-lib 纯函数（合并/查找/格式化/笔记/使用统计）
 // 2) 配置项与 MCP 工具描述存在性
 // 3) 可选 live 模式：QQ_BRIDGE_TEST_LIVE=1 时调用 SnowLuma 拉取收藏表情并验证 safeFetchBuffer 可抓图
+import { bridgeSource } from './_bridge-source.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -145,7 +146,7 @@ console.log('## 表情单气泡约束');
   ok(!sendStickerBlock.includes('message: z.string()'), 'qq_send_sticker MCP 不再接受 message 参数');
   ok(sendStickerBlock.includes('不能在同一气泡里附带文字'), 'qq_send_sticker 描述强调单气泡');
   const hint = buildStickerStrategyHint();
-  ok(hint.includes('不能在同一气泡里附带文字'), '策略提示禁止同气泡混文字');
+  ok(hint.includes('一个气泡只能一张，文字另发'), '策略提示禁止同气泡混文字');
   ok(!hint.includes('先发一句话再发一张'), '策略提示不再引导“先发一句话再发一张”');
 }
 
@@ -162,12 +163,12 @@ console.log('## MCP 工具描述存在性');
 
 console.log('## bridge 路由/函数存在性');
 {
-  const bridge = fs.readFileSync(path.join(ROOT, 'src', 'bridge.js'), 'utf8');
+  const bridge = bridgeSource(ROOT);
   for (const s of ['/api/socialV2/sticker-list', '/api/socialV2/sticker-image', '/api/socialV2/sticker-note', '/api/socialV2/send-sticker', '/api/socialV2/sticker-remark', '/api/stickers', 'syncStickerLibrary', 'sendStickerV2']) {
     ok(bridge.includes(s), `bridge 包含 ${s}`);
   }
   // 编号/情绪/内容 + 唤醒时匹配的接线：只做静态断言，避免删掉某一段还自认为有功能
-  for (const s of ['ensureStickerIndex(stickerEntries)', 'stickerMatchLine', 'rankStickers(stickerEntries', 'buildStickerMatchHint']) {
+  for (const s of ['ensureStickerIndex(stickerEntries)', 'stickerMatchLine', 'rankStickers(getStickers()', 'buildStickerMatchHint']) {
     ok(bridge.includes(s), `bridge 接线 ${s}`);
   }
   ok(bridge.includes('emotion: body.emotion') && bridge.includes('content: body.content'), '收藏通道接收 emotion/content');

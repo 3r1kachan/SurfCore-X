@@ -401,12 +401,12 @@ export function closurePromptBlock(assessment, { record = null, now = Date.now()
   const lastOther = s.lastOtherKind ? labelOf(s.lastOtherKind) : '暂无';
   const lastSelf = s.lastSelfKind ? labelOf(s.lastSelfKind) : '暂无';
   const lines = [];
-  lines.push('【收尾】先判断这段是否已经自然结束，再决定开不开口。');
+  lines.push('【对话收尾判断】先判断这段是否已经自然走到终点，再决定开不开口。');
   lines.push(`- 对方最后一句：${lastOther}；我最后一句：${lastSelf}。`);
   lines.push(`- 我的继续意愿：${level(s.ownIntent, 0.25, 0.6)}（想说没说的 ${s.thoughtCount} 条）；对方的继续意愿：${level(s.theirIntent, 0.25, 0.6)}；话题闭环：${level(s.topicClosure, 0.4, 0.75)}；节奏疲劳：${level(s.fatigue, 0.25, 0.55)}。`);
   const openText = s.openLoops > 0 ? '有未答的提问/请求' : '没有未答的提问';
   lines.push(`- 未完成：${openText}。判断：${VERDICT_ADVICE[assessment.verdict] ?? '继续观察'}。`);
-  lines.push('可以收尾就别再补一句，调 qq_close_conversation（可留 summary / nextOpening）：不是潜水，对方再找你照样醒；还要聊就正常回，只是在等补充就用 qq_wait_for_messages(purpose="reply")。刚说完话的几分钟先别收（调用会被拦）。别用收尾逃避提问/求助，也别每轮都收。');
+  lines.push('可以收尾就别再补一句，调 qq_close_conversation（可留 summary / nextOpening）：不用沉睡前观察，对方再找你照样醒；还要聊就正常回，只是在等补充就用 qq_wait_for_messages(purpose="reply")。刚说完话的几分钟先别收（调用会被拦）。不要用收尾逃避提问/求助，也别每轮都收。');
   if (record && record.at) {
     if (record.reopenedAt && now - Number(record.reopenedAt) < 10 * 60 * 1000) {
       lines.push(`上次这段刚收过尾，现在对方又开口了：这是新的开始，别复读上次的结尾。${formatClosureRecord(record, now)}`);

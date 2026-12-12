@@ -17,6 +17,8 @@ export const LAYERS = {
     'plugins/surfcore/scripts/test-client-parts.mjs',
     'plugins/surfcore/scripts/test-shared-session.mjs',
     'plugins/surfcore/scripts/test-config-migrate.mjs',
+    'plugins/surfcore/scripts/test-release-manifest-crlf.mjs',
+    'plugins/surfcore/scripts/test-runtime-entry.mjs',
     'scripts/test-group-policy.mjs',
     'scripts/test-command-spam.mjs',
     'scripts/test-wake-policy.mjs',

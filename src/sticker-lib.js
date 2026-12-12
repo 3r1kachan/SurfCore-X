@@ -296,6 +296,7 @@ export function buildStickerStrategyHint() {
   return [
     '【表情包】像真人一样用，别刷屏：接梗、被戳中、赞同、无语、晚安时可以回一张，大约每 3~5 轮一张。',
     '- 要发表情先调 qq_list_stickers（带 key+token）看全部表情的情绪和内容，挑编号后用 qq_send_sticker stickerId="#03" 单独发（一个气泡只能一张，文字另发）；【表情匹配】≥0.7 可直接发那张。',
+    '- qq_wait_for_messages 和 qq_get_unread_messages 有推荐时会返回 stickerMatch。',
     '- 严肃/敏感话题别塞；不确定含义先 qq_get_sticker_image 看图，再 qq_sticker_note 记下情绪和内容。',
   ].join('\n');
 }

@@ -25,7 +25,7 @@ import { memoryCardPromptBlock } from './memory-card.js';
 import { activeMemoryPaths, readCurrentCharacter, readPersonaLayerText } from '../../../src/character-persona.js';
 import { composePersonaLayers } from '../../../src/persona-layers.js';
 import { adminFromSources } from '../../../src/admin-identity.js';
-import { appendMemoryInboxEvent } from '../../../src/memory-card.js?rev=20261025-pet-memory2';
+import { appendMemoryInboxEvent } from '../../../src/memory-card.js?rev=20261128-impression-levels';
 import { synthesizeToFile, wavDurationMs } from '../../../src/voice-tts.js';
 
 const ONE_SECOND = 1000;

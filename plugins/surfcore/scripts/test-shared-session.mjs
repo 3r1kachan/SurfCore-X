@@ -124,6 +124,22 @@ check(
   '收尾（qq_close_conversation）只清本群未读与 closedAt；共享模式下删映射会让所有群一起失忆',
 );
 
+const { createPromptQueue } = await import(new URL('../../../src/bridge/prompt-queue.js', import.meta.url));
+for (const shared of [true, false]) {
+  let finish;
+  const held = new Promise((resolve) => { finish = resolve; });
+  const queue = createPromptQueue({ sharedMode: () => shared, getSharedKey: () => '::shared', deliverPromptNow: () => held });
+  const delivery = queue.deliverPrompt('group:1', 'fixture');
+  try {
+    check('queue.source-idle', queue.getQueueEntry('group:1')?.running === true, '投递未被识别为在途', '检查队列写入和查询使用的 key');
+    check('queue.cross-conversation-busy', Boolean(queue.getQueueEntry('group:2')?.running) === shared,
+      `shared=${shared} 时另一群的忙碌状态错误`, '共享模式按同一个队列 key 查询，普通模式按各群 key 查询');
+  } finally {
+    finish();
+    await delivery;
+  }
+}
+
 if (!failures.length) {
   console.log('✅ 共享会话契约通过（6.1 审计守卫 / 6.2 快照 scope / 6.3 解绑）');
   process.exit(0);

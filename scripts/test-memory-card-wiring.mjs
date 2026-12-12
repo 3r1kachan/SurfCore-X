@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const bridge = read('src/bridge.js');
+const bridge = bridgeSource(root);
 const scheduler = read('plugins/surfcore/lib/scheduler.js');
 const index = read('plugins/surfcore/lib/index.js');
 const client = read('plugins/surfcore/lib/client.js');
@@ -34,7 +35,7 @@ assert.match(scheduler, /memoryCardBlockForBili\(\)/, 'B站记忆卡块没有接
 assert.match(index, /startMemoryCardTimer\(\{ log: pluginLog, callBridge \}\)/, '插件没有启动记忆卡定时维护');
 assert.match(index, /\/memory-card/, '插件缺少记忆卡 API 路由');
 assert.match(index, /handleMemoryCard/, '插件缺少记忆卡处理器');
-assert.match(index, /memoryCard: memoryCardStatusNow\(\)/, '概览没有记忆卡状态');
+assert.match(read('plugins/SurfCore-X/lib/services/overview.js'), /memoryCard: memoryCardStatusNow\(\)/, '概览没有记忆卡状态');
 assert.match(index, /memoryCardTimer\?\.stop/, '插件销毁时没有停记忆卡定时器');
 
 // 4) 控制台：容量条 / 弹窗 / 规则面板。
