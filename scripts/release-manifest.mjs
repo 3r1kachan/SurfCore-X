@@ -72,7 +72,21 @@ function filterTracked(list) {
 }
 
 function verifyAt(ref) {
-  const manifest = JSON.parse(execFileSync('git', ['-C', root, 'show', `${ref}:release/install-manifest.json`], { encoding: 'utf8' }));
+  // dev 仓库里 /release/ 被 .gitignore 忽略（清单属于发布产物），所以 ref 里通常没有这个文件；
+  // 发布仓库里它是在的。两种情况都要能验：ref 有就用 ref 的，没有就退回工作区那份，
+  // 但**比对基准永远是 ref 的 blob**，安全强度不变。
+  let manifest;
+  try {
+    manifest = JSON.parse(execFileSync('git', ['-C', root, 'show', `${ref}:release/install-manifest.json`], { encoding: 'utf8' }));
+  } catch {
+    const onDisk = path.join(root, 'release', 'install-manifest.json');
+    if (!fs.existsSync(onDisk)) {
+      console.error(`verify-ref ${ref}: 既没有 ${ref}:release/install-manifest.json，工作区也没有 ${onDisk}；先跑 node scripts/release-manifest.mjs`);
+      process.exit(1);
+    }
+    console.log(`verify-ref ${ref}: 该 ref 未跟踪清单（dev 忽略 release/），改用工作区清单比对 ${ref} 的 blob`);
+    manifest = JSON.parse(fs.readFileSync(onDisk, 'utf8'));
+  }
   const tracked = filterTracked(listTracked(ref));
   const expected = hashBlobs(ref, tracked);
   const problems = [];

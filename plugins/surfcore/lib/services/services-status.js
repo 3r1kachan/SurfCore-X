@@ -14,7 +14,6 @@ async function handleServices(req, res) {
     const bridge = await bridgeStatus().catch(() => null);
     const breeze = await fetchJsonShort('http://127.0.0.1:8767/health');
     const edge = await fetchJsonShort('http://127.0.0.1:8765/v1/voices');
-    const mcPid = Number(readJsonFileSafe(MC_AGENT_PID_FILE)?.pid ?? 0);
     json(res, 200, {
       ok: true,
       items: items.map((item) => (item.id === 'bridge' ? { ...item, bridgeOk: bridge?.ok !== false, bridgeError: bridge?.ok === false ? (bridge?.error ?? bridge?.hint ?? '') : '' } : item)),
@@ -32,7 +31,6 @@ async function handleServices(req, res) {
       edge: edge
         ? { voices: (Array.isArray(edge.voices) ? edge.voices : []).map((v) => (typeof v === 'string' ? v : String(v?.name ?? v?.voice ?? ''))).filter(Boolean) }
         : null,
-      mc: { pid: pidAlive(mcPid) ? mcPid : 0, alive: pidAlive(mcPid) },
       snowluma: (() => {
         const spec = snowlumaLaunchSpec();
         return { found: spec.ok === true, command: String(spec.command ?? spec.launcherPath ?? ''), homeDir: String(spec.homeDir ?? ''), hint: String(spec.hint ?? '') };
@@ -45,10 +43,6 @@ async function handleServices(req, res) {
   const action = String(body.action ?? 'status').trim();
   if (action === 'hide-windows') {
     json(res, 200, await hideServiceWindowsNow());
-    return;
-  }
-  if (id === 'mc-agent') {
-    json(res, 409, { ok: false, code: 'USE_MC_ENDPOINT', error: 'MC 唤醒器请走 /mc/start、/mc/stop', hint: '会话标题栏的「MC 操控」开关用的就是这两个接口' });
     return;
   }
   const svc = serviceById(id);

@@ -51,7 +51,7 @@
 ### 阶段 4 · 前端拆分（`lib/client.js` 6916 行 / 503 KB）
 - [x] 4.1 共享原语/表单（在 `lib/client/parts/` 的公共片里）
 - [x] 4.2 状态与动作独立成片
-- [x] 4.3 tab 拆片 → `lib/client/parts/` 共 24 片（每片 ≤400 行，`build-client --check` 校验）
+- [x] 4.3 tab 拆片 → `lib/client/parts/` 共 21 片（每片 ≤400 行，`build-client --check` 校验）
 - [x] 4.4 统一 locale / 文案常量
 **闸门 G4**：`client.js` ≤200 行；14 tab 可渲染；client 契约测试通过
 
@@ -94,7 +94,7 @@
 | --- | --- | --- |
 | config 版本与迁移 | 新文件 `plugins/SurfCore-X/lib/config/migrate.js`（`CONFIG_SCHEMA_VERSION = 2`、`migrateConfig`、`configVersionOf`）；hook 在 `plugins/SurfCore-X/lib/store.js` 的 `readUnified()`（只在 `applied.length` 时 `backupFile(file,'pre-migrate')` + `writeJsonAtomic`，失败只记日志不影响读取） | `test-config-migrate.mjs` 的 `config.*` 六条 |
 | state 版本与迁移 | `STATE_SCHEMA_VERSION = 2`、`migrateState`（形状守卫：`sessions`/`sessionPolicies`/`socialV2` 必须是对象，`wakeTimes`/`unread`/`recent` 必须是数组，非对象条目丢弃并告警）；hook 在 `src/runtime/helpers.js` 的 `loadState()`（迁过才 `copyFileSync` 备份 + `saveState()`） | 同测试的 `state.*` 五条 |
-| 「全部参数」schema | 新分片 `lib/client/parts/02c-config-schema.js`（`CONFIG_FIELD_SCHEMA`，40 条：dsh/admin/allow/socialV2/limits/modules），`04-ui-schedule.js` 的 `flattenFields` 先查 `configFieldSchema(pathStr)` 再回退按值猜，`14-ui-align.js` 渲染优先显示 schema 的 hint/unit | 同测试的 `schema.*` 四条 + `build-client --check` |
+| 「全部参数」schema | 分片 `lib/client/parts/02-ui-allowlist.js` 内的 `CONFIG_FIELD_SCHEMA`（40 条：dsh/admin/allow/socialV2/limits/modules），`04-ui-schedule.js` 的 `flattenFields` 先查 `configFieldSchema(pathStr)` 再回退按值猜，`14-ui-align.js` 渲染优先显示 schema 的 hint/unit | 同测试的 `schema.*` 四条 + `build-client --check` |
 | 幂等 | 再读一次不产生第二次备份/回写 | `store.rewrote-again` |
 | 门禁 | `scripts/verify-refactor.mjs` 的 `TESTS` 增到 **21 项** | `测试：21 通过 / 0 失败` |
 
@@ -344,7 +344,7 @@
 
 ### 阶段 4 · 出口（2026-12-12 09:56）：22 片、每片 ≤400 行、拼接可校验
 
-- 形态：`plugins/SurfCore-X/lib/client.js` **6960 行** → `lib/client/parts/` **22 片**（`00-core-base` … `19-ui-statusbar`、`90-shell`，含后加的 `02c-config-schema`），最长片 400 行；`lib/client.js` 是 `node plugins/surfcore/scripts/build-client.mjs` 的产物，`parts/README.md` 是索引。
+- 形态：`plugins/SurfCore-X/lib/client.js` **6730 行** → `lib/client/parts/` **21 片**（`00-core-base` … `19-ui-statusbar`、`90-shell`，最长片 400 行；阶段 7 新增的 `CONFIG_FIELD_SCHEMA` 现落在 `02-ui-allowlist.js` 内）；`lib/client.js` 是 `node plugins/surfcore/scripts/build-client.mjs` 的产物，`parts/README.md` 是索引。
 - 判据（G4 重新定义，原「≤200 行」在 DSH 单文件加载约束下不可达）：**每片 ≤400 行 + `build-client.mjs --check` 字节一致 + `TABS` 每个 id 都在 `renderTab` 里有分支**。
 - 钉成测试：`plugins/SurfCore-X/scripts/test-client-parts.mjs`（manifest 合法 / 无重名 / 片内不许 `import|export` / 拼接 === client.js / tab↔分支双向齐全），失败码 `parts.*`、`tabs.no-branch`、`tabs.no-entry`，每条带 hint。
 - 发布树特殊处理：`_make-publish.mjs` 的还原性编辑只落在单文件上，所以收尾固定跑 `_split-client-parts` → `_coalesce-client-parts` → `_rename-client-parts`，按发布版 `client.js` 重新切片（实测 21 片 / 6959 行，`--check` 通过）。
@@ -369,4 +369,19 @@
   - `src/runtime/helpers.js` 的 `loadState()`：迁移后才 `copyFileSync(<file>.bak-migrate-<ts>)` + `saveState()`。
 - 备份落在 `BACKUP_DIR = path.join(STATE_DIR, 'backups')`（`lib/paths.js:17`），形如 `pre-migrate-<stamp>.json`。
 - **7.3 配置页跟 schema 走**：新增分片 `lib/client/parts/02c-config-schema.js`，**40 条** schema（`dsh` / `admin` / `allow` / `socialV2` / `limits` / `modules`）；`04-ui-schedule.js` 的 `flattenFields` 先查 `configFieldSchema(pathStr)` 再回退按值猜；`14-ui-align.js` 优先用 schema 的 `hint`/`unit`。
-- 验证：新增 `plugins/SurfCore-X/scripts/test-config-migrate.mjs`（config 六条 + state 五条 + 集成 + 幂等 + schema 四条）；`build-client` 重建后 **22 片 / 6960 行**；`verify-refactor` **21 项**全绿；case 见 `docs/cases/2026-12-12-refactor-7-config-migrate.md`；提交 `c626584`。
+- 验证：新增 `plugins/SurfCore-X/scripts/test-config-migrate.mjs`（config 六条 + state 五条 + 集成 + 幂等 + schema 四条）；`build-client` 重建后 **22 片 / 6960 行**（后按 `split-client-parts.mjs` 重建为 **21 片 / 6730 行**，schema 段并入 `02-ui-allowlist.js`，见下节）；`verify-refactor` **21 项**全绿；case 见 `docs/cases/2026-12-12-refactor-7-config-migrate.md`；提交 `c626584`。
+
+### 阶段 8–9 收尾（2026-12-12 16:10）：门禁全绿、清单可验、桌宠残留清零
+
+- **分片工具链**：新增 `plugins/SurfCore-X/scripts/split-client-parts.mjs`（按 `// ──` 分节、贪心合并 ≤400 行、含 `TABS` 的那片固定叫 `90-shell.js`、写 `manifest.json`、清理未登记旧片、支持 `--check`）。前端 **21 片 / 6730 行**；`build-client --check` 与 `test-client-parts` 双绿。
+- **桌宠残留**：删 `PetChatTestCard`（48 行）与 `PetTab`（185 行），`CompanionTab` 改成静态说明；前端对 `/pet/*` 的调用数 = 0；`test-client-contract.mjs` 的旧断言改成「当前契约 + 反向断言」。
+- **门禁**：`test:audit` **94/94**；`verify-refactor` → 语法/JSON 0、内核体积通过（`applyBody` 进白名单并写明理由）、前端一致、测试 **21/21**。
+- **清单**：`release-manifest.mjs` 生成 722 文件 / 2.0.1；`verifyAt()` 增加「ref 未跟踪 `release/` 时退回工作区清单、比对基准仍是 ref 的 blob」分支（dev 的 `/release/` 被 `.gitignore` 忽略）。
+- **提交**：`dfabf24`（98 文件）。回滚：`git reset --hard dfabf24^`。
+
+## 未完成
+
+1. **`applyBody()` 仍是 2936 行**（`lib/index.js` 3145 行）：里面已无业务 handler（都在 `modules/` 与 `lib/services/`），剩的是 40+ 个服务的 `new` + 依赖注入 + 路由表。
+   计划：按「HTTP 路由表 / 服务装配组（qq、bili、voice、memory、modules、诊断）」切成 6–8 个 `wire*()` 函数，每个 ≤260 行，`applyBody` 只留顺序调用；做完删掉 `check-kernel-size.mjs` 里的 `applyBody` 白名单项。
+2. **阶段 9 发布未执行**：`package.json` 已是 2.0.1，但没 `git tag`、没推送、没发 GitHub Release —— 按用户要求，发布前停下等外部模型复核。
+3. **上游移植剩余批次**（`docs/UPSTREAM-PORT-PLAN.md` 里搁置的红线项）未动。

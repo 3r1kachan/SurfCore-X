@@ -1,52 +1,7 @@
-    // ── 桌宠对话测试：验证人设 / 模型 / 语音链路（也能看到气泡是否弹出）────
-    function PetChatTestCard({ toast }) {
-      const [status, setStatus] = useState(null);
-      const [text, setText] = useState("在干嘛呀");
-      const [modality, setModality] = useState("text");
-      const [busy, setBusy] = useState("");
-      const [reply, setReply] = useState(null);
-      const [err, setErr] = useState("");
-      const load = async () => {
-        try { setStatus(await api("/pet/status")); } catch (e) { setErr(e.message); }
-      };
-      useEffect(() => { void load(); }, []);
-      const send = async () => {
-        setBusy("chat"); setErr(""); setReply(null);
-        try {
-          const r = await api("/pet/chat-test", { method: "POST", body: { text: text.trim() || "在吗", modality } });
-          if (!r.ok) throw new Error(r.error || "发送失败");
-          setReply(r.reply ?? null);
-          toast("✓ 她回了；桌宠那边也会弹气泡");
-          await load();
-        } catch (e) { setErr(e.message); } finally { setBusy(""); }
-      };
-      const chat = status?.chat ?? {};
-      const llm = status?.llm ?? {};
-      const voice = status?.voice ?? {};
-      const proactive = status?.proactive ?? {};
-      return h("div", { className: "qbw-card" },
-        h("h4", null, "桌宠对话",
-          h("span", { className: "qbw-badge " + (proactive.online ? "ok" : "warn") }, proactive.online ? "桌宠在线" : "桌宠离线")),
-        h("p", null, "对话走 DSH 默认模型，人设卡 / 记忆卡来自当前角色；用量计入 token 额度「其他」。语音回复走「语音」页的 TTS 配置。"),
-        h("div", { className: "qbw-hint" },
-          `角色：${status?.role?.name ?? "—"} · 模型：${llm.provider || "—"}/${llm.model || "—"} · 语音：${voice.enabled ? `${voice.route}（${voice.endpoint}）` : "未开启"} · 历史 ${chat.messages ?? 0} 条`),
-        h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "8px", flexWrap: "wrap" } },
-          h("input", {
-            className: "qbw-input",
-            style: { flex: "1 1 220px" },
-            value: text,
-            placeholder: "对她说一句…",
-            onChange: (e) => setText(e.target.value),
-            onKeyDown: (e) => { if (e.key === "Enter") void send(); },
-          }),
-          h("select", { className: "qbw-select", value: modality, onChange: (e) => setModality(e.target.value) },
-            h("option", { value: "text" }, "文本回复"), h("option", { value: "voice" }, "语音回复")),
-          h(Btn, { kind: "qbw-btn2", onClick: send, disabled: !!busy || !proactive.online }, busy === "chat" ? "发送中…" : "发一句试试")),
-        !proactive.online ? h("div", { className: "qbw-hint", style: { marginTop: "4px" } }, "主动搭话走 QQ：桥接在线就能发。") : null,
-        err ? h("div", { className: "qbw-err", style: { marginTop: "6px" } }, err) : null,
-        reply ? h("div", { className: "qbw-hint", style: { marginTop: "8px" } },
-          `她回（${reply.modality === "voice" ? "语音" : "文本"}）：${reply.text}`) : null);
-    }
+    // ── 目的机制 · 载体选择（桌宠 / QQ）──────────────────────────────────
+    // 2026-10-25 用户要求：目的机制独立成一个栏目；载体可选桌宠或 QQ，
+    // 未安装桌宠的用户默认 QQ。同一时刻只有一个载体在发，避免两边同时收到。
+
 
     function PurposeTab({ qq, setQq, unified, setUnified, overview, busy, setBusy, toast, reload, goTab }) {
       return h("div", null,
@@ -117,8 +72,41 @@
     // ── QQ 标签页 ───────────────────────────────────────────────────────────
     function QQTab({ cfg, set, admin, setAdmin, unified, setUnified, overview, busy, setBusy, toast, reload, goTab }) {
       const [query, setQuery] = useState("");
+      // 2026-12-12 用户要求：QQ 里能直接选「用哪个模型 / 多强的思考」，不用手填字符串。
+      // 目录是只读接口；取不到就原样退回手填，不让下拉空着把人卡死。
+      const [modelOpts, setModelOpts] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        api("/model-options").then((r) => { if (alive) setModelOpts(r ?? null); }).catch((e) => { if (alive) setModelOpts({ ok: false, error: e.message }); });
+        return () => { alive = false; };
+      }, []);
       const tools = Object.keys(cfg?.socialV2?.tools ?? {});
       const groups = [...QQ_FIELDS];
+      const hasCatalog = !!(modelOpts && modelOpts.ok && Array.isArray(modelOpts.models) && modelOpts.models.length);
+      if (hasCatalog) {
+        const dshCfg = cfg?.dsh ?? {};
+        const providerNow = String(dshCfg.provider ?? "").trim();
+        const modelNow = String(dshCfg.model ?? "").trim();
+        const effortNow = String(dshCfg.reasoningEffort ?? "").trim();
+        const providers = [...new Set([...(modelOpts.providers ?? []), ...modelOpts.models.map((m) => m.provider)].filter(Boolean))];
+        const modelsFor = modelOpts.models.filter((m) => !providerNow || m.provider === providerNow);
+        const picked = modelOpts.models.find((m) => m.provider === providerNow && m.model === modelNow);
+        const efforts = picked?.efforts?.length ? picked.efforts : ["low", "medium", "high", "max"];
+        const effortOptions = [["", "跟随模型默认"]];
+        for (const id of efforts) effortOptions.push([id, picked?.effortLabels?.[id]?.name || id]);
+        if (effortNow && !efforts.includes(effortNow)) effortOptions.push([effortNow, `${effortNow}（当前值 · 目录里没有）`]);
+        const modelOptions = modelsFor.map((m) => [m.model, `${m.name || m.model}${m.price?.label ? ` · ${m.price.label}` : ""}`]);
+        if (modelNow && !modelsFor.some((m) => m.model === modelNow)) modelOptions.push([modelNow, `${modelNow}（当前值 · 目录里没有）`]);
+        const removed = new Set(["dsh.provider", "dsh.model", "dsh.reasoningEffort"]);
+        const idx = groups.findIndex((g) => g.group === "连接与身份");
+        if (idx >= 0) groups[idx] = { ...groups[idx], fields: groups[idx].fields.filter((f) => !removed.has(f.path.join("."))) };
+        groups.unshift({ group: "模型与思考", note: `目录来自 DSH（${modelOpts.models.length} 个可路由模型）；「跟随 DSH 默认模型」开着时，下面两项只当兜底。重新打开本标签页会重新读目录`, fields: [
+          F("dsh.followDefaultModel", "跟随 DSH 默认模型", "开：QQ 会话用「设置 → 模型」里的默认模型；关：用下面选的模型", "switch"),
+          F("dsh.provider", "模型提供方", "", "select", { options: providers.map((p) => [p, p]) }),
+          F("dsh.model", "模型", "", "select", { options: modelOptions }),
+          F("dsh.reasoningEffort", "思考强度", "能选哪些档位由模型自己决定；留「跟随模型默认」就不显式指定", "select", { options: effortOptions }),
+        ]});
+      }
       if (tools.length) {
         groups.push({ group: "二代 · 工具开关", note: "关掉即从模型工具面移除；工具面模式（socialV2.toolProfile = full / balanced / compact）决定一次给模型多少只读工具，默认 balanced 省上下文", fields: tools.map((key) => F(`socialV2.tools.${key}`, TOOL_LABELS[key] ?? key, key, "switch")) });
       }

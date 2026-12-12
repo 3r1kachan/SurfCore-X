@@ -7,6 +7,27 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 发布规则见 [docs/guides/VERSIONS.md](docs/guides/VERSIONS.md)。
 
+## [2.0.1] - 2026-12-12
+
+### 变更
+
+- **发布版不再带 Minecraft 入口**：`minecraft` 模块目录此前就没进仓库，但内核与前端还留着它的门禁、
+  服务总览字段、设置页整块卡（52 行）与标题栏「MC 操控」胶囊。这一版把它们一起剥掉；开发树里仍保留
+  （自用模块，未完成）。剥离由 `_dev/_strip-mc.cjs` 在构建期完成，**每条替换都断言命中**，命中不到直接失败。
+- **`npm run verify` 在发布树里不再误报**：发布树不带 `node_modules`，需要三方包的测试（`test-runtime-entry`、
+  `test-command-spam`）会因 `ERR_MODULE_NOT_FOUND` 失败；现在识别为「跳过」并说明原因，失败清单只留真问题。
+- **文档计数对齐实际**：前端源码 `lib/client/parts/` 是 **21 片**（此前写 22/24 片）、测试 **25 个文件**、
+  contract **21 项**。
+- 测试与 UI 里的 Minecraft 夹具中性化（工具面收窄测试改用 `mcp__demo__` 前缀），不再需要 mc 模块才能跑。
+- **前端分片终于可复现**：新增 `plugins/SurfCore-X/scripts/split-client-parts.mjs`（按 `// ──` 分节、贪心合并 ≤400 行、`TABS` 那片固定叫 `90-shell.js`、写 `manifest.json`、`--check` 模式），
+  发布构建也改用它。此前分片名是手工改的、没有生成脚本，谁重跑一次就会把语义名冲成 `000.js`。
+- **桌宠死代码清零**：删 `PetChatTestCard` 与 `PetTab`（共 233 行），`CompanionTab` 改为静态说明；前端对 `/pet/*` 的调用数为 0。
+  `test-client-contract.mjs` 相应改成「当前契约 + 反向断言」，它现在守的是新架构而不是已删的旧页面。
+- **清单门禁在开发树也能跑**：`scripts/release-manifest.mjs --verify-ref` 遇到 ref 未跟踪 `release/install-manifest.json`
+  （dev 的 `/release/` 被 `.gitignore` 忽略）时退回工作区清单，但**比对基准仍是 ref 的 blob**。
+- `check-kernel-size.mjs` 补上 `applyBody` 白名单项并写清理由（业务 handler 已全部外迁，剩下是服务装配），
+  拆分计划记在 `docs/REFACTOR.md`「未完成」。
+
 ## [2.0.0] - 2026-12-12
 
 **大改（按 `docs/REFACTOR.md` 十阶段做完 0–8）。** 这一版是**破坏性**的：内核与桥接的目录全变了，
@@ -22,7 +43,7 @@
 - **桥接拆成一层目录**：`src/bridge.js`（940 KB）→ `src/bridge.js`（22 行入口）+ `src/runtime/{main,helpers}.js`
   + `src/bridge/` 下 18 个域（incoming / console / deliver / voice / wake / memory / telemetry / admin …）。
   还按老路径 `require('../src/bridge.js')` 拿 `main()` 的写法仍可用，但**不要**再直接读它里面的函数。
-- **前端源码搬家**：`lib/client.js` 变成构建产物；源码在 `lib/client/parts/`（22 片，每片 ≤400 行），
+- **前端源码搬家**：`lib/client.js` 变成构建产物；源码在 `lib/client/parts/`（21 片，每片 ≤400 行），
   改完必须 `node plugins/surfcore/scripts/build-client.mjs`（或 `--check` 验证）。
 - **配置/状态有版本号**：`config.json` 增 `schemaVersion: 2`、`sessions.json` 增 `version: 2`；
   首次读取自动迁移并留备份（`state/backups/pre-migrate-*.json`）。手工改过结构的配置可能被清成默认值，迁移会写 warning。

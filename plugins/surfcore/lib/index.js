@@ -15,6 +15,7 @@
  *   · 读配置脱敏（********），保存时 ******** 表示保持原值；
  *   · 每次写文件前备份到 ~/.dsh/surfcore/backups/。
  */
+import './_boot-log.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,6 +104,9 @@ import { summarizeQqFishGuard } from './qq-fish-guard.js';
 import { applySessionPermission } from './scheduler.js';
 import { fileStamp, isStale } from '../../../src/config-stamps.js';
 import { createContextTelemetry } from '../../../src/context-telemetry.js';
+// 2026-12-12 用户要求：QQ 标签页要能「选模型 / 选思考程度」，不能只让人手填字符串。
+// 目录只做纯数据整理（过滤不可路由 provider、带每个模型的 efforts），逻辑在 src/model-options.js。
+import { catalogChoices } from '../../../src/model-options.js';
 
 // 版本号只有一个来源：仓库根 package.json（与 plugins/surfcore/package.json 必须一致，
 // 由 scripts/version.mjs check 与 test-version.mjs 把关）。
@@ -186,6 +190,21 @@ export const name = 'surfcore';
 export const inject = ['webServer', 'connection', 'sessionController'];
 
 export function apply(ctx) {
+  // 启动失败必须留痕：DSH 只在界面上显示「插件加载失败」，堆栈写进 pluginLog，
+  // 否则用户只能看到「读取 XX 失败：HTTP 404」，完全不知道根因。
+  try {
+    const ret = applyBody(ctx);
+    if (ret && typeof ret.catch === 'function') {
+      ret.catch((error) => pluginLog('[apply] 异步失败：' + (error?.stack || String(error?.message ?? error))));
+    }
+    return ret;
+  } catch (error) {
+    pluginLog('[apply] 启动失败：' + (error?.stack || String(error?.message ?? error)));
+    throw error;
+  }
+}
+
+function applyBody(ctx) {
   ensureDirs();
 
   // 上次的"退出后应用"可能没跑起来（Electron 宿主没带 ELECTRON_RUN_AS_NODE）：
@@ -216,7 +235,7 @@ export function apply(ctx) {
   });
 
   // ── 模块系统（2026-11-29 用户要求：核心之外的都做成可装卸模块）──────────────
-  // 核心 = QQ 收发/身份/会话/配置读写（本文件）；其余（语音、B站、陪伴、记忆、Minecraft…）
+  // 核心 = QQ 收发/身份/会话/配置读写（本文件）；其余（语音、B站、陪伴、记忆）
   // 都在 plugins/surfcore/modules/ 下，可以随时启用/停用、单独配置、单独管工具白名单。
   // 「停用」是真停用：对应 API 前缀直接 409，模块声明的工具进 qq-tool-restrict 黑名单。
   // 内置模块要用到的内核实例。用户模块别依赖这里（那是内部通道，见 docs/guides/MODULES.md）。
@@ -964,8 +983,6 @@ export function apply(ctx) {
     }
     json(res, 400, { ok: false, error: '未知 action' });
   }
-
-  // ── MC 唤醒器控制（2026-11-14 新设置页用）────────────────────────────────
 
   // ── 全量记忆卡（只存档；不参与日常提示词）───────────────────────────────
   // 一级记忆：对人的印象／感觉。文件是唯一来源，维护时同步进卡片（tier=l1，永不淡忘）。
@@ -2049,7 +2066,7 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   // ── 本机服务控制：QQ 桥接 + 两个语音中继 ─────────────────────────────────
-  // 2026-11-21 用户要求：QQ 聊天和语音消息需要的桥接都能像 MC 唤醒器一样在设置页启停。
+  // 2026-11-21 用户要求：QQ 聊天和语音消息需要的桥接都能在设置页启停。
   // 判定「在跑」以端口为准（桥接/中继都会自己监听），pid 文件只用于精确停止。
   const SERVICE_DEFS = [
     {
@@ -2098,10 +2115,10 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   // 2026-11-29：模块化搬迁把 readJsonFileSafe / pidAlive 一起搬进了
-  // modules/builtin/minecraft/feature.js，但「服务总览」(handleServices) 还要用它们，
+  // 某个模块的 feature.js，但「服务总览」(handleServices) 还要用它们，
   // 结果 /api/services 抛 `readJsonFileSafe is not defined`，概览顶部三个状态点全灰。
   // 这里恢复成内核通用小工具：只读 pid 文件、只判进程存活，不参与 mc 的启停
-  //（启停仍归 minecraft 模块）。
+  //（启停归对应模块）。
   function readJsonFileSafe(file) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
   }
@@ -2112,7 +2129,7 @@ async function handleMemoryCardFull(req, res, url) {
     try { process.kill(n, 0); return true; } catch { return false; }
   }
 
-  // minecraft 模块写的 pid 文件；内核只读来显示，不写。
+  // 模块写的 pid 文件；内核只读来显示，不写。
   const MC_AGENT_PID_FILE = path.join(STATE_DIR, 'mc-agent.pid');
 
   function servicePidFile(svc) {
@@ -2867,7 +2884,6 @@ async function handleMemoryCardFull(req, res, url) {
     { prefix: '/bili', module: 'bili', label: 'B站' },
     { prefix: '/pet', module: 'pet', label: '陪伴' },
     { prefix: '/memory', module: 'memory', label: '记忆' },
-    { prefix: '/mc/', module: 'minecraft', label: 'Minecraft' },
   ]);
   function featureGate(pathname) {
     const relative = pathname.slice(API_PREFIX.length);
@@ -2974,6 +2990,44 @@ async function handleMemoryCardFull(req, res, url) {
     if (pathname === `${API_PREFIX}/bridge`) { await handleBridge(req, res); return; }
     if (pathname.startsWith(`${API_PREFIX}/purpose`)) { await handlePurpose(req, res, url); return; }
 
+    if (pathname === `${API_PREFIX}/model-options`) {
+      // 只读：给设置页的「模型 / 思考强度」下拉提供真实目录。
+      // 失败也必须给 code + hint：下拉空着而不说为什么，等于让用户自己猜（ERROR-REPORTING 1.7）。
+      if (req.method !== 'GET') {
+        json(res, 405, { ok: false, code: 'MODEL_OPTIONS_METHOD', error: '只支持 GET', hint: '在设置页里点「刷新模型列表」' });
+        return;
+      }
+      const controller = ctx?.sessionController;
+      if (typeof controller?.modelCatalog !== 'function') {
+        json(res, 200, {
+          ok: false,
+          code: 'MODEL_CATALOG_UNSUPPORTED',
+          error: '当前 DSH 没有提供模型目录接口（sessionController.modelCatalog）',
+          hint: '升级 DSH；或到「全部参数」里手填 dsh.provider / dsh.model / dsh.reasoningEffort',
+        });
+        return;
+      }
+      try {
+        const catalog = await controller.modelCatalog();
+        const { models, providers } = catalogChoices(catalog);
+        json(res, 200, {
+          ok: true,
+          default: catalog?.default ?? null,
+          models,
+          providers,
+          failures: Array.isArray(catalog?.failures) ? catalog.failures : [],
+          fetchedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        json(res, 200, {
+          ok: false,
+          code: 'MODEL_CATALOG_FAILED',
+          error: `读模型目录失败：${String(error?.message ?? error).slice(0, 160)}`,
+          hint: '确认 DSH 主进程正在运行，再点一次「刷新模型列表」',
+        });
+      }
+      return;
+    }
     if (pathname === `${API_PREFIX}/token-budget`) { await handleTokenBudget(req, res, url); return; }
     if (pathname === `${API_PREFIX}/updates`) { await handleUpdates(req, res); return; }
     if (pathname === `${API_PREFIX}/logs`) { handleLogs(res, url); return; }

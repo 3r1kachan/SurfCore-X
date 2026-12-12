@@ -81,8 +81,8 @@ await test('e2e-3 模块发现：内置模块一个不少，voice 默认启用',
   host.discover();
   const info = host.describe();
   const ids = info.modules.map((m) => m.id).sort();
-  // 以磁盘上的内置模块目录为准：发布版会砍掉 minecraft，仓库版保留，
-  // 两边都必须「发现多少个目录就认识多少个模块」，不能漏。
+  // 以磁盘上的内置模块目录为准：不同发行版的内置模块集合可能不同，
+  // 但都必须「发现多少个目录就认识多少个模块」，不能漏。
   const onDisk = fs
     .readdirSync(path.join(PLUGIN, 'modules', 'builtin'), { withFileTypes: true })
     .filter((e) => e.isDirectory())
@@ -91,7 +91,7 @@ await test('e2e-3 模块发现：内置模块一个不少，voice 默认启用',
   for (const id of onDisk) assert.ok(ids.includes(id), `磁盘上有 ${id}，但模块系统没发现它`);
   for (const id of ['voice', 'bili', 'pet', 'memory']) assert.ok(ids.includes(id), `少了 ${id}`);
   assert.equal(host.isEnabled('voice'), true);
-  if (onDisk.includes('minecraft')) assert.equal(host.isEnabled('minecraft'), false, 'minecraft 默认关');
+  assert.ok(onDisk.length >= 4, `内置模块只有 ${onDisk.length} 个，至少应有 voice/bili/pet/memory`);
 });
 
 await test('e2e-4 启动 voice：自带工具进快照，能被 callTool 执行', async () => {

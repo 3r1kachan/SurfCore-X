@@ -378,3 +378,21 @@
         ]),
       ]);
     }
+
+    function VoiceTab({ toast }) {
+      const [packs, setPacks] = useState([]);
+      const [packsDir, setPacksDir] = useState("");
+      const [dirInput, setDirInput] = useState("");
+      const [mirror, setMirror] = useState("");
+      // 语音自检：三步（服务/合成/发送前置）各给结论，避免"语音坏了"只能靠猜。
+      const [ttsCheck, setTtsCheck] = useState(null);
+      const [ttsChecking, setTtsChecking] = useState(false);
+      const [rules, setRules] = useState(null);
+      const [err, setErr] = useState("");
+      const [busyId, setBusyId] = useState("");
+      const [pick, setPick] = useState("voice-local");
+      const [switchMsg, setSwitchMsg] = useState("");
+      const [msg, setMsg] = useState({});
+      const [importPick, setImportPick] = useState(null);
+      const [importErr, setImportErr] = useState(null);
+      const [importDone, setImportDone] = useState(null);

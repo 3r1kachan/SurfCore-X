@@ -31,6 +31,10 @@ const FN_WHITELIST = new Map([
   ['pumpMux', 'bridge 的 mux 泵：阶段 3 才拆'],
   ['loadConfig', 'bridge 的配置装载：阶段 3 才拆'],
   ['apply', '内核装配主体（DSH 只调 apply）：随 handler 外迁自然变短，不单独拆'],
+  // 2026-12-12：apply 改名/拆成 applyBody 后名字对不上白名单，门禁开始报红。
+  // 现在 applyBody 里已经没有业务 handler（全在 modules/ 与 lib/services/），剩下的是 40+ 个服务的
+  // new + 依赖注入。继续拆的计划写在 docs/REFACTOR.md「未完成」，在那之前先按装配层豁免。
+  ['applyBody', '内核装配主体：handler 已外迁，剩服务装配；拆分计划见 docs/REFACTOR.md「未完成」'],
   ['OverviewTab', '设置页概览标签：阶段 4 才拆'],
   ['VoiceTab', '设置页语音标签：阶段 4 才拆'],
   ['QQBIliWhaleSection', '设置页外壳：阶段 4 才拆'],

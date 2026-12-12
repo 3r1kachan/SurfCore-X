@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [QQ 标签页：能选模型和思考强度](2026-12-12-qq-model-picker.md) | 新增只读 `/model-options`（目录来自 `sessionController.modelCatalog()`）；QQ 页三个文本框换成「模型与思考」下拉，取不到目录仍可手填 | 待发布 2.0.2 |
 | 2026-12-12 | [桥接运行时接线修复](2026-12-12-bridge-runtime-wiring.md) | 恢复模块拆分后的启动、控制台、唤醒及发送依赖，并加入入口与隔离回归验证 | 待发布 |
 | 2026-12-12 | [阶段 8：测试门禁（三层 + 一条命令 + 禁止项）](2026-12-12-refactor-8-test-gate.md) | `unit/contract/e2e` 分层 + `npm run verify` + `hint` 出口兜底 + 私有路径静态检查（真抓到 mcp-fs 文案） | 待发布 2.0.0 |
 | 2026-12-12 | [阶段 7：配置/状态有了版本号，迁移只跑一次](2026-12-12-refactor-7-config-migrate.md) | `config.json` 加 `schemaVersion`、`sessions.json` 加 `version`，首读迁移 + 备份 + 幂等；「全部参数」改 schema 表单（40 条登记） | 待发布 1.2.0 |

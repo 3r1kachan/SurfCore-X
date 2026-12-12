@@ -116,14 +116,12 @@ assert.ok(!qqPaths.includes('allow.groups') && !qqPaths.includes('allow.private'
 assert.ok(source.includes('function PurposeCard'), '缺少「主动找主人 · 目的机制」卡片');
 assert.ok(source.includes('主动找主人 · 目的机制'), '目的机制卡片标题必须写人话');
 assert.ok(source.includes('function PurposeTab'), '缺少独立的「目的」页组件');
-assert.ok(source.includes('function PurposeCarrierCard'), '缺少目的载体（桌宠 / QQ）卡片');
+// 2026-12-12：0c8a3e6「移除桌宠：前端改陪伴 tab、去掉载体选择与专注模式」之后，
+// 载体卡（桌宠 / QQ 二选一）已不存在 —— 目的机制固定走 QQ 私聊。这里改成断言它真的没回来。
+assert.ok(!source.includes('function PurposeCarrierCard'), '载体选择卡应已移除（桌宠退场后目的机制只走 QQ）');
+assert.ok(!source.includes('"purpose", "petModality"') && !source.includes('"purpose", "petFallbackToQQ"'), 'petModality / petFallbackToQQ 应随载体卡一起删除');
 assert.ok(source.includes('["purpose", "目的"]'), '设置页缺少「目的」标签');
-assert.ok(source.includes('桌宠气泡 / 语音') && source.includes('QQ 私聊（默认）'), '载体卡片缺少桌宠 / QQ 两个选项');
-assert.ok(source.includes('桌宠主动搭话形式'), '载体卡片缺少桌宠主动搭话形式（文本 / 语音）');
-assert.ok(source.includes('"purpose", "carrier"'), '载体选择没有写入 purpose.carrier');
-assert.ok(source.includes('"purpose", "petModality"'), '主动搭话形式没有写入 purpose.petModality');
-assert.ok(source.includes('"purpose", "petFallbackToQQ"'), '缺少「桌宠没开着时回落 QQ」开关');
-assert.ok(source.includes('h(PurposeCarrierCard') && source.includes('h(PurposeCard, { cfg: qq'), '「目的」页没有渲染载体 / 目的卡片');
+assert.ok(source.includes('h(PurposeCard, { cfg: qq'), '「目的」页没有渲染目的卡片');
 assert.ok(!source.includes('h(PurposeCard, { cfg, set, busy, setBusy, toast })'), 'QQ 页不应再重复渲染目的机制卡片（同一份设置只留一处）');
 const purposeCardSource = source.slice(source.indexOf('function PurposeCard'), source.indexOf('// ── 目的机制 · 载体选择'));
 for (const key of ['enabled', 'gapMinMs', 'gapMaxMs', 'initialDelayMinMs', 'dailyMax', 'quietStart', 'quietEnd', 'idleThresholdMs', 'materialWindowHours', 'biliWindowDays', 'maxMaterials', 'minMaterials', 'maxCandidates', 'retryMs', 'maxAttempts', 'promptMaxChars', 'ownerUin']) {
@@ -132,26 +130,40 @@ for (const key of ['enabled', 'gapMinMs', 'gapMaxMs', 'initialDelayMinMs', 'dail
 for (const endpoint of ['"/purpose/status"', '"/purpose/preview"', '"/purpose/run"']) {
   assert.ok(source.includes(endpoint), `设置页没有调用 ${endpoint}`);
 }
-assert.ok(source.includes('function PetChatTestCard'), '目的页缺少桌宠对话测试卡');
-assert.ok(source.includes('"/pet/chat-test"'), '桌宠对话测试没有调用 /pet/chat-test');
-assert.ok(source.includes('function PetTab'), '设置页缺少桌宠页');
-assert.ok(source.includes('专注模式（不主动打扰）'), '桌宠页/菜单缺少专注模式');
-assert.ok(source.includes('"/pet/focus"'), '设置页没有调用 /pet/focus');
-assert.ok(source.includes('启用桌宠对话'), '桌宠页缺少「启用桌宠对话」');
-assert.ok(source.includes('把桌宠对话写进记忆卡'), '桌宠页缺少「写进记忆卡」开关');
-assert.ok(source.includes('文本回复上限') && source.includes('语音回复上限'), '桌宠页缺少回复字数控');
-assert.ok(source.includes('思考强度'), '桌宠页缺少思考强度设置');
+// 2026-12-12：桌宠整块（PetTab / PetChatTestCard / 专注模式开关）已连同 /pet/* 端点下线。
+// 这里是「别再回来」的钉子：前端不许再打已 410 的 /pet/*，陪伴页只留说明与跳转。
+assert.ok(!source.includes('function PetChatTestCard'), 'PetChatTestCard 应已删除（端点已 410）');
+assert.ok(!source.includes('function PetTab'), 'PetTab 应已删除（桌宠已移除）');
+assert.ok(!/\/pet\/(chat-test|status|focus|install|start|stop|remove)/.test(source), '前端不应再调用 /pet/*（后端已 410）');
+assert.ok(source.includes('function CompanionTab'), '设置页缺少「陪伴」页');
+assert.ok(source.includes('["companion", "陪伴"]'), 'tab 表里缺少「陪伴」入口');
+assert.ok(source.includes('h(CompanionTab'), '「陪伴」页没有被渲染');
+assert.ok(source.includes('goTab?.("purpose")'), '「陪伴」页应给出「目的与节奏」的去处');
+assert.ok(source.includes('桌宠（Electron 窗口）与它的本地 API（/pet/*）已在 2026-12-11 移除'), '「陪伴」页应说明桌宠已移除');
 const pluginIndexSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'index.js'), 'utf8');
+// 阶段 2 把不少代理动作搬进了 lib/services/*.js（例如 bridge-control 的 start-selected），
+// 断言要按「插件整体」查，不能只盯 index.js。
+const pluginAllSource = [pluginIndexSource, ...(() => {
+  const dir = path.join(import.meta.dirname, '..', 'lib', 'services');
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+})()].join('\n');
 assert.ok(pluginIndexSource.includes("pathname.startsWith(`${API_PREFIX}/purpose`)"), '插件缺少 /purpose 路由');
-assert.ok(pluginIndexSource.includes('createPetApiService') && pluginIndexSource.includes('path: petApi.prefix'), '插件没有注册桌宠专用 pet-api');
-assert.ok(pluginIndexSource.includes('petChat.emit({'), '设置页测试消息没有推给桌宠气泡');
-assert.ok(pluginIndexSource.includes('createPetChatService') && pluginIndexSource.includes('createPetPurposeService'), '插件没有装配桌宠对话 / 目的服务');
-assert.ok(pluginIndexSource.includes("suffix === '/focus'") && pluginIndexSource.includes('petChat.setFocus'), '插件缺少专注模式接口');
-const bridgeSource = fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'bridge.js'), 'utf8');
+assert.ok(pluginIndexSource.includes('petApi.handle') && pluginIndexSource.includes('path: petApi.prefix'), '插件没有注册桌宠专用 pet-api（占位 410 也要在）');
+assert.ok(pluginIndexSource.includes('createPetChatService') && pluginIndexSource.includes('createPurposeService'), '插件没有装配桌宠对话 / 目的服务');
+// 2026-12-12：桥接已拆成 src/runtime/*.js + src/bridge/*.js（阶段 3），专注模式读盘在 bridge/telemetry.js。
+const bridgeDir = path.join(import.meta.dirname, '..', '..', '..', 'src');
+const bridgeSource = ['runtime', 'bridge']
+  .flatMap((dir) => {
+    const full = path.join(bridgeDir, dir);
+    return fs.existsSync(full) ? fs.readdirSync(full).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(full, f), 'utf8')) : [];
+  })
+  .join('\n');
 assert.ok(bridgeSource.includes('petFocusEnabled') && bridgeSource.includes('PET_FOCUS_FILE'), '桥接没有读桌宠专注模式（QQ 载体也要停）');
 // 旧桥接代理动作保留（控制台/旧链接仍可用）。
+// 旧桥接代理动作（purpose-status/preview/run）随桌宠一起下线，改走 /purpose/* 路由（上面已断言）。
 for (const action of ['purpose-status', 'purpose-preview', 'purpose-run']) {
-  assert.ok(pluginIndexSource.includes(`action === '${action}'`), `插件代理缺少 ${action} 动作`);
+  assert.ok(!pluginIndexSource.includes(`action === '${action}'`), `旧代理动作 ${action} 应已下线（走 /purpose/* 路由）`);
 }
 
 // 平台启动开关（2026-10-24 用户要求：不是所有用户都想同时开 QQ / B站）：
@@ -168,7 +180,7 @@ for (const label of ['一键启动 SurfCore', '一键停止（全部）', '语�
 }
 for (const action of ['start-selected', 'stop-selected']) {
   assert.ok(source.includes(`"${action}"`), `设置页没有调用 ${action}`);
-  assert.ok(pluginIndexSource.includes(`action === '${action}'`), `插件代理缺少 ${action} 动作`);
+  assert.ok(pluginAllSource.includes(`action === '${action}'`), `插件代理缺少 ${action} 动作`);
 }
 assert.ok(source.includes('voiceBranch'), '语音缺少本地/云端分支选择');
 assert.ok(source.includes('start-qq') || source.includes('start-selected'), '概览缺少启动入口');
@@ -382,10 +394,10 @@ assert.ok(source.includes('打开网盘下载（提取码 sxUZ）'), '必须有�
 assert.ok(source.includes('复制链接'), '必须有复制链接兜底');
 assert.ok(source.includes('api("/voice/packs/netdisk"'), '按钮必须走后端打开（Electron 会拦新窗口）');
 
-// ── 桌宠安装：表单必须随请求提交（2026-10-30 用户反馈：填了也不生效）──
-assert.ok(/api\("\/pet\/install",[\s\S]{0,200}source: form\.source\.trim\(\)/.test(source), '桌宠安装请求必须带 source');
-assert.ok(/api\("\/pet\/install",[\s\S]{0,260}appDir: form\.appDir\.trim\(\)/.test(source), '桌宠安装请求必须带 appDir');
-assert.ok(/act\("start", \{ electronPath: form\.electronPath\.trim\(\) \}\)/.test(source), '桌宠启动请求必须带 electronPath');
+// ── 桌宠安装/启动表单：随 2026-12-11 桌宠下线整块删除（原来这里断言 source/appDir/electronPath 要随请求提交）──
+// 保留一条反向钉子，避免有人把死接口又接回来。
+assert.ok(!/api\("\/pet\/install"/.test(source), '桌宠安装接口已 410，前端不应再调用');
+assert.ok(!/act\("start", \{ electronPath/.test(source), '桌宠启动接口已 410，前端不应再调用');
 
 // ── 手动导入 SnowLuma（2026-10-30 用户要求：检测按钮旁加手动选择 + 说明导入的是什么）──
 assert.ok(source.includes('手动选择已安装的 SnowLuma'), '必须提供「手动选择已安装的 SnowLuma」按钮');

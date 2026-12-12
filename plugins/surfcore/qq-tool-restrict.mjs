@@ -374,7 +374,7 @@ export function suggestToolName(name, prefixes) {
 }
 
 export function apply(ctx, config = {}) {
-  // preset 可以收窄白名单（mc-chat 只放行 minecraft）；不传就用默认集合。
+  // preset 可以收窄白名单（例如只放行某一类工具）；不传就用默认集合。
   const configPrefixes = Array.isArray(config?.allowedPrefixes)
     ? config.allowedPrefixes.map(String).filter(Boolean)
     : null;

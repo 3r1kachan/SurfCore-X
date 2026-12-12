@@ -1,3 +1,73 @@
+    // ── 会话标题栏开关：SnowLuma / QQ 桥接 / QQ 语音 ───────────────────────
+    // 挂 conversation.session.header.utilities（和 dsh-better-sidebar 同一个插槽）：
+    // 侧边栏没有宽度变量，用 shell.overlay 定位会压到它，所以不放浮层。
+    function BridgePills() {
+      useStyleOnce();
+      const [svc, setSvc] = useState(null);
+      const [busy, setBusy] = useState("");
+      const loadAll = useCallback(async () => {
+        try { setSvc(await api("/services")); } catch { /* 桥接没起也要能点 */ }
+      }, []);
+      useEffect(() => {
+        loadAll();
+        const id = setInterval(() => { if (!document.hidden) loadAll(); }, 10000);
+        return () => clearInterval(id);
+      }, [loadAll]);
+      const items = svc?.items ?? [];
+      const svcOf = (id) => items.find((x) => x.id === id) ?? {};
+      const bridge = svcOf("bridge");
+      const snowOn = Boolean(svcOf("snowluma").alive);
+      const bridgeOn = Boolean(bridge.alive && bridge.bridgeOk !== false);
+      const edgeOn = Boolean(svcOf("tts-edge").alive);
+      const breezeOn = Boolean(svcOf("tts-breeze").alive);
+      const voiceOn = edgeOn || breezeOn;
+      const runSteps = async (tag, steps) => {
+        if (busy) return;
+        setBusy(tag);
+        try {
+          for (const [id, action] of steps) {
+            try { await api("/services", { method: "POST", body: { id, action } }); } catch { /* 单个失败不挡后面 */ }
+          }
+        } finally {
+          setBusy("");
+          await loadAll();
+        }
+      };
+      const toggleSnow = () => runSteps("snow", snowOn ? [["snowluma", "stop"]] : [["snowluma", "start"]]);
+      const toggleBridge = () => runSteps("bridge", bridgeOn ? [["bridge", "stop"]] : [["bridge", "start"]]);
+      const toggleVoice = () => runSteps("voice", voiceOn
+        ? [["tts-breeze", "stop"], ["tts-edge", "stop"]]
+        : [["tts-edge", "start"], ["tts-breeze", "start"]]);
+      const pill = (key, on, text, title, onClick, loading) => h("button", {
+        key,
+        onClick,
+        title,
+        disabled: Boolean(busy),
+        style: {
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "6px",
+          height: "24px",
+          padding: "0 9px",
+          borderRadius: "999px",
+          cursor: busy ? "default" : "pointer",
+          fontSize: "12px",
+          lineHeight: 1,
+          whiteSpace: "nowrap",
+          border: `1px solid ${on ? "rgba(91,201,127,0.62)" : "var(--dsw-alias-border, rgba(128,128,128,0.42))"}`,
+          background: on ? "rgba(91,201,127,0.16)" : "transparent",
+          color: "inherit",
+          opacity: loading ? 0.6 : 1,
+        },
+      },
+      h("span", { style: { color: on ? "#5bc97f" : "var(--dsw-alias-label-secondary, #8a8a8a)", fontSize: "10px" } }, on ? "●" : "○"),
+      text);
+      return h("div", { style: { display: "inline-flex", gap: "6px", marginLeft: "8px", flexWrap: "wrap" } },
+        pill("snow", snowOn, "SnowLuma", snowOn ? "点击停止 SnowLuma 网关（3000）" : "点击启动 SnowLuma 网关（3000）；桥接和语音都靠它", toggleSnow, busy === "snow"),
+        pill("bridge", bridgeOn, "QQ 桥接", bridgeOn ? "点击停止 QQ 桥接（3100）" : "点击启动 QQ 桥接（3100）；需要 SnowLuma 已在线", toggleBridge, busy === "bridge"),
+        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"));
+    }
+
     // ── 主组件 ──────────────────────────────────────────────────────────────
     const TABS = [
       ["overview", "概览"],
@@ -8,6 +78,7 @@
       ["wake", "唤醒"],
       ["voice", "语音"],
       ["bili", "B站"],
+      ["watch", "观看历史"],
       ["modules", "模块"],
       ["tools", "能力总览"],
       ["memory", "记忆"],
@@ -93,6 +164,9 @@
             const r = await api("/memory-card");
             if (stop) return;
             if (r.enabled === false) { setMemoryAlert(null); return; }
+            // 同一个开关管两处提醒：QQ 私聊（后端 notifyOwnerIfNeeded）和这里的设置页弹窗。
+            // 关掉「容量告警提醒我」就彻底安静，不能只关一半（2026-12-12 用户要求）。
+            if (r.config?.notifyOwner === false) { setMemoryAlert(null); return; }
             const s = r.status ?? {};
             const level = Math.max(Number(s.level) || 0, Number(s.alertLevel) || 0);
             const acknowledged = Number(s.acknowledgedLevel) || 0;
@@ -212,9 +286,10 @@
         if (tab === "overview") return h(OverviewTab, { overview, reload, busy, setBusy, toast: notify, unified, setUnified: setUnifiedPath, goTab: setTab });
         if (tab === "characters") return h(CharactersTab, { overview, busy, setBusy, toast: notify, reload, goTab: setTab, unified, setUnified: setUnifiedPath });
         if (tab === "purpose") return h(PurposeTab, { qq, setQq: setQqPath, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab });
-        if (tab === "companion") return h(CompanionTab, { toast: notify });
+        if (tab === "companion") return h(CompanionTab, { goTab });
         if (tab === "qq") return h(QQTab, { cfg: qq, set: setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab });
         if (tab === "bili") return h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload });
+        if (tab === "watch") return h(WatchTab, { busy, setBusy, toast: notify, goTab });
         if (tab === "tokens") return h(TokenTab, { budget, limits: limitDraft, onChange: setLimitDraft, disabled: !!busy, alertedToday: tokenAlerted, onSave: () => save(false), busy, toast: notify });
             if (tab === "wake") return h(WakeTab, { toast: notify });
       if (tab === "voice") return h(VoiceTab, { toast: notify });
@@ -291,7 +366,7 @@
           ),
         "surfcore: settings section",
       );
-      // 会话标题栏的两个开关（QQ 聊天含语音 / MC 操控）。插槽由宿主声明，
+      // 会话标题栏的两个开关（QQ 聊天含语音）。插槽由宿主声明，
       // 这里只 inject + register；宿主没声明时 inject 会是空操作，不影响设置页。
       ctx.effect(
         () =>

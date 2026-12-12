@@ -114,7 +114,6 @@ await test('发现内置模块：至少 voice/bili/pet/memory', () => {
 
 await test('默认开关：voice 开；未声明则关', () => {
   assert.equal(host.isEnabled('voice'), true);
-  assert.equal(host.isEnabled('minecraft'), false);
   assert.equal(host.isEnabled('no-such-module'), false);
 });
 

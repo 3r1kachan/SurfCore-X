@@ -2341,55 +2341,6 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
     // 2026-10-25 用户要求：目的机制独立成一个栏目；载体可选桌宠或 QQ，
     // 未安装桌宠的用户默认 QQ。同一时刻只有一个载体在发，避免两边同时收到。
 
-    // ── 桌宠对话测试：验证人设 / 模型 / 语音链路（也能看到气泡是否弹出）────
-    function PetChatTestCard({ toast }) {
-      const [status, setStatus] = useState(null);
-      const [text, setText] = useState("在干嘛呀");
-      const [modality, setModality] = useState("text");
-      const [busy, setBusy] = useState("");
-      const [reply, setReply] = useState(null);
-      const [err, setErr] = useState("");
-      const load = async () => {
-        try { setStatus(await api("/pet/status")); } catch (e) { setErr(e.message); }
-      };
-      useEffect(() => { void load(); }, []);
-      const send = async () => {
-        setBusy("chat"); setErr(""); setReply(null);
-        try {
-          const r = await api("/pet/chat-test", { method: "POST", body: { text: text.trim() || "在吗", modality } });
-          if (!r.ok) throw new Error(r.error || "发送失败");
-          setReply(r.reply ?? null);
-          toast("✓ 她回了；桌宠那边也会弹气泡");
-          await load();
-        } catch (e) { setErr(e.message); } finally { setBusy(""); }
-      };
-      const chat = status?.chat ?? {};
-      const llm = status?.llm ?? {};
-      const voice = status?.voice ?? {};
-      const proactive = status?.proactive ?? {};
-      return h("div", { className: "qbw-card" },
-        h("h4", null, "桌宠对话",
-          h("span", { className: "qbw-badge " + (proactive.online ? "ok" : "warn") }, proactive.online ? "桌宠在线" : "桌宠离线")),
-        h("p", null, "对话走 DSH 默认模型，人设卡 / 记忆卡来自当前角色；用量计入 token 额度「其他」。语音回复走「语音」页的 TTS 配置。"),
-        h("div", { className: "qbw-hint" },
-          `角色：${status?.role?.name ?? "—"} · 模型：${llm.provider || "—"}/${llm.model || "—"} · 语音：${voice.enabled ? `${voice.route}（${voice.endpoint}）` : "未开启"} · 历史 ${chat.messages ?? 0} 条`),
-        h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "8px", flexWrap: "wrap" } },
-          h("input", {
-            className: "qbw-input",
-            style: { flex: "1 1 220px" },
-            value: text,
-            placeholder: "对她说一句…",
-            onChange: (e) => setText(e.target.value),
-            onKeyDown: (e) => { if (e.key === "Enter") void send(); },
-          }),
-          h("select", { className: "qbw-select", value: modality, onChange: (e) => setModality(e.target.value) },
-            h("option", { value: "text" }, "文本回复"), h("option", { value: "voice" }, "语音回复")),
-          h(Btn, { kind: "qbw-btn2", onClick: send, disabled: !!busy || !proactive.online }, busy === "chat" ? "发送中…" : "发一句试试")),
-        !proactive.online ? h("div", { className: "qbw-hint", style: { marginTop: "4px" } }, "主动搭话走 QQ：桥接在线就能发。") : null,
-        err ? h("div", { className: "qbw-err", style: { marginTop: "6px" } }, err) : null,
-        reply ? h("div", { className: "qbw-hint", style: { marginTop: "8px" } },
-          `她回（${reply.modality === "voice" ? "语音" : "文本"}）：${reply.text}`) : null);
-    }
 
     function PurposeTab({ qq, setQq, unified, setUnified, overview, busy, setBusy, toast, reload, goTab }) {
       return h("div", null,
@@ -2460,8 +2411,41 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
     // ── QQ 标签页 ───────────────────────────────────────────────────────────
     function QQTab({ cfg, set, admin, setAdmin, unified, setUnified, overview, busy, setBusy, toast, reload, goTab }) {
       const [query, setQuery] = useState("");
+      // 2026-12-12 用户要求：QQ 里能直接选「用哪个模型 / 多强的思考」，不用手填字符串。
+      // 目录是只读接口；取不到就原样退回手填，不让下拉空着把人卡死。
+      const [modelOpts, setModelOpts] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        api("/model-options").then((r) => { if (alive) setModelOpts(r ?? null); }).catch((e) => { if (alive) setModelOpts({ ok: false, error: e.message }); });
+        return () => { alive = false; };
+      }, []);
       const tools = Object.keys(cfg?.socialV2?.tools ?? {});
       const groups = [...QQ_FIELDS];
+      const hasCatalog = !!(modelOpts && modelOpts.ok && Array.isArray(modelOpts.models) && modelOpts.models.length);
+      if (hasCatalog) {
+        const dshCfg = cfg?.dsh ?? {};
+        const providerNow = String(dshCfg.provider ?? "").trim();
+        const modelNow = String(dshCfg.model ?? "").trim();
+        const effortNow = String(dshCfg.reasoningEffort ?? "").trim();
+        const providers = [...new Set([...(modelOpts.providers ?? []), ...modelOpts.models.map((m) => m.provider)].filter(Boolean))];
+        const modelsFor = modelOpts.models.filter((m) => !providerNow || m.provider === providerNow);
+        const picked = modelOpts.models.find((m) => m.provider === providerNow && m.model === modelNow);
+        const efforts = picked?.efforts?.length ? picked.efforts : ["low", "medium", "high", "max"];
+        const effortOptions = [["", "跟随模型默认"]];
+        for (const id of efforts) effortOptions.push([id, picked?.effortLabels?.[id]?.name || id]);
+        if (effortNow && !efforts.includes(effortNow)) effortOptions.push([effortNow, `${effortNow}（当前值 · 目录里没有）`]);
+        const modelOptions = modelsFor.map((m) => [m.model, `${m.name || m.model}${m.price?.label ? ` · ${m.price.label}` : ""}`]);
+        if (modelNow && !modelsFor.some((m) => m.model === modelNow)) modelOptions.push([modelNow, `${modelNow}（当前值 · 目录里没有）`]);
+        const removed = new Set(["dsh.provider", "dsh.model", "dsh.reasoningEffort"]);
+        const idx = groups.findIndex((g) => g.group === "连接与身份");
+        if (idx >= 0) groups[idx] = { ...groups[idx], fields: groups[idx].fields.filter((f) => !removed.has(f.path.join("."))) };
+        groups.unshift({ group: "模型与思考", note: `目录来自 DSH（${modelOpts.models.length} 个可路由模型）；「跟随 DSH 默认模型」开着时，下面两项只当兜底。重新打开本标签页会重新读目录`, fields: [
+          F("dsh.followDefaultModel", "跟随 DSH 默认模型", "开：QQ 会话用「设置 → 模型」里的默认模型；关：用下面选的模型", "switch"),
+          F("dsh.provider", "模型提供方", "", "select", { options: providers.map((p) => [p, p]) }),
+          F("dsh.model", "模型", "", "select", { options: modelOptions }),
+          F("dsh.reasoningEffort", "思考强度", "能选哪些档位由模型自己决定；留「跟随模型默认」就不显式指定", "select", { options: effortOptions }),
+        ]});
+      }
       if (tools.length) {
         groups.push({ group: "二代 · 工具开关", note: "关掉即从模型工具面移除；工具面模式（socialV2.toolProfile = full / balanced / compact）决定一次给模型多少只读工具，默认 balanced 省上下文", fields: tools.map((key) => F(`socialV2.tools.${key}`, TOOL_LABELS[key] ?? key, key, "switch")) });
       }
@@ -3609,7 +3593,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             h("input", { className: "qbw-input", type: "number", min: 0, max: 23, value: config.dailyHour ?? 4, onChange: (e) => setConfig("dailyHour", Number(e.target.value)) })),
           h(Row, { label: "满 100% 自动压缩", hint: "仅正数上限时生效：自动把不重要的旧记忆压到 90%，并保留告警；0=无上限时不会自动压缩" },
             h("input", { className: "qbw-switch", type: "checkbox", checked: config.autoCompact !== false, onChange: (e) => setConfig("autoCompact", e.target.checked) })),
-          h(Row, { label: "容量告警私聊管理员", hint: "80/90/100% 时私聊 ownerQQ；同一档 12 小时只发一次" },
+          h(Row, { label: "容量告警提醒我", hint: "80/90/100% 时私聊 ownerQQ，并在设置页弹窗提醒压缩记忆卡；同一档 12 小时只发一次。关掉则两处都不提醒" },
             h("input", { className: "qbw-switch", type: "checkbox", checked: config.notifyOwner !== false, onChange: (e) => setConfig("notifyOwner", e.target.checked) })),
           h(Row, { label: "B站 提示词带 QQ 记忆", hint: "默认关：QQ 的私事不跨平台（隐私红线）" },
             h("input", { className: "qbw-switch", type: "checkbox", checked: config.includeQqInBili === true, onChange: (e) => setConfig("includeQqInBili", e.target.checked) }))),
@@ -5722,243 +5706,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           h(Btn, { onClick: onSave, disabled: !!busy }, busy === "save" ? "保存中…" : "保存额度")));
     }
 
-    // ── 桌宠页：独立栏目，默认不安装，用户自己装 ───────────────────────────
-    function PetTab({ toast, unified, setUnified }) {
-      const [st, setSt] = useState(null);
-      const [busy, setBusy] = useState("");
-      const [err, setErr] = useState("");
-      const [form, setForm] = useState({ source: "", electronPath: "", appDir: "", mirror: "" });
-      const chatCfg = unified?.pet?.chat && typeof unified.pet.chat === "object" ? unified.pet.chat : {};
-      const setChat = (key, value) => setUnified?.(["pet", "chat", key], value);
-
-      const read = useCallback(async () => {
-        try {
-          const r = await api("/pet/status");
-          setSt(r);
-          setForm((f) => ({
-            source: (r.source && r.source.trim()) ? r.source : (r.installed ? f.source : (r.defaults?.zipUrl || f.source)),
-            electronPath: (r.electronPath && r.electronPath.trim()) ? r.electronPath : (r.electronDetected || f.electronPath),
-            appDir: r.appDir ?? f.appDir,
-            mirror: r.mirror ?? f.mirror ?? "",
-          }));
-          setErr("");
-        } catch (e) { setErr(e.message); }
-      }, []);
-      useEffect(() => { read(); }, [read]);
-
-      const act = async (action, body, busyKey) => {
-        setBusy(busyKey || action); setErr("");
-        try {
-          const r = await api("/pet/" + action, { method: "POST", body: body ?? {} });
-          if (r.ok === false) { setErr(r.error || "操作失败"); return; }
-          if (toast) toast(action === "install" ? "✓ 桌宠安装完成" : action === "start" ? "✓ 桌宠已启动" : action === "stop" ? "✓ 桌宠已停止" : action === "remove" ? "✓ 桌宠已卸载" : "✓ 已保存");
-          await read();
-        } catch (e) { setErr(e.message); }
-        finally { setBusy(""); }
-      };
-
-      // 专注模式：写 pet/focus.json（桌宠菜单也改同一份），并推事件让桌面立刻收住。
-      const actFocus = async (enabled) => {
-        setBusy("focus"); setErr("");
-        try {
-          const r = await api("/pet/focus", { method: "POST", body: { enabled, source: "settings" } });
-          if (r.ok === false) throw new Error(r.error || "设置失败");
-          if (toast) toast(`✓ 专注模式已${enabled ? "开启：不再主动打扰" : "关闭"}`);
-          await read();
-        } catch (e) { setErr(e.message); }
-        finally { setBusy(""); }
-      };
-
-      const fmt = (n) => {
-        const v = Number(n) || 0;
-        return v > 1024 * 1024 ? (v / 1024 / 1024).toFixed(1) + " MB" : Math.max(1, Math.round(v / 1024)) + " KB";
-      };
-      const kv = (k, v) => h("div", { className: "qbw-kv", key: k }, h("span", null, k), h("span", null, v));
-
-      return h("div", null,
-        h("div", { className: "qbw-infobox" },
-          "桌宠是独立组件：不随 SurfCore-X 安装，也不影响 QQ / B站 / 记忆 / 语音。",
-          "填安装包地址 → 安装 → 填 Electron 路径 → 启动。卸载只删 ~/.dsh/surfcore/pet/app，不碰你的皮肤工程。"),
-        h("div", { className: "qbw-card" },
-          h("h4", null, "运行状态"),
-          kv("状态", st ? (st.running ? "● 运行中" : st.installed ? "○ 已安装 · 未运行" : "未安装") : "读取中…"),
-          st && st.installed ? kv("版本", st.version || "—") : null,
-          st && st.installed ? kv("占用", fmt(st.sizeBytes)) : null,
-          st && st.installed ? kv("目录", h("code", { className: "qbw-code" }, st.dir)) : null,
-          st && st.installing ? h(ProgressBar, { pct: st.installing.progress, phase: st.installing.phase, err: st.installing.error, indeterminate: /依赖|模型/.test(String(st.installing.phase || '')) && Number(st.installing.progress || 0) >= 99 }) : null,
-          h("div", { className: "qbw-actions" },
-            !st || !st.installed ? h(Btn, { disabled: busy === "install" || !form.source.trim(), onClick: async () => {
-              const r0 = await api("/pet/install", {
-                method: "POST",
-                body: {
-                  source: form.source.trim(),
-                  appDir: form.appDir.trim(),
-                  electronPath: form.electronPath.trim(),
-                },
-              }).catch((e) => ({ ok: false, error: e.message }));
-              if (r0 && r0.ok === false) { setErr(r0.error); return; }
-              setBusy("install");
-              for (let i = 0; i < 600; i += 1) {
-                await new Promise((r) => setTimeout(r, 1200));
-                const cur = await api("/pet/status").catch(() => null);
-                if (!cur) continue;
-                setSt(cur);
-                const job = cur.installing;
-                if (!job) break;
-                if (job.phase === "失败") { setErr(job.error || "安装失败"); break; }
-                if (job.phase === "完成") break;
-              }
-              setBusy("");
-              if (toast) toast("✓ 安装流程结束");
-              await read();
-            } }, busy === "install" ? "安装中…" : "安装") : null,
-            !st || !st.installed ? h("span", { style: { fontSize: "12px", opacity: 0.7 } }, form.source.trim() ? "" : "← 先在下方「安装设置」填安装包地址，按钮才可点") : null,
-            err ? h("div", { className: "qbw-err", style: { width: "100%", marginTop: "6px" } }, err) : null,
-            err ? h("div", { style: { display: "flex", gap: "8px", marginTop: "6px", flexWrap: "wrap" } },
-              h(Btn, { kind: "qbw-btn2", onClick: () => setForm((f) => ({ ...f, source: st?.defaults?.zipUrl || "https://github.com/Mieksido/surfpet/releases/latest/download/pet-pack.zip" })) }, "用官方最新版"),
-              h(Btn, { kind: "qbw-btn2", onClick: async () => {
-                setBusy("clean"); setErr("");
-                try {
-                  const r = await api("/pet/clean", { method: "POST", body: {} });
-                  if (r.ok === false) { setErr(r.error || "清理失败"); return; }
-                  if (toast) toast("✓ 已清理安装目录，可以重新安装");
-                  await read();
-                } catch (e) { setErr(e.message); } finally { setBusy(""); }
-              } }, busy === "clean" ? "清理中…" : "清理残留后重试")) : null,
-            st && st.installed && !st.running ? h(Btn, {
-              onClick: () => act("start", { electronPath: form.electronPath.trim() }),
-              disabled: !!busy,
-            }, "启动") : null,
-            st && st.installed && st.running ? h(Btn, { kind: "qbw-btn2", onClick: () => act("stop"), disabled: !!busy }, "停止") : null,
-            st && st.installed ? h(Btn, { kind: "qbw-btn2", onClick: () => act("remove"), disabled: !!busy }, "卸载") : null)),
-        h("div", { className: "qbw-card", style: { marginTop: "10px" } },
-          h("h4", null, "安装设置"),
-          h("div", { className: "qbw-hint", style: { margin: "4px 0 8px" } }, "安装包：zip 的本地路径或 http(s) 链接；Electron：本机 electron.exe 的完整路径（安装包不带运行时）。"),
-          h("div", { className: "qbw-row" }, h("span", { className: "qbw-label" }, "安装包地址"),
-            h("input", { className: "qbw-input", value: form.source, placeholder: "D:/tools/pet-pack.zip 或 https://…", onChange: (e) => setForm((f) => ({ ...f, source: e.target.value })) }),
-            h(Browse, { mode: "file", title: "选择安装包 zip", onPick: (v) => setForm((f) => ({ ...f, source: v })) })),
-          h("div", { className: "qbw-row" }, h("span", { className: "qbw-label" }, "Electron 路径"),
-            h("input", { className: "qbw-input", value: form.electronPath, placeholder: "D:/tools/electron/electron.exe", onChange: (e) => setForm((f) => ({ ...f, electronPath: e.target.value })) }),
-            h(Browse, { mode: "file", title: "选择 electron.exe", onPick: (v) => setForm((f) => ({ ...f, electronPath: v })) })),
-          h("div", { className: "qbw-row" }, h("span", { className: "qbw-label" }, "安装目录（可选）"),
-            h("input", { className: "qbw-input", value: form.appDir, placeholder: "留空 = ~/.dsh/surfcore/pet/app", onChange: (e) => setForm((f) => ({ ...f, appDir: e.target.value })) }),
-            h(Browse, { mode: "dir", title: "选择桌宠安装目录", onPick: (v) => setForm((f) => ({ ...f, appDir: v })) })),
-          h("div", { className: "qbw-hint", style: { marginTop: "4px" } }, "沙箱 / 只读用户目录的环境里，把安装目录指到可写位置（例如工作区内）。"),
-          h("div", { className: "qbw-hint", style: { marginTop: "4px" } },
-            "Windows 请填**带盘符**的完整路径（例如 D:\dshwork\pet）；只写 /dshwork/pet 会被装到当前盘。"),
-          h("div", { className: "qbw-hint", style: { marginTop: "6px" } },
-            `官方最新包：${st?.defaults?.zipUrl || "https://github.com/Mieksido/surfpet/releases/latest/download/pet-pack.zip"}`),
-          h("div", { className: "qbw-actions" },
-            h(Btn, { kind: "qbw-btn2", onClick: () => setForm((f) => ({ ...f, source: st?.defaults?.zipUrl || "https://github.com/Mieksido/surfpet/releases/latest/download/pet-pack.zip" })) }, "用官方最新版"),
-            h(Btn, { kind: "qbw-btn2", disabled: busy === "electron-detect", onClick: () => act("electron-detect") }, busy === "electron-detect" ? "检测中…" : "检测 Electron"),
-            h(Btn, { kind: "qbw-btn2", disabled: busy === "electron-install", onClick: () => act("electron-install", { source: "auto" }) },
-              busy === "electron-install" ? "下载中…（约 125MB，2~5 分钟）" : `下载 Electron ${st?.defaults?.electronVersion || "45.0.0"}`),
-            h(Btn, { kind: "qbw-btn2", disabled: busy === "electron-install-gh", onClick: () => act("electron-install", { source: "github" }, "electron-install-gh") },
-              busy === "electron-install-gh" ? "从 GitHub 下载中…" : "GitHub 官方源"),
-            h(Btn, { kind: "qbw-btn2", disabled: busy === "config", onClick: () => act("config", form) }, busy === "config" ? "保存中…" : "保存设置")),
-          h("div", { className: "qbw-row" }, h("span", { className: "qbw-label" }, "下载链路"),
-            h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-              ...[
-                { id: "", label: "官方（GitHub）" },
-                { id: "https://gh-proxy.com", label: "镜像 · gh-proxy" },
-                { id: "https://ghproxy.net", label: "镜像 · ghproxy" },
-              ].map((opt) => h(Btn, {
-                key: opt.id || "official",
-                kind: (form.mirror || "") === opt.id ? "qbw-btn" : "qbw-btn2",
-                onClick: () => act("config", { ...form, mirror: opt.id }),
-              }, ((form.mirror || "") === opt.id ? "● " : "") + opt.label)))),
-          h("div", { className: "qbw-hint", style: { marginTop: "4px" } },
-            st?.electronDetected ? `已检测到 Electron：${st.electronDetected}` : "没检测到 Electron：点「下载 Electron」自动装到 ~/.dsh/surfcore/pet/runtime（约 125MB）")),
-        // ── 桌宠对话：人设 / 记忆 / 模型都来自当前角色，这里只管长短与开关 ──
-        h("div", { className: "qbw-card", style: { marginTop: "10px" } },
-          h("h4", null, "对话",
-            h("span", { className: "qbw-badge " + (st?.proactive?.online ? "ok" : "warn") }, st?.proactive?.online ? "桌宠在线" : "桌宠离线"),
-            null),
-          h("p", null, "在桌宠上右键「文本对话 / 语音对话」打开对话框；回复会用对应形式（文本或语音），气泡里始终显示文字。人设卡、记忆卡、目的状态跟 QQ / B站 共用当前角色。"),
-          h("div", { className: "qbw-hint" },
-            `角色：${st?.role?.name ?? "—"} · 模型：${st?.llm?.provider || "—"}/${st?.llm?.model || "—"} · 语音：${st?.voice?.enabled ? `${st.voice.route}（${st.voice.endpoint}）` : "未开启"} · 历史 ${st?.chat?.messages ?? 0} 条`),
-          h(Row, { label: "专注模式（不主动打扰）", hint: "开 = 不主动搭话、不弹主动气泡（QQ / 桌宠载体都停）；你自己打开对话仍然正常。桌宠右键菜单里也能切" },
-            h("input", {
-              className: "qbw-switch",
-              type: "checkbox",
-              checked: st?.focus?.enabled === true,
-              disabled: busy === "focus",
-              onChange: (e) => actFocus(e.target.checked),
-            })),
-          h(Row, { label: "启用桌宠对话", hint: "关掉后对话框不再回话；主动搭话也不走桌宠" },
-            h("input", { className: "qbw-switch", type: "checkbox", checked: chatCfg.enabled !== false, onChange: (e) => setChat("enabled", e.target.checked) })),
-          h(Row, { label: "把桌宠对话写进记忆卡", hint: "和 QQ / B站 同一张衰减记忆卡（同一套遗忘规则）；关掉就只留在聊天记录里" },
-            h("input", { className: "qbw-switch", type: "checkbox", checked: chatCfg.remember !== false, onChange: (e) => setChat("remember", e.target.checked) })),
-          h(Row, { label: "文本回复上限（字）", hint: "默认 300" },
-            h("input", { className: "qbw-input", type: "number", min: 40, max: 800, value: chatCfg.maxReplyChars ?? 300, onChange: (e) => setChat("maxReplyChars", Number(e.target.value) || 300) })),
-          h(Row, { label: "语音回复上限（字）", hint: "默认 120；太长会按句号截断" },
-            h("input", { className: "qbw-input", type: "number", min: 20, max: 300, value: chatCfg.voiceMaxChars ?? 120, onChange: (e) => setChat("voiceMaxChars", Number(e.target.value) || 120) })),
-          h(Row, { label: "带多少轮上下文", hint: "默认 20 轮；越大越贵" },
-            h("input", { className: "qbw-input", type: "number", min: 2, max: 60, value: chatCfg.historyTurns ?? 20, onChange: (e) => setChat("historyTurns", Number(e.target.value) || 20) })),
-          h(Row, { label: "思考强度", hint: "默认 low：桌宠闲聊要快；off 最省" },
-            h("select", { className: "qbw-select", value: chatCfg.reasoningEffort ?? "low", onChange: (e) => setChat("reasoningEffort", e.target.value) },
-              h("option", { value: "off" }, "off（不思考）"), h("option", { value: "low" }, "low（默认）"),
-              h("option", { value: "high" }, "high"), h("option", { value: "max" }, "max"))),
-          h("div", { className: "qbw-hint" }, "改完点底部「保存」即生效（不用重启桌宠）；用量计入 token 额度「其他」。"),
-          st?.proactive?.carrier !== "pet" ? h("div", { className: "qbw-hint" },
-            "「主动搭话」目前由 QQ 载体发出：在「目的」页可以把载体切成桌宠。") : null),
-        st && st.skins && st.skins.length ? h("div", { className: "qbw-card", style: { marginTop: "10px" } },
-          h("h4", null, "内置形象"),
-          h("div", { className: "qbw-chips" }, st.skins.map((x) => h("span", { className: "qbw-chip", key: x.id }, x.name))),
-          h("div", { className: "qbw-hint", style: { marginTop: "6px" } }, "在桌宠上右键「穿什么呢」切换。")) : null,
-        err ? h("div", { className: "qbw-err", style: { marginTop: "8px" } }, err) : null);
-    }
-
-    // ── Minecraft 控制 ─────────────────────────────────────────────────────
-    function McTab({ toast }) {
-      useStyleOnce();
-      const [status, setStatus] = useState(null);
-      const [busy, setBusy] = useState("");
-      const load = useCallback(async () => {
-        try {
-          const r = await fetch(`${API}/mc/status`);
-          setStatus(await r.json());
-        } catch (e) {
-          setStatus({ ok: false, error: String(e?.message ?? e) });
-        }
-      }, []);
-      useEffect(() => {
-        load();
-        const timer = setInterval(load, 5000);
-        return () => clearInterval(timer);
-      }, [load]);
-      const act = async (path) => {
-        setBusy(path);
-        try {
-          const r = await fetch(`${API}/mc/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-          const j = await r.json();
-          if (j.ok) toast?.(path === "start" ? `已启动 MC 唤醒器${j.pid ? `（PID ${j.pid}）` : ""}` : "已停止 MC 唤醒器");
-          else toast?.(j.error || "操作失败");
-          await load();
-        } catch (e) {
-          toast?.(String(e?.message ?? e));
-        } finally {
-          setBusy("");
-        }
-      };
-      const agent = status?.agent ?? {};
-      const game = status?.game ?? null;
-      const focus = status?.focus ?? null;
-      return h("div", null,
-        h("div", { className: "qbw-card", style: { marginBottom: "10px" } },
-          h("div", { className: "qbw-kv" }, h("span", null, "唤醒器"), h("span", null, agent.alive ? `运行中（PID ${agent.pid}）` : "未运行")),
-          h("div", { className: "qbw-kv" }, h("span", null, "游戏"), h("span", null, game ? `${game.name ?? "?"} @ ${game.x}, ${game.y}, ${game.z} · 血 ${game.health} · 饿 ${game.food}` : "未连接（客户端没开/没进世界）")),
-          h("div", { className: "qbw-kv" }, h("span", null, "MC 专注"), h("span", null, focus ? `进行中（到 ${new Date(focus.until).toLocaleTimeString()}）` : "未激活")),
-          h("div", { className: "qbw-kv" }, h("span", null, "脚本"), h("span", { style: { fontSize: "12px", opacity: 0.8 } }, agent.path || "—")),
-          h("div", { className: "qbw-actions", style: { marginTop: "8px" } },
-            h(Btn, { onClick: () => act("start"), disabled: !!busy || agent.alive }, busy === "start" ? "启动中…" : "启动唤醒器"),
-            h(Btn, { kind: "qbw-btn2", onClick: () => act("stop"), disabled: !!busy || !agent.alive }, busy === "stop" ? "停止中…" : "停止唤醒器"),
-            h(Btn, { kind: "qbw-btn2", onClick: load, disabled: !!busy }, "刷新")),
-          status?.error ? h("div", { className: "qbw-err", style: { marginTop: "8px" } }, String(status.error)) : null),
-        h("div", { className: "qbw-card" },
-          h("div", { className: "qbw-hint" }, "唤醒器会读游戏状态并把事件投到「普忒头服务器群」那个 QQ 会话（和 QQ 共用同一个身份）。游戏里不会因为群聊被打断；主人在私聊/被 @ 时才通知。"),
-          h("div", { className: "qbw-hint", style: { marginTop: "6px" } }, "她的 MC 动作：走路/挖矿/右键/潜行/背包/丢东西/开容器（箱子、熔炉、高炉、烟熏炉）/合成（2×2 背包、3×3 工作台）/游戏内截图。")));
-    }
 
     // ── 语音：服务状态 + 音色 + 听感 + 试听 ────────────────────────────────
     function VoiceTab({ toast }) {
@@ -6387,53 +6134,20 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             ["modules.user/<你的 id>/", "  manifest.json   ← id / name / permissions / config / panel / tools", "  index.js        ← export async function setup(ctx) { ctx.route(...) }", "", "ctx 上能用的：config.get/set、route、on/emit、every、log、core.qq/bili/fs/shell、dataDir。", "完整字段与示例见 docs/guides/MODULES.md。"].join("\n"))));
     }
 
-    function CompanionTab({ toast }) {
-      const [st, setSt] = useState(null);
-      const [text, setText] = useState("");
-      const [reply, setReply] = useState(null);
-      const [busy, setBusy] = useState("");
-      const load = async () => {
-        try { setSt(await api("/pet/status")); } catch (e) { setSt({ ok: false, error: String(e?.message ?? e) }); }
-      };
-      useEffect(() => { void load(); }, []);
-      const send = async () => {
-        setBusy("chat"); setReply(null);
-        try {
-          const r = await api("/pet/chat-test", { method: "POST", body: { text: text.trim() || "在吗", modality: "text" } });
-          setReply(r);
-        } catch (e) {
-          setReply({ ok: false, error: String(e?.message ?? e) });
-          toast?.(String(e?.message ?? e), true);
-        } finally { setBusy(""); }
-      };
-      const chat = st?.chat ?? {};
+    // ── 陪伴（原桌宠页）· 2026-12-11 桌宠与它的本地 API 一起下线 ──────────
+    // 这里刻意不发任何 /pet/* 请求：那些端点在 service 里已经是 410，
+    // 页面再发只会每次都红一条「读取失败」。留说明 + 去别的页调。
+    function CompanionTab({ goTab }) {
       return h("div", { className: "sc-stack" },
         h("div", { className: "qbw-infobox" },
           "陪伴已并入 QQ：人设 + 记忆 + 目的拼一句话，出口是 QQ 私聊（或群里按策略）。",
-          "桌宠（Electron 那个窗口）已移除；这里只留状态和「试一句」。"),
+          "桌宠（Electron 窗口）与它的本地 API（/pet/*）已在 2026-12-11 移除，这里不再提供「试一句」。"),
         h("div", { className: "qbw-card" },
-          h("div", { className: "qbw-cardhead" },
-            h("span", null, "陪伴状态"),
-            h(Btn, { kind: "qbw-btn2", onClick: load, disabled: !!busy }, "刷新")),
-          h("div", { className: "qbw-kv" }, h("span", null, "角色"), h("b", null, chat.role || "—")),
-          h("div", { className: "qbw-kv" }, h("span", null, "模型"), h("b", null, chat.llm?.model || "—")),
-          h("div", { className: "qbw-kv" }, h("span", null, "语音"), h("b", null, chat.voice?.enabled ? "开" : "关")),
-          st?.lastError ? h("div", { className: "qbw-err" }, String(st.lastError)) : null),
-        h("div", { className: "qbw-card" },
-          h("div", { className: "qbw-cardhead" }, h("span", null, "试一句")),
+          h("div", { className: "qbw-cardhead" }, h("span", null, "去哪儿调")),
           h("div", { className: "qbw-row" },
-            h("input", {
-              className: "qbw-input",
-              placeholder: "说点什么，看它怎么回",
-              value: text,
-              onInput: (e) => setText(e.target.value),
-            }),
-            h(Btn, { kind: "qbw-btn", onClick: send, disabled: busy === "chat" }, busy === "chat" ? "生成中…" : "试一句")),
-          reply?.ok && reply.reply
-            ? h("div", { className: "qbw-hint", style: { marginTop: "8px" } },
-              `她回（${reply.reply.modality === "voice" ? "语音" : "文本"}）：${reply.reply.text}`)
-            : null,
-          reply && !reply.ok ? h("div", { className: "qbw-err" }, String(reply.error || "生成失败")) : null));
+            h(Btn, { kind: "qbw-btn", onClick: () => goTab?.("purpose") }, "目的与节奏"),
+            h(Btn, { kind: "qbw-btn2", onClick: () => goTab?.("qq") }, "QQ 与人格"),
+            h(Btn, { kind: "qbw-btn2", onClick: () => goTab?.("characters") }, "角色卡"))));
     }
 
     function ToolsTab() {
@@ -6443,7 +6157,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         let stop = false;
         const tick = async () => {
           const next = {};
-          try { next.mc = await api("/mc/status"); } catch { /* 唤醒器没起也能看说明 */ }
           try { next.imp = await api("/memory-impressions"); } catch { /* 同上 */ }
           try { next.card = await api("/memory-card"); } catch { /* 同上 */ }
           try { next.svc = await api("/services"); } catch { /* 服务没起也要能看到说明 */ }
@@ -6453,11 +6166,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         const id = setInterval(tick, 15000);
         return () => { stop = true; clearInterval(id); };
       }, []);
-      const mc = live.mc ?? {};
-      const agent = mc.agent ?? mc.runner ?? {};
-      const running = !!(agent.running ?? mc.awake);
-      const inGame = !!(mc.game?.inGame ?? mc.game?.connected ?? mc.state?.inGame);
-      const pos = mc.game?.pos ?? mc.state?.pos ?? null;
       const imp = live.imp ?? {};
       const cardCounts = live.card?.status?.counts ?? live.card?.counts ?? {};
       const svcItems = live.svc?.items ?? [];
@@ -6479,14 +6187,12 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         Pill("QQ 桥接 " + (svcOf("bridge").alive ? "在线" : "离线"), !!svcOf("bridge").alive),
         Pill("本地音色 " + (svcOf("tts-edge").alive ? "在线" : "离线"), !!svcOf("tts-edge").alive),
         Pill("云端音色 " + (svcOf("tts-breeze").alive ? "在线" : "离线"), !!svcOf("tts-breeze").alive),
-        Pill(running ? ("MC 唤醒器" + (agent.pid ? " #" + agent.pid : "")) : "MC 唤醒器停", running),
-        Pill(inGame ? "游戏已连接" : "游戏未连接", inGame),
       ];
       return h("div", null,
         Card("运行状态", [
           "记忆卡：" + (cardCounts.records ?? "?") + " 条 · 一级印象 " + (imp.level1 ?? cardCounts.impressions ?? 0) + " 人（亲近 " + (imp.levels?.close ?? 0) + "/10 · 熟悉 " + (imp.levels?.familiar ?? 0) + "/50 · 认识 " + (imp.levels?.acquaintance ?? 0) + "/60 · 知道 " + (imp.levels?.known ?? 0) + "/60）",
           "云端音色额度：" + (breeze.configured ? ((breeze.creditsToday ?? 0) + " / " + (breeze.maxCreditsPerDay ?? 400) + " credits（今天）") : "还没配 key（state/breeze-token）"),
-          "服务启停：会话标题栏的胶囊（SnowLuma / QQ 桥接 / QQ 语音 / 游戏操控），或到「语音」页逐项启动/停止。",
+          "服务启停：会话标题栏的胶囊（SnowLuma / QQ 桥接 / QQ 语音），或到「语音」页逐项启动/停止。",
         ], h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "4px" } }, svcPills)),
         Card("QQ 聊天（45 个工具）", [
           "发送：qq_send_message（单发/多条）/ qq_send_burst（真人化分条）/ qq_reply（引用回复）/ qq_send_poke（拍一拍）",
@@ -6554,17 +6260,15 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         ]));
     }
 
-    // ── 会话标题栏开关：SnowLuma / QQ 桥接 / QQ 语音 / MC 操控 ─────────────
+    // ── 会话标题栏开关：SnowLuma / QQ 桥接 / QQ 语音 ───────────────────────
     // 挂 conversation.session.header.utilities（和 dsh-better-sidebar 同一个插槽）：
     // 侧边栏没有宽度变量，用 shell.overlay 定位会压到它，所以不放浮层。
     function BridgePills() {
       useStyleOnce();
       const [svc, setSvc] = useState(null);
-      const [mc, setMc] = useState(null);
       const [busy, setBusy] = useState("");
       const loadAll = useCallback(async () => {
         try { setSvc(await api("/services")); } catch { /* 桥接没起也要能点 */ }
-        try { setMc(await api("/mc/status")); } catch { /* ignore */ }
       }, []);
       useEffect(() => {
         loadAll();
@@ -6579,7 +6283,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const edgeOn = Boolean(svcOf("tts-edge").alive);
       const breezeOn = Boolean(svcOf("tts-breeze").alive);
       const voiceOn = edgeOn || breezeOn;
-      const mcOn = Boolean(mc?.agent?.alive);
       const runSteps = async (tag, steps) => {
         if (busy) return;
         setBusy(tag);
@@ -6597,14 +6300,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const toggleVoice = () => runSteps("voice", voiceOn
         ? [["tts-breeze", "stop"], ["tts-edge", "stop"]]
         : [["tts-edge", "start"], ["tts-breeze", "start"]]);
-      const toggleMc = async () => {
-        if (busy) return;
-        setBusy("mc");
-        try { await api(`/mc/${mcOn ? "stop" : "start"}`, { method: "POST", body: {} }); } catch { /* ignore */ } finally {
-          setBusy("");
-          await loadAll();
-        }
-      };
       const pill = (key, on, text, title, onClick, loading) => h("button", {
         key,
         onClick,
@@ -6632,8 +6327,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       return h("div", { style: { display: "inline-flex", gap: "6px", marginLeft: "8px", flexWrap: "wrap" } },
         pill("snow", snowOn, "SnowLuma", snowOn ? "点击停止 SnowLuma 网关（3000）" : "点击启动 SnowLuma 网关（3000）；桥接和语音都靠它", toggleSnow, busy === "snow"),
         pill("bridge", bridgeOn, "QQ 桥接", bridgeOn ? "点击停止 QQ 桥接（3100）" : "点击启动 QQ 桥接（3100）；需要 SnowLuma 已在线", toggleBridge, busy === "bridge"),
-        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"),
-        pill("mc", mcOn, "MC 操控", mcOn ? "点击停止 MC 唤醒器" : "点击启动 MC 唤醒器", toggleMc, busy === "mc"));
+        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"));
     }
 
     // ── 主组件 ──────────────────────────────────────────────────────────────
@@ -6646,6 +6340,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       ["wake", "唤醒"],
       ["voice", "语音"],
       ["bili", "B站"],
+      ["watch", "观看历史"],
       ["modules", "模块"],
       ["tools", "能力总览"],
       ["memory", "记忆"],
@@ -6731,6 +6426,9 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             const r = await api("/memory-card");
             if (stop) return;
             if (r.enabled === false) { setMemoryAlert(null); return; }
+            // 同一个开关管两处提醒：QQ 私聊（后端 notifyOwnerIfNeeded）和这里的设置页弹窗。
+            // 关掉「容量告警提醒我」就彻底安静，不能只关一半（2026-12-12 用户要求）。
+            if (r.config?.notifyOwner === false) { setMemoryAlert(null); return; }
             const s = r.status ?? {};
             const level = Math.max(Number(s.level) || 0, Number(s.alertLevel) || 0);
             const acknowledged = Number(s.acknowledgedLevel) || 0;
@@ -6850,9 +6548,10 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         if (tab === "overview") return h(OverviewTab, { overview, reload, busy, setBusy, toast: notify, unified, setUnified: setUnifiedPath, goTab: setTab });
         if (tab === "characters") return h(CharactersTab, { overview, busy, setBusy, toast: notify, reload, goTab: setTab, unified, setUnified: setUnifiedPath });
         if (tab === "purpose") return h(PurposeTab, { qq, setQq: setQqPath, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab });
-        if (tab === "companion") return h(CompanionTab, { toast: notify });
+        if (tab === "companion") return h(CompanionTab, { goTab });
         if (tab === "qq") return h(QQTab, { cfg: qq, set: setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab });
         if (tab === "bili") return h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload });
+        if (tab === "watch") return h(WatchTab, { busy, setBusy, toast: notify, goTab });
         if (tab === "tokens") return h(TokenTab, { budget, limits: limitDraft, onChange: setLimitDraft, disabled: !!busy, alertedToday: tokenAlerted, onSave: () => save(false), busy, toast: notify });
             if (tab === "wake") return h(WakeTab, { toast: notify });
       if (tab === "voice") return h(VoiceTab, { toast: notify });
@@ -6929,7 +6628,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           ),
         "surfcore: settings section",
       );
-      // 会话标题栏的两个开关（QQ 聊天含语音 / MC 操控）。插槽由宿主声明，
+      // 会话标题栏的两个开关（QQ 聊天含语音）。插槽由宿主声明，
       // 这里只 inject + register；宿主没声明时 inject 会是空操作，不影响设置页。
       ctx.effect(
         () =>

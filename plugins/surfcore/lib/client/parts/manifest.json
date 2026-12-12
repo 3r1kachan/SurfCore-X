@@ -1,90 +1,126 @@
 {
-  "source": "lib/client.js",
-  "cap": 400,
-  "parts": [
-    {
-      "file": "00-core-base.js",
-      "lines": 275
-    },
-    {
-      "file": "01-ui-widgets.js",
-      "lines": 322
-    },
-    {
-      "file": "02-ui-allowlist.js",
-      "lines": 284
-    },
-    {
-      "file": "03-ui-fields.js",
-      "lines": 378
-    },
-    {
-      "file": "04-ui-schedule.js",
-      "lines": 292
-    },
-    {
-      "file": "05-ui-updater.js",
-      "lines": 400
-    },
-    {
-      "file": "06-ui-fishguard.js",
-      "lines": 392
-    },
-    {
-      "file": "07-ui-pet-test.js",
-      "lines": 330
-    },
-    {
-      "file": "08-ui-fishguard-status.js",
-      "lines": 341
-    },
-    {
-      "file": "09-ui-pref-weights.js",
-      "lines": 336
-    },
-    {
-      "file": "10-ui-persona.js",
-      "lines": 397
-    },
-    {
-      "file": "11-ui-voice.js",
-      "lines": 381
-    },
-    {
-      "file": "12-ui-voice-2.js",
-      "lines": 381
-    },
-    {
-      "file": "13-ui-memory.js",
-      "lines": 329
-    },
-    {
-      "file": "14-ui-align.js",
-      "lines": 267
-    },
-    {
-      "file": "15-ui-diagnostics.js",
-      "lines": 342
-    },
-    {
-      "file": "16-ui-tokens.js",
-      "lines": 277
-    },
-    {
-      "file": "17-ui-pet.js",
-      "lines": 391
-    },
-    {
-      "file": "18-ui-modules.js",
-      "lines": 323
-    },
-    {
-      "file": "19-ui-statusbar.js",
-      "lines": 200
-    },
-    {
-      "file": "90-shell.js",
-      "lines": 320
-    }
-  ]
+ "source": "lib/client.js",
+ "generator": "scripts/split-client-parts.mjs",
+ "parts": [
+  {
+   "file": "00-core-base.js",
+   "from": 1,
+   "to": 275,
+   "lines": 275
+  },
+  {
+   "file": "01-ui-widgets.js",
+   "from": 276,
+   "to": 597,
+   "lines": 322
+  },
+  {
+   "file": "02-ui-allowlist.js",
+   "from": 598,
+   "to": 881,
+   "lines": 284
+  },
+  {
+   "file": "03-ui-fields.js",
+   "from": 882,
+   "to": 1259,
+   "lines": 378
+  },
+  {
+   "file": "04-ui-schedule.js",
+   "from": 1260,
+   "to": 1551,
+   "lines": 292
+  },
+  {
+   "file": "05-ui-updater.js",
+   "from": 1552,
+   "to": 1951,
+   "lines": 400
+  },
+  {
+   "file": "06-ui-fishguard.js",
+   "from": 1952,
+   "to": 2339,
+   "lines": 388
+  },
+  {
+   "file": "07-ui-purpose.js",
+   "from": 2340,
+   "to": 2657,
+   "lines": 318
+  },
+  {
+   "file": "08-ui-fishguard-status.js",
+   "from": 2658,
+   "to": 2998,
+   "lines": 341
+  },
+  {
+   "file": "09-ui-pref-weights.js",
+   "from": 2999,
+   "to": 3334,
+   "lines": 336
+  },
+  {
+   "file": "10-ui-persona.js",
+   "from": 3335,
+   "to": 3731,
+   "lines": 397
+  },
+  {
+   "file": "11-ui-voice.js",
+   "from": 3732,
+   "to": 4129,
+   "lines": 398
+  },
+  {
+   "file": "12-ui-voice-2.js",
+   "from": 4130,
+   "to": 4492,
+   "lines": 363
+  },
+  {
+   "file": "13-ui-memory.js",
+   "from": 4493,
+   "to": 4822,
+   "lines": 330
+  },
+  {
+   "file": "14-ui-align.js",
+   "from": 4823,
+   "to": 5089,
+   "lines": 267
+  },
+  {
+   "file": "15-ui-diagnostics.js",
+   "from": 5090,
+   "to": 5431,
+   "lines": 342
+  },
+  {
+   "file": "16-ui-tokens.js",
+   "from": 5432,
+   "to": 5709,
+   "lines": 278
+  },
+  {
+   "file": "17-ui-voice-3.js",
+   "from": 5710,
+   "to": 5862,
+   "lines": 153
+  },
+  {
+   "file": "18-ui-modules.js",
+   "from": 5863,
+   "to": 6262,
+   "lines": 400
+  },
+  {
+   "file": "90-shell.js",
+   "from": 6263,
+   "to": 6657,
+   "lines": 395
+  }
+ ]
 }

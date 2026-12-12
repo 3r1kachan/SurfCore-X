@@ -58,4 +58,19 @@ assert.ok(bridge.includes('pickCatalogFallback(choices.models, provider, model)'
 assert.ok(bridge.includes('model-unavailable|select an available model'),
   '只对模型不可用错误做 fallback，不吞别的错误');
 
+// 2026-12-12：设置页 QQ 标签页要能「选模型 / 选思考程度」——目录接口 + 下拉必须都接上，
+// 否则又退回手填 provider/model 字符串（用户原话：在 QQ 里增加个选项）。
+const plugin = new URL('../plugins/SurfCore-X/', import.meta.url);
+const server = fs.readFileSync(new URL('lib/index.js', plugin), 'utf8');
+const client = fs.readFileSync(new URL('lib/client.js', plugin), 'utf8');
+assert.ok(server.includes("`${API_PREFIX}/model-options`"), '后端必须有 /model-options 只读接口');
+assert.ok(server.includes('controller.modelCatalog()'), '模型目录必须来自 sessionController.modelCatalog，不能硬编码');
+assert.ok(server.includes('catalogChoices(catalog)'), '目录必须经 catalogChoices 整理（过滤不可路由 provider）');
+assert.ok(/code: 'MODEL_CATALOG_UNSUPPORTED'/.test(server), '不支持时必须有机器可读 code');
+assert.ok(/hint: '升级 DSH/.test(server), '不支持时必须给下一步 hint（不许静默空下拉）');
+assert.ok(client.includes('"模型与思考"'), 'QQ 标签页要有「模型与思考」分组');
+assert.ok(client.includes('dsh.followDefaultModel'), '要能开关「跟随 DSH 默认模型」');
+assert.ok(client.includes('dsh.reasoningEffort') && client.includes('跟随模型默认'), '思考强度要能选「跟随模型默认」');
+assert.ok(client.includes('dsh.provider') && /kind: "select"/.test(client), 'provider/model 要渲染成下拉');
+
 console.log('✅ DSH 模型目录选项测试通过');
