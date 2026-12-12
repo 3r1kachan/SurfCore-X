@@ -9,6 +9,10 @@
 
 [English](README.en.md) ｜ [安装](docs/guides/INSTALL.md) ｜ [模块系统](docs/guides/MODULES.md) ｜ [文档索引](docs/README.md) ｜ [版权与来源](NOTICE.md)
 
+| 项目 | 值 |
+| --- | --- |
+| 版本 | `2.0.0` |
+
 ---
 
 ## 这份分支和上游有什么不一样
