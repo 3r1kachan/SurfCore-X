@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "2.0.2",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-12T08:34:55.542Z",
+  "generatedAt": "2026-12-12T08:37:47.841Z",
   "files": {
     ".gitattributes": "72a2f00f6a58aad309861b9a6f0e4d1180ee47c3c77a2dc7e3c60661c27539b5",
     ".gitignore": "b71a647260468d0d2e79612995c98fec7d8146d93456ff18b412eabf5d97b6fe",
@@ -80,6 +80,7 @@
     "docs/cases/2026-12-11-refactor-3-1-voice.md": "bc2fa9aa7e5ab5e8fb11224d5e5650b4b0ce107a5f1bf78b7dba319c9d39cbbd",
     "docs/cases/2026-12-11-refactor-3-3-greeting.md": "26bbbf555829c17c06a3149348fe4df5829702e35d76d814b4bd3ce3df19aedb",
     "docs/cases/2026-12-11-refactor-3-4-sticker-read.md": "a1e11b78ef1cf6070f64636ed903844113e2c64750981b39513f7fa3888b5bab",
+    "docs/cases/2026-12-12-apply-crash-404.md": "e7145d52a7fdbd92c487eddd371f51448379a9c9554bfba233996a4e2b4430d9",
     "docs/cases/2026-12-12-bridge-runtime-wiring.md": "570540efd9e46fe59d633ed27c5e98bf40244ff5c0812f699bc27a9f242e930c",
     "docs/cases/2026-12-12-qq-model-picker.md": "0f01a95bb4e2efc9bf6c8cd04e95e004cd2fac64bfeeedf3532610a9ab629a1a",
     "docs/cases/2026-12-12-refactor-3-5-gate-wake.md": "a5a54c4bb8698ac3f76b8ca0cc88946b2f5fc6f9306a5c361d6d5e0828b1401e",
