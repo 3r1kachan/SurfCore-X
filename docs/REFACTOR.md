@@ -54,8 +54,8 @@
 ### 阶段 5 · 模块系统升级
 - [ ] 5.1 `PERMISSIONS` 对齐能力清单 + 新增 `sharedSafe`
 - [ ] 5.2 内置 4 模块改成「能力提供者 + 面板描述」
-- [ ] 5.3 `registerTool` ↔ `mcp-modules` 契约测试
-- [ ] 5.4 统一 `GET /modules/<id>/selfcheck`
+- [x] 5.3 `registerTool` ↔ `mcp-modules` 契约测试（`scripts/test-module-selfcheck.mjs`）
+- [x] 5.4 统一 `GET /modules/<id>/selfcheck`
 **闸门 G5**：`test-modules` 覆盖 shared 模式；4 模块自检通过
 
 ### 阶段 6 · 单会话模式适配
@@ -257,3 +257,29 @@
 
 
 
+
+### 阶段 5 · 进度（2026-12-12 10:02）：5.3 / 5.4 落地
+
+**5.4 统一自检端点** `GET /modules/<id>/selfcheck`（内核 `plugins/SurfCore-X/lib/index.js` 的 `handleModules`）：
+不执行模块代码，只核对「注册了但是不是自洽」。返回 `200`（结果是数据、不是传输错误），模块不存在才 `404 module.missing`。
+
+| 检查项 | 判据 | 失败码 |
+| --- | --- | --- |
+| `manifest` | 有 id / name | `module.manifest-invalid` |
+| `apiVersion` | = 1 | `module.api-version` |
+| `enabled` / `running` | 启用 / 运行中（bridge 类允许 `bridgePending`） | `module.disabled` / `module.not-running` |
+| `blockers` | 空 | 透传 blocker 的 code/hint |
+| `config` | `configOf(id)` 可读 | `module.config-unreadable` |
+| `customTools` | 名字合法 + 唯一 | `module.tool-name` |
+| `routes` | 无重复 method+path | `module.route-dup` |
+| `lastError` | 无 | 透传 |
+
+响应带 `summary: {passed, failed, total}`、`checks[]`（每项 `name/ok/detail/code/hint`）与一句 `hint`。
+统一契约：**每个失败项都有 code + hint**，前端直接按项渲染，不需要猜。
+
+**5.3 registerTool ↔ mcp-modules 契约** `plugins/SurfCore-X/scripts/test-module-selfcheck.mjs`（静态契约，边界在「插件进程 ↔ MCP 进程」）：
+写端 `registry.toolsSnapshot().definitions` → 快照文件 `tools.json` → 读端 `src/mcp-modules.js`（注册 + `sendToolListChanged`）→ 调用回到 `POST /modules/_tool` → `registry.callTool()` 执行；
+失败码 `contract.mcp-no-definitions` / `contract.mcp-no-endpoint` / `contract.mcp-no-refresh` / `contract.kernel-swallow-code` 等，每条都带 hint。
+
+- 已进 `verify-refactor`：测试项 **18 → 19**，现状 `19 通过 / 0 失败`。
+- 剩余：5.1 `PERMISSIONS` 对齐 + `sharedSafe`、5.2 内置模块改「能力提供者 + 面板描述」，以及 G5 的「`test-modules` 覆盖 shared 模式」。

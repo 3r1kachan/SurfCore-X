@@ -2820,6 +2820,42 @@ async function handleMemoryCardFull(req, res, url) {
       }
       return;
     }
+    if (rest === '/selfcheck') {
+      // 统一的模块自检：不执行模块代码，只核对「注册了但是不是自洽」。
+      // 返回 200（结果是数据不是传输错误）；模块不存在才是 404。
+      const item = one();
+      if (!item) { fail(404, 'module.missing', `没有这个模块：${id}`, '刷新页面后重试'); return; }
+      const checks = [];
+      const add = (name, ok, detail, code = '', hint = '') => checks.push({ name, ok: !!ok, detail: String(detail ?? ''), code, hint });
+      add('manifest', !!item.id && !!item.name, `${item.id} / ${item.name}`, 'module.manifest-invalid', '看 manifest.json 的 id / name');
+      add('apiVersion', Number(item.apiVersion) === 1, `apiVersion=${item.apiVersion}`, 'module.api-version', '把 manifest 的 apiVersion 改成 1');
+      add('enabled', item.enabled === true, item.enabled ? '已启用' : '已停用', 'module.disabled', '设置页 → 模块 → 启用');
+      add('running', item.running === true || item.bridgePending === true,
+        item.running ? '运行中' : (item.bridgePending ? '等待桥接（bridge 类）' : '未运行'),
+        'module.not-running', '点「重载」，或看该模块日志尾部');
+      const blockerList = Array.isArray(item.blockers) ? item.blockers : [];
+      add('blockers', blockerList.length === 0, blockerList.length ? blockerList.join('；') : '无', blockerList[0]?.code ?? 'module.blocked', blockerList[0]?.hint ?? '按提示补依赖/权限');
+      let cfgOk = true;
+      let cfgDetail = '可读';
+      try { moduleHost.configOf(id); } catch (error) { cfgOk = false; cfgDetail = String(error?.message ?? error); }
+      add('config', cfgOk, cfgDetail, 'module.config-unreadable', '删掉 state.json 里该模块的 config 再试');
+      const toolNames = (Array.isArray(item.customTools) ? item.customTools : []).map((t) => (typeof t === 'string' ? t : t?.name)).filter(Boolean);
+      const badTool = toolNames.find((n) => !/^[a-z][a-z0-9_-]{2,47}$/.test(String(n)));
+      const dupTool = toolNames.length !== new Set(toolNames).size;
+      add('customTools', !badTool && !dupTool, badTool ? `名字不合法：${badTool}` : (dupTool ? '有重名' : `${toolNames.length} 个`), 'module.tool-name', '工具名要 ^[a-z][a-z0-9_-]{2,47}$ 且唯一');
+      const routes = (Array.isArray(item.routes) ? item.routes : []).map(String);
+      add('routes', routes.length === new Set(routes).size, `${routes.length} 条${routes.length ? '：' + routes.join(' · ') : ''}`, 'module.route-dup', '同一 method+path 只能注册一次');
+      add('lastError', !item.lastError, item.lastError ? `${item.lastError.code ?? 'error'}：${item.lastError.error ?? ''}` : '无', item.lastError?.code ?? 'module.error', item.lastError?.hint ?? '看该模块日志尾部');
+      const failed = checks.filter((c) => !c.ok).length;
+      json(res, 200, {
+        ok: failed === 0,
+        id,
+        summary: { passed: checks.length - failed, failed, total: checks.length },
+        checks,
+        hint: failed === 0 ? '全部通过' : '先修第一条失败项；点「重载」可重跑模块初始化',
+      });
+      return;
+    }
     // 剩下的是模块自己注册的路由（契约：/modules/<id>/... 与模块内 route('GET','/health') 对应）
     await moduleHost.handleRoute(req, res, `${id}${rest}`, { json });
   }

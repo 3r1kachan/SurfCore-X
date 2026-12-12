@@ -1,4 +1,4 @@
-# 案例索引（每次修 bug 都要在这里留一条）
+﻿# 案例索引（每次修 bug 都要在这里留一条）
 
 > 规矩：**修完一个 bug，必须写一份 case 记录并在此登记**（模板见 [`_TEMPLATE.md`](_TEMPLATE.md)）。
 > 目的：下次遇到相似现象能直接搜到「当时怎么定位、怎么修的、怎么验证的」，
@@ -6,6 +6,8 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [refactor-5-selfcheck](2026-12-12-refactor-5-selfcheck.md) | 阶段 5.3/5.4：模块自检端点 + registerTool 契约 |
+| 2026-12-12 | [阶段 4：前端 6889 行切成 21 片语义化源码](2026-12-12-refactor-4-client-parts.md) | `lib/client.js` 是构建产物，源码在 `lib/client/parts/`（21 片 ≤400 行）+ `build-client --check` 门禁 | 待发布 1.2.0 |
 | 2026-12-12 | [阶段 3.5：main() 切出去，闸门 G3 达成](2026-12-12-refactor-3-5-runtime.md) | `bridge.js` 10401→**22 行**；`runtime/helpers.js`(1906) + `runtime/main.js`(8604)；可变绑定不能走 ESM import | 待发布 1.2.0 |
 | 2026-12-12 | [阶段 3-9：控制台路由域搬出 main()](2026-12-12-refactor-3-9-console.md) | 4782 行路由域成 `src/bridge/console.js`（297 个 getter）；`bridge.js` 14949→10401；抓出 46 个误判依赖与两块孤儿常量 | 待发布 1.2.0 |
 | 2026-12-06 | [上游 v0.8.9 移植 B2/B7/B9/B8](2026-12-06-upstream-port-b6-b9.md) | 灌水分窗、DSH 健康自检（默认不重建会话）、`/api/billing` 七天账单、记忆第二引擎（未就绪回落关键词） | 待发布 1.1.0 |
