@@ -376,12 +376,12 @@
 - **分片工具链**：新增 `plugins/SurfCore-X/scripts/split-client-parts.mjs`（按 `// ──` 分节、贪心合并 ≤400 行、含 `TABS` 的那片固定叫 `90-shell.js`、写 `manifest.json`、清理未登记旧片、支持 `--check`）。前端 **21 片 / 6730 行**；`build-client --check` 与 `test-client-parts` 双绿。
 - **桌宠残留**：删 `PetChatTestCard`（48 行）与 `PetTab`（185 行），`CompanionTab` 改成静态说明；前端对 `/pet/*` 的调用数 = 0；`test-client-contract.mjs` 的旧断言改成「当前契约 + 反向断言」。
 - **门禁**：`test:audit` **94/94**；`verify-refactor` → 语法/JSON 0、内核体积通过（`applyBody` 进白名单并写明理由）、前端一致、测试 **21/21**。
-- **清单**：`release-manifest.mjs` 生成 722 文件 / 2.0.1；`verifyAt()` 增加「ref 未跟踪 `release/` 时退回工作区清单、比对基准仍是 ref 的 blob」分支（dev 的 `/release/` 被 `.gitignore` 忽略）。
+- **清单**：`release-manifest.mjs` 生成 723 文件 / 2.0.2；`verifyAt()` 增加「ref 未跟踪 `release/` 时退回工作区清单、比对基准仍是 ref 的 blob」分支（dev 的 `/release/` 被 `.gitignore` 忽略）。
 - **提交**：`dfabf24`（98 文件）。回滚：`git reset --hard dfabf24^`。
 
 ## 未完成
 
 1. **`applyBody()` 仍是 2936 行**（`lib/index.js` 3145 行）：里面已无业务 handler（都在 `modules/` 与 `lib/services/`），剩的是 40+ 个服务的 `new` + 依赖注入 + 路由表。
    计划：按「HTTP 路由表 / 服务装配组（qq、bili、voice、memory、modules、诊断）」切成 6–8 个 `wire*()` 函数，每个 ≤260 行，`applyBody` 只留顺序调用；做完删掉 `check-kernel-size.mjs` 里的 `applyBody` 白名单项。
-2. **阶段 9 发布未执行**：`package.json` 已是 2.0.1，但没 `git tag`、没推送、没发 GitHub Release —— 按用户要求，发布前停下等外部模型复核。
+2. **阶段 9 发布未执行**：`package.json` 已是 2.0.2（2.0.1 的 apply 崩溃已修），已 tag v2.0.2、没推送、没发 GitHub Release —— 按用户要求，发布前停下等外部模型复核。
 3. **上游移植剩余批次**（`docs/UPSTREAM-PORT-PLAN.md` 里搁置的红线项）未动。

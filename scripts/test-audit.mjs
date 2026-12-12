@@ -1,10 +1,15 @@
 // Safe audit suite: fixtures and mocks only, never production QQ/DSH.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tests = [
+  // 装配冒烟：mock ctx 跑 apply()，再真走一遍 /overview /config /token-budget /modules 等 GET。
+  // 2026-12-12：apply 在 createBridgeControlService 处因「scheduler 传 null」抛错，一条路由都没注册，
+  // 面板全 404；94 个脚本全绿却没人发现，因为它们都不调 apply。这个必须先跑。
+  'test-apply-wiring.mjs',
   'test-audit-bridge.mjs', 'test-audit-protocol.mjs', 'test-audit-protocol-helpers.mjs',
   'test-audit-security.mjs', 'test-audit-security-mcp.mjs',
   'test-audit-setup.mjs', 'test-audit-setup-guards.mjs',
@@ -194,7 +199,9 @@ const tests = [
 let failed = 0;
 for (const test of tests) {
   console.log(`\nRunning ${test}`);
-  const result = spawnSync(process.execPath, [path.join(root, 'scripts', test)], {
+  const file = [path.join(root, 'scripts', test), path.join(root, 'plugins', 'SurfCore-X', 'scripts', test)]
+    .find((f) => fs.existsSync(f)) ?? path.join(root, 'scripts', test);
+  const result = spawnSync(process.execPath, [file], {
     cwd: root, stdio: 'inherit', timeout: 60000,
     env: { ...process.env, QQ_BRIDGE_TEST_LIVE: '0' },
   });

@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 
-const DEPS = ["fileStamp","json","readUnified","readQqConfig","readBiliConfig","QQ_CONFIG","BILI_CONFIG","STATE_DIR","pathSummary","listBackups","readBody","isStale","adminFromSources","projectAdminSave","normalizeAllowlist","saveQqConfig","saveBiliConfig","QQBOT_ROOT","readPackCharacters","validateCharacter","saveUnified","writeAlignmentBriefs","runMemoryCardMaintenance","syncQqToBili","stopBridge","startBridge","restartBridge","platformStartState","schedulerStatus","currentDshUrl","portOpen","startSyncTimer","idleSchedulerStatus","startSchedulerNow","platformStartEnabled","scheduler"];
+const DEPS = ["fileStamp","json","readUnified","readAll","readQqConfig","readBiliConfig","QQ_CONFIG","BILI_CONFIG","STATE_DIR","pathSummary","listBackups","readBody","isStale","adminFromSources","projectAdminSave","normalizeAllowlist","saveQqConfig","saveBiliConfig","QQBOT_ROOT","readPackCharacters","validateCharacter","saveUnified","writeAlignmentBriefs","runMemoryCardMaintenance","syncQqToBili","stopBridge","startBridge","restartBridge","platformStartState","schedulerStatus","currentDshUrl","portOpen","startSyncTimer","idleSchedulerStatus","startSchedulerNow","platformStartEnabled","scheduler"];
 
 export function createConfigService(deps = {}) {
   const missing = DEPS.filter((k) => deps[k] === undefined);
@@ -13,6 +13,7 @@ export function createConfigService(deps = {}) {
     fileStamp,
     json,
     readUnified,
+    readAll,
     readQqConfig,
     readBiliConfig,
     QQ_CONFIG,

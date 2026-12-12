@@ -1,6 +1,6 @@
 {
   "name": "surfcore",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "private": true,
   "license": "MIT",
   "description": "SurfCore-X — QQ ↔ DeepSeek Harness 桥接 + B站 的合体插件：一个设置窗口，统一人格、双向脱敏记忆与模块化扩展。",

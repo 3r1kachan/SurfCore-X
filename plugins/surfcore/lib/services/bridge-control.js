@@ -1,10 +1,14 @@
 /**
  * handleBridge 的 HTTP 服务（阶段 2：从 lib/index.js 抽出）。
- * 依赖由内核注入：json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, scheduler, schedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall
+ * 依赖由内核注入：json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, getScheduler, getSchedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall
+ *
+ * 注意：`scheduler` 在内核里是 `let scheduler = null`（生物钟没启动时就是 null），
+ * 直接按值注入会把「合法的 null」当成「缺依赖」，apply 在 2377 行抛错、路由一条都不注册 → 面板全 404。
+ * 所以这两项必须传取值函数。
  */
 export function createBridgeControlService(deps) {
-  const { json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, scheduler, schedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall } = deps;
-  const missing = ["json","callBridge","readBody","bridgeStatus","startBridge","restartBridge","normalizeSnowLumaInstall","snowLumaMissingReport","platformStartEnabled","currentDshUrl","launchSnowLuma","startSchedulerNow","runLaunchAction","scheduler","schedulerStatus","platformStartState","bridgeStaleReason","watchStartupCompletion","findSnowLumaInstall"].filter((k) => deps[k] === undefined || deps[k] === null);
+  const { json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, getScheduler, getSchedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall } = deps;
+  const missing = ["json","callBridge","readBody","bridgeStatus","startBridge","restartBridge","normalizeSnowLumaInstall","snowLumaMissingReport","platformStartEnabled","currentDshUrl","launchSnowLuma","startSchedulerNow","runLaunchAction","getScheduler","getSchedulerStatus","platformStartState","bridgeStaleReason","watchStartupCompletion","findSnowLumaInstall"].filter((k) => deps[k] === undefined || deps[k] === null);
   if (missing.length) throw new Error('handleBridge 缺少依赖：' + missing.join(', '));
 
 async function handleBridge(req, res) {
@@ -41,7 +45,7 @@ async function handleBridge(req, res) {
       json(res, 409, { ok: false, error: 'B站 启动开关已关闭：去「B站」页打开「启动 B站」并保存' });
       return;
     }
-    const running = Boolean(scheduler && schedulerStatus.running);
+    const running = Boolean(getScheduler() && getSchedulerStatus().running);
     const schedulerState = startSchedulerNow();
     json(res, 200, {
       ok: schedulerState.running === true,

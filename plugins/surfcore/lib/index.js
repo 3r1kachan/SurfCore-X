@@ -815,6 +815,7 @@ function applyBody(ctx) {
     fileStamp,
     json,
     readUnified,
+    readAll,
     readQqConfig,
     readBiliConfig,
     QQ_CONFIG,
@@ -2372,7 +2373,7 @@ async function handleMemoryCardFull(req, res, url) {
     };
   }
 
-  const { handleBridge } = createBridgeControlService({ json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, scheduler, schedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall });
+  const { handleBridge } = createBridgeControlService({ json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, getScheduler: () => scheduler, getSchedulerStatus: () => schedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall });
 
   // ── B站动作：依赖体检 / cookie / 待审 / 通知测试 ────────────────────────
   function runBili(args, timeoutMs = 120_000) {

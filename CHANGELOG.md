@@ -7,6 +7,21 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 发布规则见 [docs/guides/VERSIONS.md](docs/guides/VERSIONS.md)。
 
+## [2.0.2] - 2026-12-12
+
+### 修复
+
+- **装完面板全 404（2.0.1 的致命回归）**：`lib/services/bridge-control.js` 把内核里 `let scheduler = null` 按值注入，
+  又把 null 当「缺依赖」抛错 → `apply()` 在内核第 2377 行中断，**一条路由都没注册**，设置页只剩
+  「正在读取配置…」和「读取 token 额度失败：HTTP 404」。改为传取值函数 `getScheduler` / `getSchedulerStatus`。
+- **`GET /config` 直接 ReferenceError**：`lib/services/config.js` 用了 `readAll()` 却没进依赖表，补齐注入。
+
+### 测试
+
+- 新增 `plugins/SurfCore-X/scripts/test-apply-wiring.mjs`：mock ctx 跑 `apply()`，再真走 `/overview` `/config`
+  `/token-budget` `/modules` `/characters` `/diagnostics` 六个 GET，要求 200 且响应里没有 `is not defined`。
+  这是补上一处门禁空白：此前 94 个审计脚本全绿，却没有一个调 `apply()`，崩溃一路漏到发布。
+- `scripts/test-audit.mjs` 支持 `plugins/SurfCore-X/scripts/` 下的测试（此前只查根 `scripts/`）。
 ## [2.0.1] - 2026-12-12
 
 ### 变更
