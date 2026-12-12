@@ -1,5 +1,13 @@
 # SurfCore-X
 
+| 项 | 值 |
+| --- | --- |
+| 版本 | `2.1.0` |
+| 许可 | MIT（见 [LICENSE](LICENSE)） |
+| 基线 | 上游 SurfCore `0.8.11` 的目录约定 + 本分支模块化重构 |
+
+> **2.1.0 摘要**：设置页重排为「分组侧栏 + 窄屏下拉」，底栏不再被宿主裁掉；新增 `qq-extra` 模块（26 个工具：动态 / 群管理 / 资料与好友）。完整条目见 [CHANGELOG](CHANGELOG.md)。
+
 > 给 DSH agent 一个真实的身份：QQ × B站 × 桌宠 × 语音。
 >
 > **SurfCore-X 是基于 [SurfCore](https://github.com/Mieksido/surfcore) 开发的非官方分支**（upstream MIT，作者 `Derpyu520 and qq-bridge / QSH contributors`）。
@@ -9,17 +17,13 @@
 
 [English](README.en.md) ｜ [安装](docs/guides/INSTALL.md) ｜ [模块系统](docs/guides/MODULES.md) ｜ [文档索引](docs/README.md) ｜ [版权与来源](NOTICE.md)
 
-| 项目 | 值 |
-| --- | --- |
-| 版本 | `2.0.2` |
-
 ---
 
 ## 这份分支和上游有什么不一样
 
 | 方向 | 上游 SurfCore | SurfCore-X |
 | --- | --- | --- |
-| 架构 | **上游**：语音 / B站 / 陪伴 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（221 KB / 4392 行） | **本分支：语音/B站/陪伴/游戏代理的 handler 全搬进可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`，1173 行），配置/概览/群策略等 10 个服务域在 `lib/services/*`（1080 行）；内核 `lib/index.js` 降到 **3088 行**（比上游少 30%）。⚠️ 仍留在内核的是 `handleMemoryCardFull`（2015 行，记忆卡全量渲染），**未**搬进 memory 模块 |
+| 架构 | **上游**：语音 / B站 / 陪伴 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（约 200 KB / 4000 行） | **本分支：全部拆成可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`），内核降到 3592 行，`handleVoice`/`handleBili`/`handlePet`/`handleMc` 定义数 = 0，只剩 QQ 收发、身份、会话、配置 |
 | 模块能力 | 无 | 自带开关、配置表单、状态路由、工具声明、`registerTool`、超时与熔断、目录内安装/卸载 |
 | 设置页 | 固定标签 | 多一个「模块」标签，卡片式管理每个模块 |
 | 工具暴露 | 只能用手写死的工具 | 模块可自带 MCP 工具（经 `mcp-modules` 暴露给模型），工具表热刷新 |
@@ -52,12 +56,15 @@
 
 | 模块 | 默认 | 接管什么 | 停用后 |
 | --- | --- | --- | --- |
-| `voice` | 开 | 语音合成、语音库、字数与频率上限 | `/api/voice*` 返回 `409 module.disabled`，`qq_send_voice` 被工具守卫拒绝 |
+| `voice` | 开 | 语音合成、语音库、字数与频率上限 | `/api/voice*` 返回 `409 module.disabled`，`qq_send_voice` / `qq_list_voices` 被工具守卫拒绝 |
 | `bili` | 开 | B站记忆同步、动态、评论、直播、观看历史 | 同上 |
 | `pet` | 开 | 桌宠对话、Electron 运行时 | 同上 |
 | `memory` | 开 | 记忆卡、身份对齐、隐私复检 | 同上 |
+| `qq-extra` | 开 | QQ 动态、群管理（禁言 / 踢人 / 群名片 / 入群申请）、资料与好友 | 同上，且这些工具标 `ownerOnly` |
 
-AI 发语音默认关闭。启用语音总开关和 `sendVoice` 工具开关后，`qq_list_voices` 可查看语音库，`qq_send_voice` 可发送已有音频或合成语音。
+> **已知限制：AI 发语音默认关闭。** 语音引擎（本地 voxd / edge）与语音库都就绪之后，仍要在设置页
+> 把 `socialV2.tools.sendVoice` 打开，`qq_send_voice` 与 `qq_list_voices` 才会出现在工具列表里；
+> 没开时这两个工具被工具守卫直接拒绝，不会静默失败。
 
 ### 一个模块能自己带什么
 

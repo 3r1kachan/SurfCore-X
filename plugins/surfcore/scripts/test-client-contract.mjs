@@ -81,6 +81,25 @@ assert.ok(source.includes('QqShareSection'), '设置页没有 QQ 分享段');
 assert.ok(source.includes('定时分享视频到群'), 'QQ 分享段标题必须写人话（含「定时分享视频到群」）');
 assert.ok(source.includes('"/bili/share-now"'), '缺少「立即分享一次」接口调用');
 assert.ok(source.includes('goTab'), 'QQ 页缺少跳转到 B站 页的入口');
+
+// 设置页壳层契约：导航必须按任务分组，窄屏必须有可操作的替代导航，
+// 失败必须把机器码、人话和下一步提示一起展示，折叠区必须能被键盘和读屏器识别。
+assert.deepEqual(client.__test?.SETTINGS_GROUPS, [
+  ['角色与互动', ['characters', 'purpose', 'companion', 'memory']],
+  ['平台接入', ['qq', 'bili', 'watch', 'mc']],
+  ['运行管理', ['wake', 'voice', 'tokens', 'modules']],
+  ['工具与维护', ['tools', 'advanced', 'diag']],
+], '设置页导航分组发生漂移');
+assert.ok(source.includes('qbw-nav-compact'), '窄屏缺少紧凑导航');
+assert.ok(source.includes('aria-label": "SurfCore-X 设置导航"'), '导航缺少可读名称');
+assert.ok(source.includes('aria-current'), '导航没有当前页语义');
+assert.ok(source.includes('role: "alert"'), '错误反馈没有 alert 语义');
+assert.ok(source.includes('code: cause?.code || code'), '结构化错误缺少 code');
+assert.ok(source.includes('hint: cause?.hint || hint'), '结构化错误缺少下一步 hint');
+assert.ok(source.includes('aria-expanded'), '折叠区缺少展开状态');
+assert.ok(source.includes('aria-controls'), '折叠区缺少受控面板关联');
+assert.ok(source.includes('role: "status"'), '保存状态缺少 status 语义');
+assert.ok(source.includes('window.confirm("重新读取会替换未保存的配置改动。继续吗？")'), '覆盖未保存改动前缺少确认');
 const cardModeField = client.QQ_BILI_SHARE_FIELDS.find((f) => f.path.join('.') === 'biliBridge.share.cardMode');
 assert.equal(cardModeField?.kind, 'select', '分享形式必须是下拉，不是布尔开关');
 assert.deepEqual((cardModeField.options ?? []).map(([v]) => v), ['text', 'miniapp', 'off']);
@@ -438,5 +457,23 @@ assert.ok(source.includes('gateOverviewRef'), '用 overview 判断当前连接�
 assert.ok(source.includes('if (!gateOverviewRef.current) return;'), '概览未就绪时不弹，避免误弹');
 
 
+
+// ── 壳层布局不许回退（2026-12-12 三轮事故的教训）──
+// ① 底栏不能被 sticky/fixed 盖住内容，也不能被内容顶出可视区；
+// ② 内容区必须自己滚动（flex:1 + min-width:0 + overflow:auto）；
+// ③ 网格卡片不许被拉成等高（会留一大片空白）。
+assert.ok(/\.qbw-main\{[^}]*display:flex/.test(source), '壳层必须是「侧栏 + 内容」两列');
+assert.ok(/\.qbw-body\{[^}]*flex:1/.test(source), '内容区要 flex:1 吃掉剩余宽度');
+assert.ok(/\.qbw-body\{[^}]*min-width:0/.test(source), '内容区要 min-width:0，否则长内容会把侧栏挤扁');
+assert.ok(/\.qbw-body\{[^}]*overflow:auto/.test(source), '内容区自己滚动，别让底栏被顶出去');
+assert.ok(!/\.qbw-foot\{[^}]*position:\s*(sticky|fixed)/.test(source), '底栏不许 sticky/fixed：它会浮起来盖住最后一行');
+assert.ok(/\.qbw-grid\{[^}]*align-items:start/.test(source), '卡片网格不许拉伸等高');
+assert.ok(/\.qbw-cols\{[^}]*align-items:start/.test(source), '两列布局同样不许拉伸卡片');
+assert.ok(/\.qbw-app\{[^}]*flex-direction:column/.test(source), '外壳要是 flex 列，否则底栏会被外层容器裁掉一半');
+assert.ok(/\.qbw-app\{[^}]*max-height:min\(/.test(source), '外壳要有高度上限，超出就交给内容区滚动');
+assert.ok(/\.qbw-main\{[^}]*flex:1 1 auto/.test(source), '高度上限收敛到外壳，main 只负责弹性撑满');
+assert.ok(!/\.qbw-main\{[^}]*max-height:min\(64vh/.test(source), 'main 不许再自带 64vh 上限（会和外壳打架）');
+assert.ok(/\.qbw-body\{[^}]*min-height:0/.test(source), '内容区要 min-height:0，flex 子项才滚得动');
+assert.ok(/\.qbw-foot\{[^}]*flex:0 0 auto/.test(source), '底栏不许被压缩');
 
 console.log('client contract tests OK');

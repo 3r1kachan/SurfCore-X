@@ -11,7 +11,9 @@ assert.equal(p.activeMessageThreshold, 60);
 assert.equal(groupTier({ key: 'group:1', memberCount: 32, activityCount: 8, policy: p }).tier, 'small');
 assert.equal(groupTier({ key: 'group:1', memberCount: 861, activityCount: 0, policy: p }).tier, 'large');
 assert.equal(groupTier({ key: 'group:1', memberCount: 10, activityCount: 120, policy: p }).tier, 'large');
-assert.equal(groupTier({ key: 'group:1', memberCount: 0, activityCount: 0, policy: p }).source, 'default');
+// 2026-12-12：成员数未知不再当成小群（否则大群会漏进主动冒泡）
+assert.equal(groupTier({ key: 'group:1', memberCount: 0, activityCount: 0, policy: p }).source, 'memberCountUnknown');
+assert.equal(groupTier({ key: 'group:1', memberCount: 0, activityCount: 0, policy: p }).large, true);
 assert.equal(groupTier({ key: 'group:1', memberCount: 999, activityCount: 999, policy: { ...p, overrides: { 'group:1': 'small' } } }).tier, 'small');
 assert.equal(groupTier({ key: 'group:2', memberCount: 2, activityCount: 0, policy: { ...p, overrides: { 'group:2': 'large' } } }).tier, 'large');
 assert.equal(groupTier({ key: 'group:2', memberCount: 2, activityCount: 0, policy: { ...p, enabled: false } }).tier, 'small');

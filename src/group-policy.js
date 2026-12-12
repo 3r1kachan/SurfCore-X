@@ -63,6 +63,13 @@ export function groupTier({ key = '', memberCount = 0, activityCount = 0, policy
   if (Number(activityCount) >= p.activeMessageThreshold) {
     return { tier: 'large', source: 'activity', large: true, memberCount, activityCount };
   }
+  // 成员数未知（getGroupInfo 不支持/超时/被限流）时**不能当成小群**：
+  // 2026-12-12 用户反馈"大群里还是主动发言"，根因就是失败被缓存成 memberCount=0，
+  // 落到 default 小群分支，于是大群也排上了主动冒泡。
+  // 这里按保守处理：未知一律算 large；确实是小群的，用 overrides[key]='small' 显式放开。
+  if (!(Number(memberCount) > 0)) {
+    return { tier: 'unknown', source: 'memberCountUnknown', large: true, memberCount, activityCount };
+  }
   return { tier: 'small', source: 'default', large: false, memberCount, activityCount };
 }
 
@@ -71,4 +78,26 @@ export function shouldSkipTriggerForTier(reason, tier) {
   if (tier !== 'large') return false;
   const base = String(reason ?? '').split(':')[0];
   return ['question', 'keyword', 'probability', 'anyMessage'].includes(base);
+}
+
+/**
+ * 「主动冒泡」（冷场主动机会）是否允许在这个会话发生。
+ *
+ * 2026-12-12 用户反馈：大群里还是会主动开口。根因是 `scheduleProactiveCheckV2`
+ * 只看 passiveOnly / 全局空闲 / 冷却，**没看群规模**——大群同样能成为冒泡发起者。
+ * 这里给出唯一判据：私聊永远允许；群只允许小群（或被 overrides 显式标成 small 的群）；
+ * 想放开大群要显式把 `socialV2.proactive.allowLargeGroups` 打开。
+ *
+ * @param {object} opts
+ * @param {string} opts.key 会话 key（group:123 / private:456）
+ * @param {number} [opts.memberCount]
+ * @param {number} [opts.activityCount]
+ * @param {object} [opts.policy]
+ * @param {boolean} [opts.allowLargeGroups]
+ */
+export function allowsProactiveBubble({ key = '', memberCount = 0, activityCount = 0, policy = DEFAULT_GROUP_POLICY, allowLargeGroups = false } = {}) {
+  if (!/^group:\d+$/.test(String(key))) return { ok: true, tier: 'private', source: 'not-group' };
+  const t = groupTier({ key, memberCount, activityCount, policy });
+  if (t.large && allowLargeGroups !== true) return { ok: false, tier: t.tier, source: t.source, memberCount: t.memberCount };
+  return { ok: true, tier: t.tier, source: t.source, memberCount: t.memberCount };
 }

@@ -63,7 +63,7 @@ import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from '../md-to-
 import { SENSITIVE_RE } from '../sensitive.js';
 import { looksLikeUnfinished } from '../v2-wait.js';
 import { assertJudgePreset, createWakeGate, normalizeGateConfig } from '../wake-gate.js';
-import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy } from '../group-policy.js';
+import { DEFAULT_GROUP_POLICY, allowsProactiveBubble, groupTier, normalizeGroupPolicy } from '../group-policy.js';
 import { isSpamCommandText } from '../command-spam.js';
 import { hasStrictDirectUnread, isHardDirectWakeReason } from '../wake-policy.js';
 import { isJunkMessage } from '../wake-filter.js';
@@ -6399,7 +6399,7 @@ export async function main() {
       const lower = String(plainContent ?? '').toLowerCase();
       if (lower.includes('@' + selfNickname.toLowerCase()) || lower.includes(selfNickname.toLowerCase())) return 'nameMention';
     }
-    if (!passiveOnly && Array.isArray(tr.keywords) && tr.keywords.length) {
+    if (!passiveOnly && !large && Array.isArray(tr.keywords) && tr.keywords.length) {
       const lower = String(plainContent ?? '').toLowerCase();
       for (const kw of tr.keywords) {
         const kwStr = String(kw ?? '').toLowerCase();
@@ -6420,7 +6420,7 @@ export async function main() {
         return `speaker:${senderLabel}`;
       }
     }
-    if (!passiveOnly && Number(tr.probability) > 0 && Math.random() < Number(tr.probability)) return 'probability';
+    if (!passiveOnly && !large && Number(tr.probability) > 0 && Math.random() < Number(tr.probability)) return 'probability';
     return null;
   }
 
@@ -7334,6 +7334,29 @@ function buildWakePromptV2(key, reason) {
     const st = getSocialV2State(key);
     // passiveOnly（只在对点名叫到时说话）：这种会话不安排任何主动冒泡。
     if (st.wakeConfig?.passiveOnly === true) return;
+    // 大群不主动冒泡（2026-12-12 用户反馈「大群里还是主动发言」）：
+    // 只有私聊 / 小群 / 被 overrides 显式标成 small 的群才排「冷场主动机会」。
+    // 成员数未知时先回源一次并跳过本轮——宁可不冒泡，也不要在大群误开口。
+    if (/^group:\d+$/.test(key)) {
+      const gid = key.slice('group:'.length);
+      if (!groupMetaCache.has(gid)) {
+        void ensureGroupMeta(gid);
+        log(`[reserved2] 主动机会跳过 ${key}：群成员数还没取到，先不冒泡（取到后 10 分钟内会再排）`);
+        return;
+      }
+      const gp = groupProfile(key, st);
+      const bubbleGate = allowsProactiveBubble({
+        key,
+        memberCount: gp.memberCount,
+        activityCount: gp.activityCount,
+        policy: readGroupPolicy(),
+        allowLargeGroups: cfg.socialV2?.proactive?.allowLargeGroups === true,
+      });
+      if (!bubbleGate.ok) {
+        log(`[reserved2] 主动机会跳过 ${key}：${bubbleGate.tier}/${bubbleGate.source}（成员 ${bubbleGate.memberCount ?? '未知'}）；要放开设 groupPolicy.overrides["${key}"]="small"`);
+        return;
+      }
+    }
     if (Number(st.wakeSuspendedUntil) > Date.now()) return;
     if (!qqSendChannelStatus().ok) return;
     if (st.proactiveTimer) return;
@@ -7355,6 +7378,22 @@ function buildWakePromptV2(key, reason) {
     st.proactiveTimer = setTimeout(() => {
       st.proactiveTimer = null;
       if (st.wakeConfig?.passiveOnly === true) return;
+      // 群规模复查：等定时器的这几个小时里群可能被调成 large / 成员数回源了。
+      if (/^group:\d+$/.test(key)) {
+        const gp2 = groupProfile(key, st);
+        const gate2 = allowsProactiveBubble({
+          key,
+          memberCount: gp2.memberCount,
+          activityCount: gp2.activityCount,
+          policy: readGroupPolicy(),
+          allowLargeGroups: cfg.socialV2?.proactive?.allowLargeGroups === true,
+        });
+        if (!gate2.ok) {
+          log(`[reserved2] 主动机会跳过 ${key}（${gate2.tier}/${gate2.source}）`);
+          scheduleProactiveCheckV2(key);
+          return;
+        }
+      }
       // 时间窗复查：拖着定时器的这段时间可能已经过了 22:00 / 到了工作日。
       if (!inBubbleWindow(Date.now(), bubbleSchedule())) {
         scheduleProactiveCheckV2(key);
@@ -8356,7 +8395,7 @@ function buildWakePromptV2(key, reason) {
   bot.onGroupMessage(async (event) => {
     if (String(event?.sender?.user_id ?? '') === String(event?.self_id ?? '')
       || String(event?.user_id ?? '') === String(event?.self_id ?? '')) return;
-    try { await handleIncoming('group', event.group_id, event, cfg); } catch (error) { log('处理群消息出错:', error?.message ?? error); }
+    try { await handleIncoming('group', event.group_id, event, cfg); } catch (error) { log('处理群消息出错:', error?.stack ?? error?.message ?? error); }
   });
   bot.onNotice('notify', async (event) => {
     try { await handlePokeNotice(event); } catch (error) { log('处理拍一拍事件出错:', error?.message ?? error); }

@@ -194,6 +194,7 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
         F("socialV2.proactive.checkIntervalMaxMs", "检查最大间隔（ms）", "", "number"),
         F("socialV2.proactive.idleThresholdMs", "空闲阈值（ms）", "", "number"),
         F("socialV2.proactive.probability", "主动概率", "", "number", { min: 0, max: 1, step: 0.01 }),
+        F("socialV2.proactive.allowLargeGroups", "大群也主动搭话", "默认关：关着时大群只在被 @ / 叫名字 / 提问时才说话；小群和私聊不受影响", "switch"),
         F("socialV2.feedback.maxLength", "反馈最大字符", "", "number"),
         F("socialV2.feedback.notifyOwnerOnError", "出错通知管理员", "", "switch"),
         F("socialV2.media.maxBytes", "图片单条最大字节", "", "number"),

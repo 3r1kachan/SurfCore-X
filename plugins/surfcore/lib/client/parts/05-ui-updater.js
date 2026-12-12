@@ -213,7 +213,7 @@
             h("div", { className: "qbw-kv" }, h("span", null, "隐私策略"), h("span", null, `v${overview?.privacyPolicyVersion ?? "?"}`)),
             h("div", { className: "qbw-actions" },
               h(Btn, { kind: "qbw-btn2", onClick: () => act("refresh-bili"), disabled: !!busy }, "刷新 B站记忆"))),
-          h("div", { className: "qbw-card" },
+          h("div", { className: "qbw-card", style: { gridColumn: "1 / -1" } },
             h("h4", null, "启动"),
             h("div", { className: "qbw-hint", style: { marginBottom: "8px" } },
               "一键启动会按 QQ / B站 页里的「是否启动」开关拉起对应平台；也可以只启动一边。",
@@ -317,14 +317,13 @@
                   // 三种结果必须说清（AGENTS 1.7）：有更新 / 已是最新 / 查不到（附原因）。
                   // 不允许把"查不到/失败"显示成"最新"（2026-10-29 事故）。
                   const ver = item.latestVersion
-                    ? (item.ahead
-                      ? ` 本地 v${item.installedVersion} 领先发布 v${item.latestVersion}`
-                      : ` v${item.installedVersion ?? "?"}→v${item.latestVersion}`)
-                      + (item.versionStale ? "（缓存）" : "")
+                    ? ` v${item.installedVersion ?? "?"}→v${item.latestVersion}` + (item.versionStale ? "（缓存）" : "")
                     : "";
+                  // 分支版：上游只做基线展示，绝不参与版本高低比较。
+                  const baseNote = item.baselineVersion ? ` · 上游基线 v${item.baselineVersion}（仅参考，不比较）` : "";
                   const st = item.status ?? "";
-                  if (st === "update") return `${item.name}（有更新${ver}）`;
-                  if (st === "latest") return `${item.name}（已是最新${ver}）`;
+                  if (st === "update") return `${item.name}（有更新${ver}${baseNote}）`;
+                  if (st === "latest") return `${item.name}（已是最新${ver}${baseNote}）`;
                   if (st === "blocked") return `${item.name}（更新被阻止：${item.blocked || item.reason || "原因不明"}）`;
                   if (st === "failed") return `${item.name}（检查失败：${item.reason || "原因不明"}）`;
                   if (st === "unknown") return `${item.name}（查不到：${item.reason || "原因不明"}）`;
@@ -398,3 +397,4 @@
                 }, busy === "apply-update" ? "更新中…" : `立即更新（${(updates.pending ?? []).length}）`)
                   : (updates.lastApply?.deterministic
                     ? h(Btn, { onClick: () => window.open("https://github.com/Mieksido/surfcore/releases/latest", "_blank", "noopener") },
+                      "此版本无法自动更新：手动下载")

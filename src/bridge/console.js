@@ -1910,6 +1910,8 @@ export function createConsoleServer(deps) {
               }
             }
             if (merged.proactive.enabled !== undefined) merged.proactive.enabled = merged.proactive.enabled === true;
+            // 大群是否允许主动冒泡（默认 false：大群只被点名才说话）。
+            if (merged.proactive.allowLargeGroups !== undefined) merged.proactive.allowLargeGroups = merged.proactive.allowLargeGroups === true;
             if (merged.proactive.probability !== undefined) merged.proactive.probability = Math.min(1, Math.max(0, Number(merged.proactive.probability) || 0));
           }
           // sticker：表情包体系参数归一化

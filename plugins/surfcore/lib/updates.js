@@ -396,7 +396,7 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
       return {
         ...base, available: true, installedVersion, latestVersion: remoteVer,
         updateAvailable: false, remoteSha, channel: 'version',
-        status: 'latest', code: 'UPDATE_NO_COMMIT_RECORD',
+        status: 'latest', code: 'UPDATE_NO_COMMIT_RECORD', ahead: false,
         hint: installedVersion
           ? '这个安装没有提交记录，已按版本号判断为最新'
           : '这个安装既没有版本号也没有提交记录；请用 zip 覆盖安装一次',
@@ -406,7 +406,7 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
     return {
       ...base, available: true, installedVersion, latestVersion: installedVersion || remoteSha.slice(0, 7),
       updateAvailable: false, remoteSha, localSha, channel: 'version',
-      status: 'latest', code: 'up-to-date',
+      status: 'latest', code: 'up-to-date', ahead: false,
       reason: '已是最新（提交一致）',
     };
   }
@@ -429,17 +429,19 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
   if (!latest) {
     return { ...base, available: false, installedVersion, reason: '拉不到 GitHub 版本（网络或限流）' };
   }
-  const latestVersion = latest.tag.replace(/^v/i, '');
-  const cmp = semverCompare(latestVersion, installedVersion);
-  const hasEvidence = fs.existsSync(path.join(dir, '.installed-manifest.json')) || Boolean(meta);
-  if (cmp > 0 && !hasEvidence) {
-    return {
-      ...base, available: true, installedVersion, latestVersion,
-      updateAvailable: true, status: 'blocked', code: 'evidence-insufficient',
-      blocked: '目录里没有安装清单/安装记录，无法确认归属',
-      reason: `有新版 v${latestVersion}，但这个目录没有安装证据`,
-      hint: '为安全不自动覆盖：请手动下载新版 zip 覆盖一次；装好后新版会自动补登记',
-    };
+  const latestVersion = latest.tag ? String(latest.tag).replace(/^v/i, '') : '';
+  const cmp = latestVersion ? semverCompare(latestVersion, installedVersion) : 0;
+  // 分支版（fork）：上游只是**基线参考**。更新判定只跟本分支自己的 Releases 比；
+  // 上游版本号单独取一次，只用于面板显示，绝不参与大小比较——
+  // 之前拿 2.x 和上游 0.8.x 比，才会出现「本地领先发布」这种没意义的结论（2026-12-12 用户反馈）。
+  const baselineRepo = String(component?.baselineRepo ?? '').trim();
+  const isFork = Boolean(baselineRepo);
+  let baselineVersion = null;
+  if (isFork) {
+    try {
+      const b = (await fetchLatestByRedirect(baselineRepo)) || (await fetchLatestRelease(baselineRepo));
+      baselineVersion = b?.tag ? String(b.tag).replace(/^v/i, '') : null;
+    } catch { /* 基线取不到不影响更新判定 */ }
   }
   return {
     ...base,
@@ -449,13 +451,18 @@ export async function inspectVersionComponent(component, { fetch: doFetch = true
     updateAvailable: cmp > 0,
     status: cmp > 0 ? 'update' : 'latest',
     code: cmp > 0 ? 'new-version' : 'up-to-date',
-    ahead: cmp < 0,
+    ahead: cmp < 0 && !isFork,
+    fork: isFork,
+    baselineRepo: isFork ? baselineRepo : undefined,
+    baselineVersion: baselineVersion ?? undefined,
     versionSource: latest.source ?? '',
     versionStale: latest.stale === true,
     downloadUrl: latest.url,
-    reason: cmp < 0
-      ? `本地 v${installedVersion} 领先发布版 v${latestVersion}（开发副本或已抢先升级）`
-      : '按版本号比对（不依赖 git）',
+    reason: isFork
+      ? (cmp > 0 ? `本分支有新版本 v${latestVersion}` : '按本分支版本号比对（上游只做基线展示）')
+      : (cmp < 0
+        ? `本地 v${installedVersion} 高于远端 v${latestVersion}（开发副本或已抢先升级）`
+        : '按版本号比对（不依赖 git）'),
   };
 }
 

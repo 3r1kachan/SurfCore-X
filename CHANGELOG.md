@@ -7,83 +7,76 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 发布规则见 [docs/guides/VERSIONS.md](docs/guides/VERSIONS.md)。
 
+## [Unreleased]
+
+（暂无）
+
+## [2.1.0] - 2026-12-12
+
+### 新增
+
+- **「QQ 拓展」模块**（`modules/builtin/qq-extra`）：把 QQ 里「除收发消息以外」的功能从主插件分出去——
+  动态（`qzone_list/detail/post/comment/like/delete`）、群管理（禁言/解禁/踢人/改群名片/入群申请/退群）、
+  资料与好友（资料页/签名/名片点赞/好友申请/删好友），共 26 个工具归属到该模块。
+  停用模块后这些工具被 `qq-tool-restrict` 直接拒绝；发/删动态、踢人、禁言、退群等标 `ownerOnly`。
+- **提示词**：QQ 二代预设新增【QQ 拓展：动态与群管理】——明确允许它在没有用户提示时自己发动态
+  （默认每天 1 条、间隔 8 小时，超了就别发），并要求群管理动作必须主人明确说了对象和动作才执行。
+- **测试**：`plugins/surfcore/scripts/test-qq-extra.mjs`（7 项），已加入 contract 层清单。
+
+### 变更
+
+- **设置页壳层重排（并入 6.2astra 的重构）**：横向标签栏换成分组侧栏（角色与互动 / 平台接入 / 运行管理 / 工具与维护），
+  窄宽度（容器 ≤640px）自动切成下拉选择；新增 `89-settings-layout.js` 承载导航、状态头、结构化错误卡和底栏，
+  `90-shell.js` 用 `goTab` 统一切页并把焦点移到页面标题；字段补齐 `label/id` 与 `aria-describedby`，
+  `Section` 改成 `aria-expanded/aria-controls` 的可控折叠。分片数 21 → 22，`client.js` 6836 行。
+- **底栏与网格的三轮事故收尾**：`.qbw-main` 固定为「侧栏 + 内容」两列，`.qbw-body` `flex:1;min-width:0;overflow:auto`
+  自己滚，底栏走正常流；`.qbw-grid` / `.qbw-cols` 加 `align-items:start`，「启动」卡 `gridColumn:1/-1` 独占整行。
+- **护栏**：`split-client-parts.mjs` 检测到手工维护的 `89-settings-layout.js` 直接拒绝执行（退出码 2），
+  避免自动切分把语义分片冲掉。
+- **底栏被裁掉一半（真机复现）**：`.qbw-main` 自己带 `max-height:min(64vh,720px)`，但整张卡没有高度上限，
+  两者相加超过宿主弹窗，底栏被裁。现在高度上限只在 `.qbw-app`（`display:flex;flex-direction:column;max-height:min(70vh,760px)`），
+  `.qbw-main{flex:1 1 auto;min-height:0;overflow:hidden}`、`.qbw-body{min-height:0}` 自滚、`.qbw-foot{flex:0 0 auto}`，
+  并在 `test-client-contract.mjs` 加 6 条断言钉住这套约束。
+
+### 修复
+
+- 桥接「处理群消息出错」的日志改为记录堆栈，便于定位 `Cannot read properties of undefined` 这类注入缺失。
+- **大群仍主动开口（2026-12-12 实测）**：根因是 `bot.getGroupInfo` 取不到成员数时被缓存成 `memberCount: 0`，
+  而 `groupTier` 把 0 当成「小群」，于是大群照样排上主动冒泡。现在：
+  - `groupTier` 对「成员数未知」单独返回 `tier: 'unknown', large: true`（保守按大群处理，`source: 'memberCountUnknown'`）；
+  - `allowsProactiveBubble` 因此默认拒绝；确实是小群的，用 `groupPolicy.overrides["group:<群号>"]="small"` 显式放开；
+  - `scheduleProactiveCheckV2` 跳过时落日志：`[reserved2] 主动机会跳过 <key>：<tier>/<source>（成员 …）`，
+    不再静默。
+- 检查更新文案：分支版改为「本分支版本 ↔ 上游基线（仅参考，不比较）」，不再出现「本地 v2.0.0 领先发布 v0.8.11」。
+  上游版本单独取一次只做展示（`lib/updates.js` 的 `baselineVersion`），`ahead` 只在非分支版生效。
+- 设置页底栏遮住最后一屏：`.qbw-body` 加 `padding-bottom:64px` + `scroll-padding-bottom`，`.qbw-foot` 提 `z-index` 并加背景模糊。
+- 新增门禁测试：`scripts/test-group-policy.mjs`（未知成员数分支）、`plugins/surfcore/scripts/test-proactive-group-gate.mjs`（22 项）、
+  `plugins/surfcore/scripts/test-update-fork-labels.mjs`（8 项）、`plugins/SurfCore-X/scripts/test-update-version-fallback.mjs`（3 项）。
+
 ## [2.0.2] - 2026-12-12
 
 ### 修复
 
-- **装完面板全 404（2.0.1 的致命回归）**：`lib/services/bridge-control.js` 把内核里 `let scheduler = null` 按值注入，
-  又把 null 当「缺依赖」抛错 → `apply()` 在内核第 2377 行中断，**一条路由都没注册**，设置页只剩
-  「正在读取配置…」和「读取 token 额度失败：HTTP 404」。改为传取值函数 `getScheduler` / `getSchedulerStatus`。
-- **`GET /config` 直接 ReferenceError**：`lib/services/config.js` 用了 `readAll()` 却没进依赖表，补齐注入。
+- **大群里不再主动开口**。根因：`scheduleProactiveCheckV2` 只挡 `passiveOnly`、全局空闲、冷却，
+  **没看群规模**；同时唤醒侧 `keyword` / `probability` 两条分支也没有 `large` 判断，
+  大群照样能被它们叫醒。现在：
+  - 新增 `allowsProactiveBubble()`（`src/group-policy.js`）作为唯一判据：私聊永远允许，
+    群只允许小群（`>= largeThreshold` 或近 10 分钟 `>= activeMessageThreshold` 条的群一律不冒泡），
+    想放开大群要显式打开 `socialV2.proactive.allowLargeGroups`；
+  - 排程时与定时器回调里各查一次（等定时器的几小时里群可能变大/回源人数）；
+  - 成员数未知时先 `ensureGroupMeta()` 回源并跳过本轮——宁可不冒泡，也不在大群误开口；
+  - `evaluateWakeTriggerV2` 的关键词、概率分支补上 `!large`，与 `shouldSkipTriggerForTier` 对齐。
+  - 设置页新增「大群也主动搭话」开关（默认关）。
+- **设置页底栏遮住最后一行**：`.qbw-body` 加 `padding-bottom:64px` 与 `scroll-padding-bottom`，
+  底栏加 `z-index:3` + 背景模糊，最后一排按钮不再被「保存 / 撤销改动」压住。
+- 根 `package.json` 版本对齐插件（2.0.0 → 2.0.2）。
 
 ### 测试
 
-- 新增 `plugins/SurfCore-X/scripts/test-apply-wiring.mjs`：mock ctx 跑 `apply()`，再真走 `/overview` `/config`
-  `/token-budget` `/modules` `/characters` `/diagnostics` 六个 GET，要求 200 且响应里没有 `is not defined`。
-  这是补上一处门禁空白：此前 94 个审计脚本全绿，却没有一个调 `apply()`，崩溃一路漏到发布。
-- `scripts/test-audit.mjs` 支持 `plugins/SurfCore-X/scripts/` 下的测试（此前只查根 `scripts/`）。
-## [2.0.1] - 2026-12-12
+- 新增 `plugins/surfcore/scripts/test-proactive-group-gate.mjs`（21 项，contract 层）：
+  私聊/小群放行、大群与高活跃群拦截、`allowLargeGroups` 与 `overrides` 语义、
+  排程器与定时器接线、关键词/概率分支的 `!large`、配置与面板字段一致性。
 
-### 变更
-
-- **发布版不再带 Minecraft 入口**：`minecraft` 模块目录此前就没进仓库，但内核与前端还留着它的门禁、
-  服务总览字段、设置页整块卡（52 行）与标题栏「MC 操控」胶囊。这一版把它们一起剥掉；开发树里仍保留
-  （自用模块，未完成）。剥离由 `_dev/_strip-mc.cjs` 在构建期完成，**每条替换都断言命中**，命中不到直接失败。
-- **`npm run verify` 在发布树里不再误报**：发布树不带 `node_modules`，需要三方包的测试（`test-runtime-entry`、
-  `test-command-spam`）会因 `ERR_MODULE_NOT_FOUND` 失败；现在识别为「跳过」并说明原因，失败清单只留真问题。
-- **文档计数对齐实际**：前端源码 `lib/client/parts/` 是 **21 片**（此前写 22/24 片）、测试 **25 个文件**、
-  contract **21 项**。
-- 测试与 UI 里的 Minecraft 夹具中性化（工具面收窄测试改用 `mcp__demo__` 前缀），不再需要 mc 模块才能跑。
-- **前端分片终于可复现**：新增 `plugins/SurfCore-X/scripts/split-client-parts.mjs`（按 `// ──` 分节、贪心合并 ≤400 行、`TABS` 那片固定叫 `90-shell.js`、写 `manifest.json`、`--check` 模式），
-  发布构建也改用它。此前分片名是手工改的、没有生成脚本，谁重跑一次就会把语义名冲成 `000.js`。
-- **桌宠死代码清零**：删 `PetChatTestCard` 与 `PetTab`（共 233 行），`CompanionTab` 改为静态说明；前端对 `/pet/*` 的调用数为 0。
-  `test-client-contract.mjs` 相应改成「当前契约 + 反向断言」，它现在守的是新架构而不是已删的旧页面。
-- **清单门禁在开发树也能跑**：`scripts/release-manifest.mjs --verify-ref` 遇到 ref 未跟踪 `release/install-manifest.json`
-  （dev 的 `/release/` 被 `.gitignore` 忽略）时退回工作区清单，但**比对基准仍是 ref 的 blob**。
-- `check-kernel-size.mjs` 补上 `applyBody` 白名单项并写清理由（业务 handler 已全部外迁，剩下是服务装配），
-  拆分计划记在 `docs/REFACTOR.md`「未完成」。
-
-## [2.0.0] - 2026-12-12
-
-**大改（按 `docs/REFACTOR.md` 十阶段做完 0–8）。** 这一版是**破坏性**的：内核与桥接的目录全变了，
-插件里的相对路径、自己写的扩展、以及 `config.json` 的形状都要跟着换。升级前请先读
-[`docs/guides/UPGRADE-2.0.md`](docs/guides/UPGRADE-2.0.md)（若尚未生成，以 `docs/REFACTOR.md` 阶段 7 为准）。
-
-### 破坏性变更
-
-- **内核 4392 → 3088 行**：`plugins/surfcore/lib/index.js` 现在是 3088 行（上游 0.8.9 是 4392 行 / 221 KB）。
-  已搬出：语音/B站/陪伴/Minecraft 的 handler → `modules/builtin/*`（1173 行）；配置/概览/群策略/唤醒等 10 个服务域
-  → `lib/services/*`（1080 行）；路由四道闸 → `lib/http/router.js`（49 行）。
-  **未搬**：`handleMemoryCardFull`（2015 行，记忆卡全量渲染）仍在内核里——阶段 2 的「≤300 行」没做到，记录见 `docs/REFACTOR.md` 阶段 2 备注。
-- **桥接拆成一层目录**：`src/bridge.js`（940 KB）→ `src/bridge.js`（22 行入口）+ `src/runtime/{main,helpers}.js`
-  + `src/bridge/` 下 18 个域（incoming / console / deliver / voice / wake / memory / telemetry / admin …）。
-  还按老路径 `require('../src/bridge.js')` 拿 `main()` 的写法仍可用，但**不要**再直接读它里面的函数。
-- **前端源码搬家**：`lib/client.js` 变成构建产物；源码在 `lib/client/parts/`（21 片，每片 ≤400 行），
-  改完必须 `node plugins/surfcore/scripts/build-client.mjs`（或 `--check` 验证）。
-- **配置/状态有版本号**：`config.json` 增 `schemaVersion: 2`、`sessions.json` 增 `version: 2`；
-  首次读取自动迁移并留备份（`state/backups/pre-migrate-*.json`）。手工改过结构的配置可能被清成默认值，迁移会写 warning。
-- **`shared: true`（共享会话）语义固定**：重启不再清 `sessionPolicies`；快照带 `scope`；配额仍按 key 记账。
-
-### 新增
-
-- **模块系统升级**：权限分「能力」（`qq/bili/llm/fs/shell/net`，注入 `ctx.core`）与「标记」（`state/sharedSafe`）；
-  新增 `GET /api/modules/<id>/selfcheck`（9 项检查）；模块可 `ctx.registerTool()` 自带 MCP 工具（经 `mcp-modules` 热刷新）。
-- **测试门禁**：`plugins/surfcore/tests/layers.mjs` 分 `unit / contract / e2e` 三层；`npm test` 按层跑，
-  `npm run verify` 一条命令跑「结构门禁 + 禁止项」；新增 `check-forbidden.mjs`（私有绝对路径、失败提示兜底）。
-- **失败可见**：所有 4xx/5xx 的 `ok:false` 响应由 `lib/http-guard.js` 的 `json()` 统一补 `hint`。
-- **失败提示防呆**：工具名拼错（例如把 `mcp__snowluma__` 写成 `snowluna`）时，拒绝文案会直接给出正确全名。
-
-### 修复
-
-- 设置页「全部参数」有 40 个字段改由 schema 渲染（类型/枚举/单位/提示统一，json/list 字段有校验）。
-- `src/mcp-fs.js` 三个工具描述里写死的本机工作区路径改成 `MCP_FS_WORKDIR` 说明。
-- 发布版生成链路不再丢 `.git`（重建发布树不会产生重复历史）。
-
-### 上游移植（1.1.0 起累计）
-
-群画像 / 短指令过滤 / wake-policy / outbox / model-options / dsh-model-follow / session-map /
-action-planner / context-snapshot / schema-volatile / persona-wake-injection / dsh-health / token-budget
-全部接进本地桥接，14 条上游测试作为契约固定下来。
 ## [1.1.0] - 2026-12-06
 
 **把上游 v0.8.9 搁置的冲突项全部移植进来。** 分 10 批做，每批都跑测试后同步、写 case。

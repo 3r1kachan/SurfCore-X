@@ -356,3 +356,21 @@ $env:SURFCORE_MODULE_VOICE_DISABLED = "1"   # 变量名 = SURFCORE_MODULE_<大�
 | 模块不能凭空给模型加一个 MCP **server** | 一个 server 要在 profile 里注册（`command`/`args`） | `registerTool` 只能往已注册的 `mcp-modules` 里加工具 |
 | 工具表是「插件侧」的真相，模型侧有缓存 | MCP 客户端自己缓存 `tools/list` | 见 §11.3 |
 | 模块配置只能存 `state.json` | 内核不替模块写 `config.json`（避免和用户手改打架） | 想出版本控制就自己拷 `state.json` 里那一段 |
+
+## 13. 例子：QQ 拓展（工具归属型模块）
+
+`modules/builtin/qq-extra/` 是「不实现协议、只做归属」的样板：它没有任何 QQ 协议代码，也不代理消息，
+只在 manifest 里把 26 个 MCP 工具登记成自己的 `tools`，然后靠模块开关 + 白名单生效。
+
+- **归属**：`mcp__social__qzone_*`（动态）、`mcp__social__qq_*`（群信息/群名片/退群/资料/好友/点赞）、
+  `mcp__snowluma__qq_mute_member` / `qq_kick_member` / `qq_handle_join_request` 等（群管理）。
+- **停用即拒**：模块停用后 `state/modules/tools.json` 里这些工具从 allow 变 deny，`qq-tool-restrict`
+  直接拒绝（错误里带模块归属），不是「提示词请求它别用」。
+- **危险动作**：manifest 里标 `ownerOnly: true`（发/删动态、踢人、禁言、改名片、退群、改资料），群友的话触发不了。
+- **软约束**：设置页两组（动态：自主发/每天几条/间隔；群管理：是否允许/是否必须主人要求）只写进提示词，
+  不做运行时拦截——想硬拦截就在 MCP 侧加。
+- **提示词位置**：`dsh/agent-presets/qq-chat-v2/agent.cordis.yml` 的【QQ 拓展：动态与群管理】。
+  改完跑 `node scripts/build-agent-preset-patches.mjs`，再让 profile 重新应用（重启 DSH）。
+- **记账**：`state/qq-extra.json`；`GET /dsh-surfcore/api/qq-extra/status` 看额度，
+  `POST /dsh-surfcore/api/qq-extra/post-log` 由模型发完动态后自己记一笔。它不是平台真实计数，别当账单。
+- **测试**：`plugins/surfcore/scripts/test-qq-extra.mjs`（清单/权限/工具前缀/危险动作标注/配置校验/面板一致/跨天重置）。

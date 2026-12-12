@@ -37,6 +37,20 @@ const lib = path.resolve(here, '..', 'lib');
 const clientPath = path.join(lib, 'client.js');
 const partsDir = path.join(lib, 'client', 'parts');
 const manifestPath = path.join(partsDir, 'manifest.json');
+// 6.2astra 在 2026-12-12 重排过壳层：新分片 89-settings-layout.js 是手工维护的语义片，
+// 本脚本的自动切法不认它 —— 一旦跑起来会把它冲掉、client.js 直接缺组件。
+// 检测到就退出，让改的人手动维护 parts（build-client.mjs 走 manifest，不受影响）。
+{
+  const mp = manifestPath;
+  if (fs.existsSync(mp)) {
+    const files = (JSON.parse(fs.readFileSync(mp, 'utf8')).parts || []).map((p) => p.file);
+    if (files.includes('89-settings-layout.js')) {
+      console.error('检测到手工维护的 89-settings-layout.js：本脚本的自动切分会冲掉语义分片，已拒绝执行。');
+      console.error('改完 client.js 后请手动同步对应 parts，再运行 node scripts/build-client.mjs --check。');
+      process.exit(2);
+    }
+  }
+}
 const check = process.argv.includes('--check');
 
 const lines = fs.readFileSync(clientPath, 'utf8').split('\n');
