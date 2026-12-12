@@ -59,12 +59,24 @@
 **闸门 G5**：`test-modules` 覆盖 shared 模式（改为 `test-module-selfcheck` 的 `sharedEligible()` 行为断言）；内置模块自检项齐全
 
 ### 阶段 6 · 单会话模式适配
-- [ ] 6.1 启动审计加 `sharedMode()` 保护（当前每次重启都清 `sessionPolicies`）
-- [ ] 6.2 快照语义：shared 下 `scope:'shared'`，只给本群未读 + 群画像
-- [ ] 6.3 收尾语义：shared 下不清会话，只清本群未读 + `closedAt`
-- [ ] 6.4 配额/记账：shared 下切全局，UI 文案跟随
-- [ ] 6.5 `docs/guides/SHARED-SESSION.md`
+- [x] 6.1 启动审计加 `sharedMode()` 保护（当前每次重启都清 `sessionPolicies`）
+- [x] 6.2 快照语义：shared 下 `scope:'shared'`，只给本群未读 + 群画像
+- [x] 6.3 收尾语义：shared 下不清会话，只清本群未读 + `closedAt`
+- [x] 6.4 配额/记账：**记账**按 sessionId 天然全局；**配额**（`maxWakesPerDay` 等）有意按 key 保留，UI 文案已说明（见 `docs/guides/SHARED-SESSION.md` §3）
+- [x] 6.5 `docs/guides/SHARED-SESSION.md`
 **闸门 G6**：`shared:true` 连续重启 3 次不掉映射、无 `session-map-duplicate`；`per-key` 模式行为不变
+
+**阶段 6 · 出口（2026-12-12 10:20）**
+
+| 项 | 落点 | 验证 |
+| --- | --- | --- |
+| 审计守卫 | `src/runtime/main.js:1269` 定义 `sharedMode()`、`:1272` 审计分流 | `test-shared-session.mjs` 的 `shared.decl-order` / `shared.audit-unguarded` |
+| 快照 scope | `src/context-snapshot.js:56` 加 `scope`、`:130` 输出 `scope/scopeNote`；`src/bridge/console.js:2177` 传 `sharedMode() ? 'shared' : 'per-key'` | 同测试的 `snapshot.*` 四条（含行为断言） |
+| 收尾不变 | `closeConversationV2`（`src/runtime/main.js:4338`）只碰 `st`，不碰 `state.sessions` | 同测试的 `close.touches-session-map` |
+| 配额口径 | 见 `docs/guides/SHARED-SESSION.md` §3 | 文档 + 代码注释 |
+| 门禁 | `scripts/verify-refactor.mjs` 的 `TESTS` 增到 **20 项** | `测试：20 通过 / 0 失败` |
+
+**下一步（阶段 7）**：`config.json` 加 `schemaVersion` + `lib/config/migrate.js`，见下表。
 
 ### 阶段 7 · 配置与数据迁移
 - [ ] 7.1 `config.json` 加 `schemaVersion` + `lib/config/migrate.js`

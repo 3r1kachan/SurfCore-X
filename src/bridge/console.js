@@ -2178,6 +2178,7 @@ export function createConsoleServer(deps) {
             groupName: groupProfile(key, st).name || '',
             include,
             caps,
+            scope: sharedMode() ? 'shared' : 'per-key',
             afterSeq: Number(url.searchParams.get('afterSeq') ?? 0) || 0,
           });
           sendJson({ ...snapshot, ...(unreadNoticeV2(st) || {}) });

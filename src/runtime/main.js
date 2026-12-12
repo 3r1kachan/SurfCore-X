@@ -1263,8 +1263,13 @@ export async function main() {
   const markReadCalledKeys = new Set();
   const wakeConfigMissCount = new Map();
   const reverse = new Map(); // sessionId -> conv key
+  // 共享会话开关（要在「启动审计」之前就有，否则审计会先把合法共用删掉）：
+  //   per-key 模式：一个 QQ 会话 ↔ 一个 DSH sessionId，共用 sessionId = 配置出错，要修；
+  //   shared 模式：**故意**所有 key 指向同一个 sessionId，审计必须跳过，否则每次重启都把映射删光。
+  const sharedMode = () => cfg.socialV2?.sessions?.shared === true;
   // 启动审计：多个 QQ 会话不能共用同一个 DSH sessionId，否则上下文会串成「一个会话」。
-  const sessionAudit = dedupeSessionMappings(state.sessions);
+  // 共享会话模式下这是正常状态，不审计（阶段 6.1）。
+  const sessionAudit = sharedMode() ? { duplicates: [], removed: [] } : dedupeSessionMappings(state.sessions);
   if (sessionAudit.removed.length) {
     for (const key of sessionAudit.removed) {
       delete state.sessions[key];
@@ -1296,7 +1301,7 @@ export async function main() {
   // state.sessions[key] 仍然照常写（都写同一个 sid），于是忙碌判定/思考强度/token 记账
   // 这些按 sid 的逻辑天然变成全局的。事件回流时「这条 turn 属于哪个 QQ 会话」靠
   // activeKeyBySession 记住（投递前写入），拿不到才退回 reverse 里的最后一个 key。
-  const sharedMode = () => cfg.socialV2?.sessions?.shared === true;
+  // 注意：sharedMode() 已在上面「启动审计」之前定义（审计要跳过共享模式），这里不再重复声明。
   const SHARED_SESSION_PROMISE_KEY = '::shared';
   const activeKeyBySession = new Map(); // sessionId -> 当前正在处理的 QQ key
   function keyForSession(sessionId) {

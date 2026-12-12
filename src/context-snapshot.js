@@ -53,7 +53,7 @@ function messageItem(m, caps) {
  * @param {number} [opts.afterSeq]
  * @param {number} [opts.now]
  */
-export function buildContextSnapshot({ key = '', st = {}, include = null, caps = {}, afterSeq = 0, now = Date.now(), groupName = '' } = {}) {
+export function buildContextSnapshot({ key = '', st = {}, include = null, caps = {}, afterSeq = 0, now = Date.now(), groupName = '', scope = 'per-key' } = {}) {
   const c = {
     unread: clampInt(caps.unread, DEFAULT_SNAPSHOT_CAPS.unread, 1, 100),
     recent: clampInt(caps.recent, DEFAULT_SNAPSHOT_CAPS.recent, 1, 100),
@@ -127,6 +127,12 @@ export function buildContextSnapshot({ key = '', st = {}, include = null, caps =
     snapshotId,
     key,
     groupName,
+    // 快照的作用域：per-key = 本次结果只属于这个群/私聊；shared = 这些 key 共用同一个 DSH 会话，
+    // 眼前的 unread/social 都只来自**本群**，别把它当成「整个共享会话的全局视图」（阶段 6.2）。
+    scope: scope === 'shared' ? 'shared' : 'per-key',
+    scopeNote: scope === 'shared'
+      ? '当前是共享会话模式：所有 QQ 会话共用一个 DSH 会话，但这份快照只包含当前 key 的未读与群画像。'
+      : undefined,
     fetchedAt: now,
     caps: c,
     counts: {

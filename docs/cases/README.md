@@ -1,4 +1,4 @@
-﻿# 案例索引（每次修 bug 都要在这里留一条）
+# 案例索引（每次修 bug 都要在这里留一条）
 
 > 规矩：**修完一个 bug，必须写一份 case 记录并在此登记**（模板见 [`_TEMPLATE.md`](_TEMPLATE.md)）。
 > 目的：下次遇到相似现象能直接搜到「当时怎么定位、怎么修的、怎么验证的」，
@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [阶段 6：共享会话不再每次重启失忆](2026-12-12-refactor-6-shared-session.md) | `sharedMode()` 提到启动审计之前；快照带 `scope`；收尾只碰本 key；配额按 key 保留（记账天然全局） | 待发布 1.2.0 |
 | 2026-12-12 | [refactor-5-selfcheck](2026-12-12-refactor-5-selfcheck.md) | 阶段 5.3/5.4：模块自检端点 + registerTool 契约 |
 | 2026-12-12 | [阶段 4：前端 6889 行切成 21 片语义化源码](2026-12-12-refactor-4-client-parts.md) | `lib/client.js` 是构建产物，源码在 `lib/client/parts/`（21 片 ≤400 行）+ `build-client --check` 门禁 | 待发布 1.2.0 |
 | 2026-12-12 | [阶段 3.5：main() 切出去，闸门 G3 达成](2026-12-12-refactor-3-5-runtime.md) | `bridge.js` 10401→**22 行**；`runtime/helpers.js`(1906) + `runtime/main.js`(8604)；可变绑定不能走 ESM import | 待发布 1.2.0 |

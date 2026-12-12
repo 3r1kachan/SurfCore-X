@@ -74,6 +74,8 @@ const TESTS = fast
       'scripts/test-token-budget.mjs',
       'plugins/surfcore/scripts/test-client-parts.mjs',
       'plugins/surfcore/scripts/test-module-selfcheck.mjs',
+      // 阶段 6：共享会话（一个 DSH 会话服务多个 QQ 群）的审计守卫 / 快照 scope / 解绑契约。
+      'plugins/surfcore/scripts/test-shared-session.mjs',
     ];
 
 let passed = 0;
