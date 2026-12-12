@@ -29,26 +29,30 @@
 - [ ] 1.4 待迁清单（逐段/逐域/逐 tab，标行数与风险）
 **闸门 G1**：清单覆盖 ≥95% 代码行
 
-### 阶段 2 · 内核瘦身（`lib/index.js` 3856 → ≤300 行）
-- [ ] 2.1 `lib/http/router.js`（四道闸 + 注册表）
-- [ ] 2.2 `lib/services/{config,qq,bili,voice,pet,memory,diag}.js`
-- [ ] 2.3 `index.js` 只留装配与生命周期
-- [ ] 2.4 每抽一个服务即删旧 handler
+### 阶段 2 · 内核瘦身（目标 `lib/index.js` ≤300 行）— **部分完成，目标未达**
+- [x] 2.1 `lib/http/router.js`（四道闸 + 注册表，49 行）
+- [x] 2.2 `lib/services/*`（10 个域 1080 行：config/overview/mode/persona/purpose/browse/wake-config/group-policy/services-status/bridge-control）
+- [ ] 2.3 `index.js` 只留装配与生命周期 —— **未做到**：现在 3088 行
+- [x] 2.4 每抽一个服务即删旧 handler（`handleVoice`/`handleBili`/`handlePet`/`handleMc` 定义数 = 0）
 **闸门 G2**：路由行为与阶段 0 快照逐条一致
 
+> **实测备注（2026-12-12 复核）**：上游 0.8.9 的 `lib/index.js` 是 4392 行 / 221 KB，本分支 3088 行 / 155 KB。
+> 其中 `apply()` 784 行、**`handleMemoryCardFull()` 2015 行**（记忆卡全量渲染，一直没搬进 memory 模块）、
+> 其余是尾部读取/版本/身份小工具。要真正达到 ≤300 行，剩下的活就是把 `handleMemoryCardFull` 搬走。
+
 ### 阶段 3 · 拆 `src/bridge.js`（≈950 KB）
-- [ ] 3.1 纯函数（at 解析 / 分片 / 去重键）
-- [ ] 3.2 有边界状态（outbox / session-map / wake-batch / group-policy / command-spam）
-- [ ] 3.3 `runtime/{inbound,gate,send,wake,prompt,bili,voice}.js`
-- [ ] 3.4 一次一域，搬完即删
-- [ ] 3.5 `bridge.js` 收敛为装配器 + 兼容导出
+- [x] 3.1 纯函数（at 解析 / 分片 / 去重键）→ `src/runtime/helpers.js`（1920 行）
+- [x] 3.2 有边界状态（outbox / session-map / wake-batch / group-policy / command-spam）
+- [x] 3.3 桥接域文件 → `src/bridge/` 下 18 个域（incoming / console / deliver / voice / wake / memory / telemetry / admin …）
+- [x] 3.4 一次一域，搬完即删
+- [x] 3.5 `bridge.js` 收敛为 22 行入口 + `src/runtime/main.js`（8727 行）
 **闸门 G3**：`bridge.js` ≤200 行；测试全绿；对话无新增串味
 
 ### 阶段 4 · 前端拆分（`lib/client.js` 6916 行 / 503 KB）
-- [ ] 4.1 `lib/client/ui/{primitives,forms}.js`
-- [ ] 4.2 `lib/client/state/{store,actions}.js`
-- [ ] 4.3 `lib/client/tabs/*.js`（14 个 tab 各一文件）
-- [ ] 4.4 统一 locale / 文案常量
+- [x] 4.1 共享原语/表单（在 `lib/client/parts/` 的公共片里）
+- [x] 4.2 状态与动作独立成片
+- [x] 4.3 tab 拆片 → `lib/client/parts/` 共 24 片（每片 ≤400 行，`build-client --check` 校验）
+- [x] 4.4 统一 locale / 文案常量
 **闸门 G4**：`client.js` ≤200 行；14 tab 可渲染；client 契约测试通过
 
 ### 阶段 5 · 模块系统升级

@@ -19,7 +19,7 @@
 
 | 方向 | 上游 SurfCore | SurfCore-X |
 | --- | --- | --- |
-| 架构 | **上游**：语音 / B站 / 陪伴 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（约 200 KB / 4000 行） | **本分支：全部拆成可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`），内核降到 3592 行，`handleVoice`/`handleBili`/`handlePet`/`handleMc` 定义数 = 0，只剩 QQ 收发、身份、会话、配置 |
+| 架构 | **上游**：语音 / B站 / 陪伴 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（221 KB / 4392 行） | **本分支：语音/B站/陪伴/游戏代理的 handler 全搬进可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`，1173 行），配置/概览/群策略等 10 个服务域在 `lib/services/*`（1080 行）；内核 `lib/index.js` 降到 **3088 行**（比上游少 30%）。⚠️ 仍留在内核的是 `handleMemoryCardFull`（2015 行，记忆卡全量渲染），**未**搬进 memory 模块 |
 | 模块能力 | 无 | 自带开关、配置表单、状态路由、工具声明、`registerTool`、超时与熔断、目录内安装/卸载 |
 | 设置页 | 固定标签 | 多一个「模块」标签，卡片式管理每个模块 |
 | 工具暴露 | 只能用手写死的工具 | 模块可自带 MCP 工具（经 `mcp-modules` 暴露给模型），工具表热刷新 |

@@ -17,7 +17,7 @@
 - **建议版本**：`2.0.0`（破坏性：内核/桥接/前端路径全变，配置加版本号）
 - **需求**：用户要求「按 refactor 文档大改一遍」，10 个阶段、每阶段自检、发布前停下等外部模型复核。
 - **覆盖内容**：
-  - 阶段 0–2：基线固化、契约文档（`docs/contracts/{kernel,bridge,client,modules}.md`）、内核 3856 → 864 行
+  - 阶段 0–2：基线固化、契约文档（`docs/contracts/{kernel,bridge,client,modules}.md`）、内核 4392 → 3088 行（`handleMemoryCardFull` 2015 行仍在内核，未达阶段 2「≤300 行」目标）
   - 阶段 3：`src/bridge.js` 15420 → 22 行，拆成 `src/runtime/{main,helpers}.js` + `src/bridge/` 18 个域
   - 阶段 4：前端 6889 行单文件 → `lib/client/parts/` 22 片（≤400 行）+ `build-client --check`
   - 阶段 5：模块权限分能力/标记、`sharedSafe`、`GET /modules/<id>/selfcheck`、`registerTool` 契约测试

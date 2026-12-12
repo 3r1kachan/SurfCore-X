@@ -1,4 +1,4 @@
-﻿# 更新日志
+# 更新日志
 
 > 说明：本文件是历史记录，正文里的 `SurfCore` 指本分支的前身（上游项目 SurfCore，见 [NOTICE.md](NOTICE.md)）；现名 **SurfCore-X**。
 
@@ -15,8 +15,10 @@
 
 ### 破坏性变更
 
-- **内核只剩装配**：`plugins/surfcore/lib/index.js` 3856 → 864 行；路由闸门抽到 `lib/http/router.js`，
-  旧的服务/扩展/模块处理器按域搬出。
+- **内核 4392 → 3088 行**：`plugins/surfcore/lib/index.js` 现在是 3088 行（上游 0.8.9 是 4392 行 / 221 KB）。
+  已搬出：语音/B站/陪伴/Minecraft 的 handler → `modules/builtin/*`（1173 行）；配置/概览/群策略/唤醒等 10 个服务域
+  → `lib/services/*`（1080 行）；路由四道闸 → `lib/http/router.js`（49 行）。
+  **未搬**：`handleMemoryCardFull`（2015 行，记忆卡全量渲染）仍在内核里——阶段 2 的「≤300 行」没做到，记录见 `docs/REFACTOR.md` 阶段 2 备注。
 - **桥接拆成一层目录**：`src/bridge.js`（940 KB）→ `src/bridge.js`（22 行入口）+ `src/runtime/{main,helpers}.js`
   + `src/bridge/` 下 18 个域（incoming / console / deliver / voice / wake / memory / telemetry / admin …）。
   还按老路径 `require('../src/bridge.js')` 拿 `main()` 的写法仍可用，但**不要**再直接读它里面的函数。
