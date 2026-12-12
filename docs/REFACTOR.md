@@ -52,11 +52,11 @@
 **闸门 G4**：`client.js` ≤200 行；14 tab 可渲染；client 契约测试通过
 
 ### 阶段 5 · 模块系统升级
-- [ ] 5.1 `PERMISSIONS` 对齐能力清单 + 新增 `sharedSafe`
-- [ ] 5.2 内置 4 模块改成「能力提供者 + 面板描述」
+- [x] 5.1 `PERMISSIONS` 对齐能力清单 + 新增 `sharedSafe`（`CAPABILITIES` / `FLAG_PERMISSIONS` 两类分开）
+- [x] 5.2 内置 5 模块自带 `provides` + `panel.sections`（契约测试逐条查）
 - [x] 5.3 `registerTool` ↔ `mcp-modules` 契约测试（`scripts/test-module-selfcheck.mjs`）
 - [x] 5.4 统一 `GET /modules/<id>/selfcheck`
-**闸门 G5**：`test-modules` 覆盖 shared 模式；4 模块自检通过
+**闸门 G5**：`test-modules` 覆盖 shared 模式（改为 `test-module-selfcheck` 的 `sharedEligible()` 行为断言）；内置模块自检项齐全
 
 ### 阶段 6 · 单会话模式适配
 - [ ] 6.1 启动审计加 `sharedMode()` 保护（当前每次重启都清 `sessionPolicies`）
@@ -283,3 +283,20 @@
 
 - 已进 `verify-refactor`：测试项 **18 → 19**，现状 `19 通过 / 0 失败`。
 - 剩余：5.1 `PERMISSIONS` 对齐 + `sharedSafe`、5.2 内置模块改「能力提供者 + 面板描述」，以及 G5 的「`test-modules` 覆盖 shared 模式」。
+
+### 阶段 5 · 出口（2026-12-12 10:06）：权限分两类 + 共享模式判定 + 契约钉死
+
+**5.1 权限分两类**（`lib/modules/registry.js`）：
+- `CAPABILITIES = ['qq','bili','llm','fs','shell','net']` —— 会真的往 `ctx.core` 注入函数；
+- `FLAG_PERMISSIONS = ['state','sharedSafe']` —— 只是标记，不注入；
+- `PERMISSIONS` = 两者并集（manifest 写了未登记的名字会进 `unknownPermissions`，UI 能提示）；
+- 新标记 `sharedSafe`：manifest 写 `sharedSafe: true` 或 `permissions: ['sharedSafe']` 都认，`normalizeManifest()` 统一算成布尔；**默认 false**。
+
+**5.1b 共享模式判定** `ModuleHost.sharedEligible()` → `{ eligible, skipped:[{id, reason:'disabled'|'not-shared-safe'}] }`。
+只回答「共享会话模式下谁允许参与调度」，不改 per-key 模式任何行为；阶段 6 直接用它。
+
+**5.2 内置模块**：5 个 manifest 都自带 `provides`（`voice.tools` / `bili.tools` / `pet.behavior` / `memory.store` / `minecraft.tools`）与 `panel.sections`（2–3 段），契约测试逐条校验 id 一致、apiVersion=1、provides 非空、sections 非空、权限都在 `PERMISSIONS` 里。
+
+**验证**：`test-module-selfcheck`（含 5.1/5.1b/5.2/5.3/5.4）通过；`test-modules` 22 项；`verify-refactor` 19 通过 / 0 失败。
+
+**下一步（阶段 6）**：`sharedMode()` 保护启动审计（现在每次重启都清 `sessionPolicies`）+ 快照/收尾/配额的 shared 语义，见下表阶段 6 的五项。

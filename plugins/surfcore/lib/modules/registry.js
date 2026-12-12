@@ -52,7 +52,14 @@ import {
 
 export const API_VERSION = 1;
 export const MODULE_KINDS = new Set(['plugin', 'bridge']);
-export const PERMISSIONS = new Set(['qq', 'bili', 'llm', 'fs', 'shell', 'net', 'state']);
+export const PERMISSIONS = new Set(['qq', 'bili', 'llm', 'fs', 'shell', 'net', 'state', 'sharedSafe']);
+
+// 权限分两类，别混：
+//   · 能力（capability）= 会给模块注入 ctx.core 上的某一组函数：qq / bili / llm / fs / shell / net
+//   · 标记（flag）= 不影响注入，只影响调度决策：state（能读写自己的数据目录）、sharedSafe（能跑在共享会话模式）
+// scopedCore() 只负责能力那 6 个；`state`/`sharedSafe` 由 host 的其它逻辑读。
+export const CAPABILITIES = Object.freeze(['qq', 'bili', 'llm', 'fs', 'shell', 'net']);
+export const FLAG_PERMISSIONS = Object.freeze(['state', 'sharedSafe']);
 
 const STATE_FILE = path.join(STATE_DIR, 'modules', 'state.json');
 const TOOLS_FILE = path.join(STATE_DIR, 'modules', 'tools.json');
@@ -238,6 +245,9 @@ export class ModuleHost {  /**
       conflicts: Array.isArray(raw.conflicts) ? raw.conflicts.map(String).filter(safeId) : [],
       permissions: permissions.filter((p) => PERMISSIONS.has(p)),
       unknownPermissions: permissions.filter((p) => !PERMISSIONS.has(p)),
+      // 共享会话模式下能不能跑：manifest 显式写 sharedSafe:true，或 permissions 里带了 sharedSafe。
+      // 没声明的模块默认「只在 per-key 模式下跑」——宁可少跑，也不能把别人的群串味。
+      sharedSafe: raw.sharedSafe === true || permissions.includes('sharedSafe'),
       tools: Array.isArray(raw.tools) ? raw.tools.filter((t) => t && typeof t === 'object' && t.name) : [],
       panel: raw.panel && typeof raw.panel === 'object' ? raw.panel : null,
       config: raw.config && typeof raw.config === 'object' ? raw.config : {},
@@ -364,6 +374,27 @@ export class ModuleHost {  /**
 
   isRunning(id) {
     return this.records.get(id)?.running === true;
+  }
+
+  /**
+   * 共享会话模式（一个 DSH 会话服务多个群）下「允许跑」的模块：
+   *   · 必须是启用中（isEnabled）
+   *   · 必须声明了 sharedSafe（默认 false，见 normalizeManifest）
+   * 没声明的模块不是报错，而是**在共享模式下不参与调度**——它仍然可以被显式 start() 起来和调用，
+   * 这样 per-key 模式的行为一个字都不变。
+   */
+  sharedEligible() {
+    const all = this.discover().map((m) => m.id);
+    const eligible = [];
+    const skipped = [];
+    for (const id of all) {
+      const manifest = this.manifestOf(id);
+      if (!manifest) continue;
+      if (!this.isEnabled(id)) { skipped.push({ id, reason: 'disabled' }); continue; }
+      if (manifest.sharedSafe !== true) { skipped.push({ id, reason: 'not-shared-safe' }); continue; }
+      eligible.push(id);
+    }
+    return { eligible, skipped };
   }
 
   /** 依赖检查：返回挡住启用的条目（空数组=可以启用）。 */
@@ -1013,6 +1044,7 @@ export class ModuleHost {  /**
         conflicts: manifest.conflicts,
         permissions: manifest.permissions,
         unknownPermissions: manifest.unknownPermissions,
+        sharedSafe: manifest.sharedSafe,
         tools: manifest.tools.map((t) => ({ name: t.name, ownerOnly: t.ownerOnly === true, description: String(t.description ?? '') })),
         routes: (record?.routes ?? []).map((r) => `${r.method} ${r.path}`),
         topRoutes: (record?.topRoutes ?? []).map((r) => `${r.method} ${r.path}`),
