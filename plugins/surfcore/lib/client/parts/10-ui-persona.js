@@ -1,3 +1,96 @@
+    // ── 人格卡编辑器（嵌在「角色」页里，不再单开「人设」标签）──────────────
+    // 用户反馈「人设 / 角色」两个栏目重复：角色包和人格卡本来就是同一件事的两面。
+    // 现在只有一个「角色」页：上面切角色，下面直接编辑当前角色的人格卡。
+    function PersonaEditor({ busy, setBusy, toast, unified, setUnified }) {
+      const [data, setData] = useState(null);
+      const [tab, setTab] = useState("core");
+      const [scene, setScene] = useState("qq-group");
+      const [draft, setDraft] = useState({ core: "", daily: "", scenes: {} });
+      const [err, setErr] = useState("");
+      const sceneLabels = data?.sceneLabels ?? { "qq-group": "QQ 群聊", "qq-private": "QQ 私聊", bili: "B站", pet: "桌宠" };
+      const load = useCallback(async () => {
+        try {
+          const r = await api("/persona");
+          const layers = r.layers ?? {};
+          setData(r);
+          setDraft({
+            core: layers.core?.text ?? r.text ?? "",
+            daily: layers.daily?.text ?? "",
+            scenes: layers.scenes ?? {},
+          });
+          setErr("");
+        } catch (e) { setErr(e.message); }
+      }, []);
+      useEffect(() => { load(); }, [load]);
+      const current = tab === "core" ? draft.core : tab === "daily" ? draft.daily : (draft.scenes?.[scene]?.text ?? "");
+      const currentPath = tab === "core" ? data?.layers?.core?.path : tab === "daily" ? data?.layers?.daily?.path : data?.layers?.scenes?.[scene]?.path;
+      const setCurrent = (value) => {
+        setDraft((d) => {
+          if (tab === "core") return { ...d, core: value };
+          if (tab === "daily") return { ...d, daily: value };
+          return { ...d, scenes: { ...d.scenes, [scene]: { ...(d.scenes?.[scene] ?? {}), text: value } } };
+        });
+      };
+      const save = async () => {
+        setBusy("persona-save");
+        try {
+          const body = { layer: tab === "scene" ? "scene" : tab, scene: tab === "scene" ? scene : "", text: current };
+          const r = await api("/persona", { method: "POST", body });
+          toast(`✓ 已保存${tab === "core" ? "人格核心" : tab === "daily" ? "人格日常" : `场景：${sceneLabels[scene] || scene}`}（${r.chars} 字）`);
+          await load();
+        } catch (e) { toast(`✗ ${e.message}${e.hint ? `；${e.hint}` : ""}`); } finally { setBusy(""); }
+      };
+      const restore = async (name) => {
+        setBusy("persona-restore");
+        try { await api("/persona", { method: "POST", body: { action: "restore", name } }); toast("✓ 已从备份恢复"); await load(); }
+        catch (e) { toast(`✗ ${e.message}${e.hint ? `；${e.hint}` : ""}`); } finally { setBusy(""); }
+      };
+      const layerLabel = tab === "core" ? "人格核心" : tab === "daily" ? "人格日常" : `场景人格：${sceneLabels[scene] || scene}`;
+      return h("div", null,
+        h("div", { className: "qbw-infobox", style: { borderColor: "#d68910", background: "rgba(214,137,16,.10)" } },
+          h("div", { style: { fontWeight: 700, marginBottom: "4px" } }, "人格卡已分层（本次改动）"),
+          "现在的人格卡拆成三层，全部由你手动编辑，系统不会自动改写：",
+          h("ul", { style: { margin: "4px 0 2px 18px", padding: 0 } },
+            h("li", null, h("b", null, "人格核心"), "：身份、价值观、说话方式、底线；每次必注入，放最前。"),
+            h("li", null, h("b", null, "场景人格"), "：QQ 群聊、QQ 私聊、B站、桌宠分别选择；只注入当前会话的场景。"),
+            h("li", null, h("b", null, "人格日常"), "：近期状态、习惯、心情；放最后，超预算先裁它。")),
+          h("div", { className: "qbw-hint", style: { marginTop: "3px" } },
+            "QQ 群聊/私聊按会话自动选场景；B站/桌宠各用各的。没有填写的层不会注入。保存后下一条 QQ 消息/下一次 B站/桌宠对话生效。")),
+        h("div", { className: "qbw-actions", style: { marginTop: "8px" } },
+          h(Btn, { kind: tab === "core" ? undefined : "qbw-btn2", onClick: () => setTab("core"), disabled: !!busy }, "人格核心"),
+          h(Btn, { kind: tab === "daily" ? undefined : "qbw-btn2", onClick: () => setTab("daily"), disabled: !!busy }, "人格日常"),
+          h(Btn, { kind: tab === "scene" ? undefined : "qbw-btn2", onClick: () => setTab("scene"), disabled: !!busy }, "场景人格")),
+        tab === "scene" ? h("div", { className: "qbw-actions", style: { marginTop: "2px", paddingTop: "2px" } },
+          ...Object.entries(sceneLabels).map(([id, label]) => h(Btn, {
+            key: id, kind: scene === id ? undefined : "qbw-btn3", onClick: () => setScene(id), disabled: !!busy,
+          }, label))) : null,
+        h("div", { className: "qbw-group", style: { marginTop: "8px" } },
+          layerLabel,
+          currentPath ? h("small", null, ` · ${currentPath} · ${current.length} 字`) : null),
+        err ? h("div", { className: "qbw-err" }, err) : null,
+        h("textarea", {
+          className: "qbw-textarea card", value: current, onChange: (e) => setCurrent(e.target.value), spellCheck: false,
+          placeholder: tab === "core" ? "# 角色卡：名字\n\n你是谁、说话方式、价值观、底线…" : tab === "daily" ? "近期状态、习惯、心情、关系温度…（可留空）" : "这个场景下额外的行为方式、称呼、禁忌…（可留空）",
+        }),
+        h("div", { className: "qbw-actions" },
+          h(Btn, { onClick: save, disabled: !!busy }, busy === "persona-save" ? "保存中…" : "保存当前层"),
+          h(Btn, { kind: "qbw-btn2", onClick: load, disabled: !!busy }, "重新读取"),
+          h("span", { className: "qbw-hint" }, "只保存当前选中的层；其它层不动。")),
+        data?.path ? h(Row, {
+          label: "旧人格卡文件（仅兼容）",
+          hint: "角色系统启用时以角色包内的 persona.md 为准；这一栏只给没有角色的旧布局用。",
+        }, h("input", {
+          className: "qbw-input wide",
+          value: unified?.persona?.file ?? "",
+          onChange: (e) => setUnified(["persona", "file"], e.target.value),
+          placeholder: "roles/你的角色.md",
+        })) : null,
+        data?.backups?.length ? h(Section, { title: "人格卡历史备份", note: `${data.backups.length} 份` },
+          data.backups.slice(0, 12).map((b) => h("div", { key: b.name, className: "qbw-item" },
+            h("div", null, h("div", { className: "qbw-label" }, b.name), h("div", { className: "qbw-hint" }, `${fmtBytes(b.bytes)} · ${fmtTime(new Date(b.mtime).toISOString())}`)),
+            h(Btn, { kind: "qbw-btn2", onClick: () => restore(b.name), disabled: !!busy }, "恢复")))) : null);
+    }
+
     // ── 记忆卡（角色的长期记忆）────────────────────────────────────────────
     // 和下面「双向脱敏同步」分开：那边是 QQ⇄B站 搬运，这边是她自己的记忆 +
     // 清晰度 / 遗忘 / 容量规则。容量 80/90/100% 时主界面还会弹窗提醒。
@@ -235,3 +328,69 @@
       if (view === "summary") return summary;
       return h("div", null, summary, details);
     }
+
+    // ── 全量记忆卡（只存档，不参与日常提示词）──────────────────────────────
+    function FullMemoryCardPanel({ reloadKey = 0, busy, toast }) {
+      const [data, setData] = useState(null);
+      const [q, setQ] = useState("");
+      const [err, setErr] = useState("");
+      const [loading, setLoading] = useState(false);
+      const load = useCallback(async (query = "") => {
+        setLoading(true);
+        try {
+          const r = await api(`/memory-card/full?q=${encodeURIComponent(query)}&limit=40`);
+          setData(r);
+          setErr("");
+        } catch (e) { setErr(e.message); } finally { setLoading(false); }
+      }, []);
+      useEffect(() => { load(q); }, [load, reloadKey]);
+      const status = data?.status ?? {};
+      const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString("sv-SE"); } catch { return ""; } };
+      const platformLabel = { qq: "QQ", bili: "B站", shared: "共享" };
+      const search = async () => { await load(q); };
+      return h("div", { className: "qbw-card" },
+        h("div", { className: "qbw-meter-head" },
+          h("div", null,
+            h("b", null, "全量记忆卡（只存档）"),
+            h("span", { className: "qbw-hint" }, "所有记忆永久清晰、不模糊、不遗忘；不参与日常提示词")),
+          h("div", null, h("span", { className: "qbw-chip" }, "未加载到提示词"))),
+        h("div", { className: "qbw-warnbox" },
+          h("b", null, "当前提示词加载的是上面的衰减记忆卡。"),
+          " 这张全量卡只用于「以后回查/召回」：日常 QQ / B站 不会自动带它；需要某段记忆时，用下面的搜索找到原文。"),
+        h("div", { className: "qbw-meter-head", style: { marginTop: "6px" } },
+          h("span", null, `${status.records ?? 0} 条 · ${fmtBytes(status.bytes ?? 0)} / ${status.unlimited ? "不限制" : fmtBytes(status.maxBytes ?? 0)}（${status.percent ?? 0}%）`),
+          h("span", { className: "qbw-hint" },
+            `更新 ${fmtTime(status.updatedAt)} · 最近归档 ${fmtTime(status.lastArchiveAt)}`)),
+        status.level >= 1 ? h("div", { className: "qbw-warnbox" },
+          `全量卡已达到软上限的 ${status.percent}%。它不会自动删除或压缩；建议导出 / 备份，或把更早的档案移到外部存储。`) : null,
+        data?.corrupt ? h("div", { className: "qbw-dangerbox" }, "全量卡文件损坏过，已自动备份原始文件并新建空卡；请到备份目录检查。") : null,
+        h("div", { className: "qbw-search" },
+          h("input", {
+            className: "qbw-input", placeholder: "按关键词搜索全量记忆（例如：第一次、难过、B站、某个群友）",
+            value: q, onChange: (e) => setQ(e.target.value),
+            onKeyDown: (e) => { if (e.key === "Enter") search(); },
+          }),
+          h(Btn, { onClick: search, disabled: loading || !!busy }, loading ? "搜索中…" : "搜索"),
+          h(Btn, { kind: "qbw-btn2", onClick: () => { setQ(""); load(""); }, disabled: loading || !!busy }, "显示最近")),
+        err ? h("div", { className: "qbw-err" }, err) : null,
+        h("div", { className: "qbw-group" }, data?.query ? `搜索结果（${data.records?.length ?? 0} 条）` : "最近归档（40 条）",
+          h("small", null, data?.query ? `关键词：${data.query}` : "按时间倒序")),
+        (data?.records ?? []).length ? (data.records.map((record) => h("div", { key: record.id, className: "qbw-rec" },
+          h("div", null,
+            h("div", { className: "qbw-rec-title" },
+              h("span", { className: "qbw-chip on" }, "清晰"),
+              h("span", { className: "qbw-chip" }, platformLabel[record.platform] ?? record.platform),
+              record.isSelf ? h("span", { className: "qbw-chip" }, "她自己说的") : null,
+              ` 重要 ${record.importance}`,
+              record.matchScore ? h("span", { className: "qbw-chip warn" }, `匹配 ${record.matchScore}`) : null),
+            h("div", { className: "qbw-rec-text" }, `${fmtDate(record.date)} · ${record.title || ""}`),
+            h("div", { className: "qbw-rec-text" }, record.text),
+            record.botReply ? h("div", { className: "qbw-rec-text" }, `她回：${record.botReply}`) : null),
+          h("div", { className: "qbw-rec-actions" },
+            h("span", { className: "qbw-hint" }, record.archivedAt ? `归档 ${fmtDate(record.archivedAt)}` : ""))))) : h("div", { className: "qbw-hint" }, "（没有匹配的全量记忆）"),
+        h(Section, { title: "全量卡原文（memory-card-full.md）", note: `${data?.markdownChars ?? 0} 字`, defaultOpen: false },
+          h("div", { className: "qbw-scroll" }, h("pre", null, data?.markdownPreview || "（还没有归档）"))),
+        h("div", { className: "qbw-hint" }, `文件：${data?.paths?.markdown ?? ""} · 这张卡没有 prompt 注入文件，所以不会被自动加载。`));
+    }
+
+    // ── 记忆 ────────────────────────────────────────────────────────────────

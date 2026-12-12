@@ -200,7 +200,39 @@
 
 测试口径：新增 `scripts/_bridge-source.mjs`（`bridgeSource()` 拼 `bridge.js` + `runtime/*.js` + `bridge/*.js`），12 个源码断言脚本改用它，从此断言与拆分解耦。
 
-### 下一步（阶段 4 第一刀）
-- 前端 `plugins/SurfCore-X/lib/client.js` 8229 行 → `lib/client/index.js` + `lib/client/ui/*`（通用组件）+ `lib/client/state/*`（配置读写）+ `lib/client/tabs/*`（14 个 tab 各一文件）。
-- 判据：`client.js` ≤200 行；14 个 tab 全部能渲染（点一遍）；`verify-refactor` 17/17；`node --check` 全绿。
+### 阶段 4 · 进度（2026-12-12 09:45）：先给单文件装上「可拆」的地基
+
+**约束**：DSH 的客户端模块加载器只加载 `exports["./client"]` 指向的**单个文件**，`require` 只解析宿主声明的 external（`react` 等），**不支持相对路径**（`docs/HANDOFF.md:2429` 早有记录）。因此不能像后端那样直接拆成多文件模块。
+
+**做法**：源码按 `──` 分节切成 47 段 → `plugins/SurfCore-X/lib/client/parts/NNN.js`（不含 import/export，同一作用域片段）+ `parts/manifest.json`（顺序）；`scripts/build-client.mjs` 按 manifest 拼回 `lib/client.js`。
+
+- `node scripts/build-client.mjs` 重建；`--check` 只校验不写（CI 门禁用）。
+- 已接线进 `scripts/verify-refactor.mjs`：新增「前端构建一致性」门禁，parts 与 client.js 不一致直接失败。
+- `verify-refactor` 的语法门禁跳过 `lib/client/parts/`（片段单独 check 必然报 `Unexpected end of input`）。
+- 发布版特殊：`_make-publish.mjs` 会做几处「还原性编辑」（去掉 mc tab、改副标题），这些改动只落在 `client.js` 上，会让 parts 脱节 → 收尾按发布版 `client.js` **重新切片**，保证发布树内部自洽。
+
+**闸门 G4 的重新定义**（原定义「client.js ≤200 行」在单文件约束下不可达）：
+- `lib/client/parts/` 每片 ≤ 400 行；
+- `build-client --check` 必须一致；
+- 14 个 tab 全可渲染。
+
+### 下一步（阶段 4 第二刀）
+- 把 47 片按 tab 归并成 16 片左右（`00-core` / `10-ui-*` / `20-tab-*` / `90-shell`），每片 ≤400 行；
+- 合并时只做「相邻片段拼接」，不重写代码，保证 `--check` 前后 `client.js` 字节不变（先验证等价，再考虑真重构）；
+- 之后才是把 tab 内部的状态读写抽成 `parts/10-api.js` 的纯函数。
+
+### 阶段 4 · 第二刀（2026-12-12 09:53）：21 片、语义名、字节不变
+
+- 合并脚本 `_dev/_coalesce-client-parts.cjs`：细片 → **cap=400 行**，切点优先落在「空行 + 下一行缩进 ≤4」处（语句边界），退化任意空行，最后硬切。产物 **21 片，最大 400 / 最小 200 行**，拼接与 `client.js` **字节一致**（sha `80ca7cb7aa1a`）。
+- 分片改成语义名（顺序由 `manifest.json` 决定，与文件名排序无关）：
+  `00-core-base` / `01-ui-widgets` / `02-ui-allowlist` / `03-ui-fields` / `04-ui-schedule` / `05-ui-updater` / `06-ui-fishguard` / `07-ui-pet-test` / `08-ui-fishguard-status` / `09-ui-pref-weights` / `10-ui-persona` / `11-ui-voice` / `12-ui-voice-2` / `13-ui-memory` / `14-ui-align` / `15-ui-diagnostics` / `16-ui-tokens` / `17-ui-pet` / `18-ui-modules` / `19-ui-statusbar` / `90-shell`。
+- `parts/README.md` 自动生成（片 / 行数 / 起始分节），并写明「`client.js` 是构建产物，不要手改」。
+- 发布链补齐：`_make-publish.mjs` 收尾调 `_split-client-parts.cjs` → `_coalesce-client-parts.cjs` → `_rename-client-parts.cjs`，发布树内也是 21 片语义名 + `--check` 通过（发布版 6888 行）。
+- 验证：`verify-refactor` **17 通过 / 0 失败**、内部体积门禁通过、前端一致性通过；主仓库与 dev 一致（主仓库旧数字名分片已清理）。
+
+### 下一步（阶段 4 第三刀）
+- 把 `19-ui-statusbar` / `90-shell` 里的 `useState` 大对象抽成 `parts/10-api.js` 的纯函数（只做「读请求 + 归一化」，不碰 UI）；
+- 逐个 tab 做「渲染函数与数据获取分离」，每刀都保持 `build-client --check` 通过 + `verify-refactor` 17 项全绿；
+- 全部做完再回填 G4 的第三条「14 个 tab 可渲染」的静态证据（tab 表与分支一一对应）。
+
 

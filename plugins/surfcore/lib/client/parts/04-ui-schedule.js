@@ -1,3 +1,60 @@
+    // ── 作息窗口编辑器 ──────────────────────────────────────────────────────
+    const NUMS = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫"];
+    function WindowsEditor({ value, onChange }) {
+      const list = Array.isArray(value) ? value : [];
+      const upd = (i, patch) => onChange(list.map((w, j) => (j === i ? { ...w, ...patch } : w)));
+      const del = (i) => onChange(list.filter((_, j) => j !== i));
+      const add = () => onChange([...list, { start: "20:00", end: "22:00", wakes: 1 }]);
+      return h("div", null,
+        list.length === 0 ? h("div", { className: "qbw-warnbox" }, "没有窗口 = 永远不醒；至少加一个。") : null,
+        h("div", { className: "qbw-list" }, list.map((w, i) => h("div", { className: "qbw-item", key: i },
+          h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+            h("span", { className: "qbw-hint", style: { minWidth: "18px" } }, NUMS[i] ?? String(i + 1)),
+            h("input", { className: "qbw-input", style: { width: "90px", minWidth: "90px" }, value: w.start ?? "", onChange: (e) => upd(i, { start: e.target.value }) }),
+            h("span", { className: "qbw-hint" }, "–"),
+            h("input", { className: "qbw-input", style: { width: "90px", minWidth: "90px" }, value: w.end ?? "", onChange: (e) => upd(i, { end: e.target.value }) }),
+            h("span", { className: "qbw-hint" }, "醒来"),
+            h("input", { className: "qbw-input", style: { width: "64px", minWidth: "64px" }, type: "number", min: 1, max: 12, value: w.wakes ?? 1, onChange: (e) => upd(i, { wakes: Number(e.target.value) || 1 }) }),
+            h("span", { className: "qbw-hint" }, "次")),
+          h(Btn, { kind: "qbw-btn2", disabled: list.length <= 1, onClick: () => del(i), title: list.length <= 1 ? "至少保留一个窗口；要换时间直接改" : "删掉这个窗口" }, "×")))),
+        h("div", { style: { marginTop: "8px" } },
+          h(Btn, { kind: "qbw-btn2", onClick: add }, "+ 添加窗口"),
+          h("span", { className: "qbw-hint", style: { marginLeft: "8px" } }, "至少保留一个窗口；最后一个的 × 会置灰，想换时段直接改时间")));
+    }
+
+    // ── 全部参数：把任意配置扁平化 ──────────────────────────────────────────
+    function flatten(value, prefix = []) {
+      const out = [];
+      if (value == null || typeof value !== "object") {
+        out.push({ path: prefix, value });
+        return out;
+      }
+      if (Array.isArray(value)) {
+        out.push({ path: prefix, value });
+        return out;
+      }
+      for (const [key, item] of Object.entries(value)) {
+        out.push(...flatten(item, [...prefix, key]));
+      }
+      return out;
+    }
+    function inferKind(value) {
+      if (typeof value === "boolean") return "switch";
+      if (typeof value === "number") return "number";
+      if (Array.isArray(value)) return value.every((v) => typeof v === "string") ? "list" : "json";
+      if (value && typeof value === "object") return "json";
+      if (typeof value === "string" && value.length > 160) return "textarea";
+      return "text";
+    }
+    function flattenFields(cfg) {
+      return flatten(cfg).filter((item) => item.path.length > 0).map((item) => ({
+        path: item.path,
+        label: labelize(item.path.join(".")),
+        kind: inferKind(item.value),
+        value: item.value,
+      }));
+    }
+
     // ── 概览 ────────────────────────────────────────────────────────────────
     function UpdatesModal({ status, onClose, onDone, toast }) {
       const pending = Array.isArray(status?.pending) ? status.pending : [];
@@ -218,3 +275,9 @@
       const platformStart = overview?.platformStart ?? {};
       const qqStart = platformStart.qq !== false;
       const biliStart = platformStart.bili !== false;
+      // ── 一键启动 / 停止（QQ+B站+桌宠+语音）────────────────────────────
+      const launch = overview?.launch ?? {};
+      const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, pet: false, voice: false });
+      const [voiceBranch, setVoiceBranch] = useState("voice-local");
+      const [launchResult, setLaunchResult] = useState(null);
+      const [launchErr, setLaunchErr] = useState(null);

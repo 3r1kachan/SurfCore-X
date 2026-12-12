@@ -1,3 +1,130 @@
+        h("div", { style: { marginTop: "10px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px" } },
+          h("div", { style: { fontSize: "13px", fontWeight: 600 } }, "下载链路"),
+          h("div", { style: { fontSize: "12px", opacity: 0.75, marginTop: "2px" } },
+            "官方源慢或连不上时换镜像。内容都有 sha256 校验，镜像方看不到你的会话，但能看到你下了什么。"),
+          h("div", { style: { display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" } },
+            ...[
+              { id: "", label: "官方（GitHub）" },
+              { id: "https://ghfast.top", label: "镜像 · ghfast" },
+              { id: "https://gh-proxy.com", label: "镜像 · gh-proxy" },
+              { id: "https://ghproxy.net", label: "镜像 · ghproxy" },
+            ].map((opt) => h(Btn, {
+              key: opt.id || "official",
+              kind: mirror === opt.id ? "qbw-btn" : "qbw-btn2",
+              onClick: () => setMirror(opt.id),
+            }, (mirror === opt.id ? "● " : "") + opt.label))),
+          h("div", { style: { fontSize: "12px", opacity: 0.65, marginTop: "6px" } },
+            mirror ? `当前：${mirror}（下载时会拼在原地址前面）` : "当前：官方源；分卷下载默认 3 路并发")),
+        h("div", { style: { marginTop: "10px", padding: "10px 12px", border: "1px solid var(--dsw-alias-border-l2)", borderRadius: "10px" } },
+          h("div", { style: { fontSize: "13px", fontWeight: 600 } }, "安装目录"),
+          h("div", { style: { fontSize: "12px", opacity: 0.75, marginTop: "2px" } },
+            "默认在 ~/.dsh/surfcore/state/voice-packs；磁盘紧张或用户目录只读时改到这里。改完要重启桥接，已装的包请手动移动过去。安装依赖默认走清华源（可用 SURFCORE_PIP_INDEX 覆盖）。"),
+          h("div", { style: { display: "flex", gap: "8px", marginTop: "8px", flexWrap: "wrap" } },
+            h("input", { className: "qbw-input", value: dirInput, placeholder: packsDir || "D:/voice-packs", style: { flex: "1 1 320px" }, onChange: (e) => setDirInput(e.target.value) }),
+            h(Browse, { mode: "dir", title: "选择语音包安装目录", onPick: (v) => setDirInput(v) }),
+            h(Btn, { kind: "qbw-btn2", onClick: async () => {
+              const next = String(dirInput || "").trim();
+              if (!next) { toast("✗ 目录不能为空"); return; }
+              if (!/^[A-Za-z]:/.test(next) && !next.startsWith("/")) { toast("✗ 请填绝对路径，例如 D:/voice-packs"); return; }
+              try {
+                await api("/config", { method: "POST", body: { qq: { voicePacks: { dir: next.split(String.fromCharCode(92)).join("/") } } } });
+                toast("✓ 已保存；重启桥接后生效（已装的包请先移动到新目录）");
+                await load();
+              } catch (e) { toast(`✗ ${e.message}`); }
+            } }, "保存路径")),
+          h("div", { style: { fontSize: "12px", opacity: 0.65, marginTop: "6px" } }, "当前生效：", h("code", null, packsDir || "（读不到）"))),
+        h("div", { className: "qbw-hint", style: { marginTop: "10px" } },
+          "⚠️ 改完语音总开关 / TTS / 发语音工具后，需要重启 DSH：工具列表在 MCP 进程启动时就固定了，不重启她还会说“没有语音入口”。"),
+
+        cloud && cloud.installed ? h(CloudForm, { toast }) : null,
+
+        importPick ? h("div", { className: "qbw-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) setImportPick(null); } },
+          h("div", { className: "qbw-modal" },
+            h("h3", null, "确认导入离线包"),
+            h("div", { style: { fontSize: "13px", lineHeight: "1.8" } },
+              h("div", null, "类型：", h("b", null, importPick.id === "voice-local" ? "本地语音包（voice-local）" : "云端语音包（voice-cloud）")),
+              h("div", null, "来源：", h("code", null, importPick.info.sourceDir)),
+              h("div", null, "目标：", h("code", null, importPick.info.targetDir || "标准安装目录")),
+              h("div", null, "大小：", fmt(importPick.info.sizeBytes)),
+              h("div", null, "版本：", importPick.info.version || "—"),
+              h("div", null, "完整性：", importPick.info.verified ? "manifest 已校验" : "未验证（没有 manifest 或未声明哈希）")),
+            (importPick.info.warnings || []).length
+              ? h("div", { className: "qbw-hint", style: { marginTop: "8px" } },
+                (importPick.info.warnings || []).map((w, i) => h("div", { key: i }, "⚠️ ", w.message, w.hint ? ` ${w.hint}` : "")))
+              : null,
+            h("div", { className: "qbw-actions" },
+              h(Btn, { kind: "qbw-btn2", onClick: () => setImportPick(null) }, "取消"),
+              h(Btn, { onClick: () => submitImport(!importPick.info.verified) },
+                importPick.info.verified ? "开始导入" : "仍要导入（未验证）")))
+        ) : null,
+
+        importErr ? h(ErrorModal, {
+          title: "离线包导入失败",
+          message: [
+            importErr.code ? `错误代码：${importErr.code}` : "",
+            importErr.error || "导入失败",
+            (importErr.missing || []).length ? `缺失：${importErr.missing.join("、")}` : "",
+          ].filter(Boolean).join("；"),
+          hint: importErr.hint || "重新选择目录；如果包不完整，重新下载后再导入。",
+          actions: [
+            importErr.id ? {
+              label: "重新选择目录",
+              onClick: () => { const id = importErr.id; setImportErr(null); startImportFlow(id); },
+            } : null,
+            importErr.id && importErr.code === "IMPORT_TARGET_RUNNING" ? {
+              label: "先停止语音包",
+              onClick: async () => {
+                try {
+                  await api("/voice/packs/stop", { method: "POST", body: { id: importErr.id } });
+                  const id = importErr.id; setImportErr(null); startImportFlow(id);
+                } catch (e) { if (toast) toast(`✗ ${e.message}`); }
+              },
+            } : null,
+          ].filter(Boolean),
+          onClose: () => setImportErr(null),
+        }) : null,
+
+        importDone ? h("div", { className: "qbw-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) setImportDone(null); } },
+          h("div", { className: "qbw-modal" },
+            h("h3", null, "已导入，尚未验证运行"),
+            h("div", { style: { fontSize: "13px", lineHeight: "1.8" } },
+              h("div", null, "目标：", h("code", null, importDone.targetDir || "")),
+              importDone.sourceDir ? h("div", null, "源文件夹仍保留：", h("code", null, importDone.sourceDir)) : null,
+              importDone.backupDir ? h("div", null, "旧包备份：", h("code", null, importDone.backupDir)) : null,
+              h("div", null, "完整性：", importDone.verified ? "manifest 已校验" : "未验证")),
+            h("div", { className: "qbw-hint", style: { marginTop: "8px" } },
+              "文件已导入；语音服务能否正常出声还没有验证。请点「启动语音包」后再试一条语音；有旧包备份时，确认新包可用前不要删除。"),
+            h("div", { className: "qbw-actions" },
+              h(Btn, { onClick: async () => { setImportDone(null); await act(importDone.id, "start"); } }, "启动语音包"),
+              importDone.sourceDir && !importDone.alreadyInPlace
+                ? h(Btn, { kind: "qbw-btn2", onClick: () => removeImportedSource(importDone.id, importDone.sourceDir) }, "删除源文件夹")
+                : null,
+              importDone.backupDir
+                ? h(Btn, { kind: "qbw-btn2", onClick: () => removeImportBackup(importDone.id, importDone.backupDir) }, "删除旧备份")
+                : null,
+              h(Btn, { kind: "qbw-btn2", onClick: () => setImportDone(null) }, "关闭")))
+        ) : null,
+
+        rules ? h("div", { style: { marginTop: "16px", paddingTop: "12px", borderTop: "1px solid var(--dsw-alias-border-l2)" } },
+          h("strong", null, "触发规则"),
+          h("div", { style: { display: "flex", gap: "10px", alignItems: "center", marginTop: "8px", flexWrap: "wrap", fontSize: "13px" } },
+            "允许谁触发",
+            h("select", { value: rules.triggerWho, onChange: (e) => setRules({ ...rules, triggerWho: e.target.value }), style: { width: "180px" } },
+              h("option", { value: "owner" }, "仅主人（推荐）"),
+              h("option", { value: "anyone" }, "任何人"),
+              h("option", { value: "list" }, "指定成员"))),
+          h("div", { style: { display: "flex", gap: "10px", alignItems: "center", marginTop: "8px", flexWrap: "wrap", fontSize: "13px" } },
+            "频率上限",
+            h("input", { type: "number", min: 1, max: 60, value: rules.maxPerMinute, onChange: (e) => setRules({ ...rules, maxPerMinute: Number(e.target.value) }), style: { width: "70px" } }), "条/分钟",
+            h("input", { type: "number", min: 1, max: 600, value: rules.maxPerHour, onChange: (e) => setRules({ ...rules, maxPerHour: Number(e.target.value) }), style: { width: "70px" } }), "条/小时"),
+          h("label", { style: { display: "flex", gap: "6px", alignItems: "center", marginTop: "8px", fontSize: "13px" } },
+            h("input", { type: "checkbox", checked: !!rules.aiEnabled, onChange: (e) => setRules({ ...rules, aiEnabled: e.target.checked }) }),
+            "允许 AI 主动发语音（默认关；关着只有你手动试发才出声）"),
+          h("div", { style: { marginTop: "8px" } }, h(Btn, { onClick: saveRules }, "保存触发规则")),
+          h("div", { style: { fontSize: "12px", opacity: 0.7, marginTop: "6px" } },
+            "仅主人可触发：群聊里最后一条消息必须是你发的（5 分钟内），且一条消息最多换一条语音。")) : null);
+    }
+
     // ── 一级记忆：对人的印象（每次聊天强制读取，永不淡忘）──────────────────
     function ImpressionsPanel({ busy, setBusy, toast }) {
       const LEVELS = [{"key":"close","label":"亲近","max":10,"maxChars":300},{"key":"familiar","label":"熟悉","max":50,"maxChars":150},{"key":"acquaintance","label":"认识","max":60,"maxChars":60},{"key":"known","label":"知道","max":60,"maxChars":40}];
