@@ -216,8 +216,7 @@
         if (tab === "qq") return h(QQTab, { cfg: qq, set: setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab });
         if (tab === "bili") return h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload });
         if (tab === "tokens") return h(TokenTab, { budget, limits: limitDraft, onChange: setLimitDraft, disabled: !!busy, alertedToday: tokenAlerted, onSave: () => save(false), busy, toast: notify });
-        if (tab === "mc") return h(McTab, { toast: notify });
-        if (tab === "wake") return h(WakeTab, { toast: notify });
+            if (tab === "wake") return h(WakeTab, { toast: notify });
       if (tab === "voice") return h(VoiceTab, { toast: notify });
         if (tab === "tools") return h(ToolsTab, {});
         if (tab === "modules") return h(ModulesTab, { toast: notify, busy, setBusy });

@@ -56,6 +56,8 @@ import { createGateEventStore } from './gate-events.js';
 import { normalizeAllowlist, pickBacklogSessions } from './allowlist.js';
 import { pickPeerAlias, buildPeerAliasTag } from './callname.js';
 import { evaluateWakeBudget, evaluateOutbound, localDayStart } from './token-guard.js';
+// 阶段 7：状态文件版本迁移（只做加法 + 形状守卫）。
+import { migrateState } from '../../../plugins/SurfCore-X/lib/config/migrate.js';
 import {
   blockMessage, evaluateBudget, localDayKey, readBudget, readDailyUsage,
 } from './token-budget.js';
@@ -1400,6 +1402,21 @@ export function loadState() {
   }
   if (loaded && loaded.sessions && typeof loaded.sessions === 'object') state = loaded;
   else state = { sessions: {} };
+  // 阶段 7：状态文件版本迁移（只做加法 + 形状守卫）。真的迁过才备份并回写，
+  // 写盘失败就只按迁移后的内存结果跑（不能因为迁移让桥接起不来）。
+  const migration = migrateState(state);
+  if (migration.applied.length) {
+    state = migration.state;
+    try {
+      if (fs.existsSync(STATE_FILE)) {
+        fs.copyFileSync(STATE_FILE, `${STATE_FILE}.bak-migrate-${Date.now()}`);
+      }
+      saveState();
+      log(`[migrate] sessions.json 已迁移 v${migration.from} → v${migration.to}（${migration.applied.join(', ')}）${migration.warnings.length ? `；${migration.warnings.join('；')}` : ''}`);
+    } catch (error) {
+      log(`⚠️ [migrate] 状态迁移写盘失败（本次仍按迁移后结果运行）：${error?.message ?? error}`);
+    }
+  }
   if (!state.sessionPolicies || typeof state.sessionPolicies !== 'object' || Array.isArray(state.sessionPolicies)) state.sessionPolicies = {};
   // 策略签名在磁盘上一直是 JSON 字符串（见 sessionPolicy()），isCurrentSession 用严格相等比较它。
   // 万一文件被手工改成数组形态，比较会永远不相等 → 所有会话被判「权限变了」而退役重建、上下文全丢。

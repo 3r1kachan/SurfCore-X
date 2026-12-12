@@ -220,3 +220,64 @@
         }),
         dirty && !disabled ? h(Btn, { kind: "qbw-btn2", onClick: commit, disabled: !!busy }, "保存") : null);
     }
+
+﻿// ── 配置字段 schema（「全部参数」表单的唯一真相）─────────────────────────────
+//
+// 为什么要有它：以前「全部参数」把 config 直接 flatten 出来，靠**值**猜控件
+// （布尔→开关、数字→数字框、长字符串→文本域），label 是把 key 美化一下就完事。
+// 结果是：`socialV2.voice.maxChars` 显示成「Max Chars」、`minWakeGapMs` 不告诉你单位是毫秒、
+// `dsh.baseUrl` 也不提示这是网关地址；用户改错了没有任何提示。
+//
+// 现在：路径 → { label, hint, kind, unit, advanced }。没有登记的字段仍然按值猜（向后兼容），
+// 但常用字段有了人话名字、单位与一句说明。
+//
+// 约束：这个文件是 `lib/client.js` 的**一段源码**（由 build-client 按 manifest 拼接），
+// 所以不许写 import/export，只放常量与纯函数；每个条目都必须是字面量，方便 grep。
+const CONFIG_FIELD_SCHEMA = {
+  "schemaVersion": { label: "配置版本", kind: "number", hint: "迁移用；一般不用改", advanced: true },
+  "dsh.baseUrl": { label: "DSH 网关地址", hint: "桥接按这个地址找 DSH；端口会漂移，改了要重启 QQ 桥接" },
+  "dsh.sessionId": { label: "DSH 会话 ID", hint: "留空 = 自动发现", advanced: true },
+  "dsh.followDefaultModel": { label: "跟随 DSH 默认模型", kind: "switch", hint: "关掉就用下面指定的模型" },
+  "dsh.provider": { label: "模型服务商", advanced: true },
+  "dsh.model": { label: "模型名", advanced: true },
+  "admin.qq": { label: "管理员 QQ", hint: "主人号；审批、关停、白名单都认它" },
+  "admin.mid": { label: "管理员 B站 UID", hint: "B 站侧的主人身份" },
+  "admin.name": { label: "管理员称呼" },
+  "allow.groups": { label: "群白名单", kind: "list", hint: "留空 = 不限制（allowAllWhenEmpty）" },
+  "allow.private": { label: "私聊白名单", kind: "list", hint: "留空 = 所有私聊都放行" },
+  "socialV2.enabled": { label: "启用 QQ 社交（V2）", kind: "switch" },
+  "socialV2.ignoreSpamCommands": { label: "忽略刷屏短指令", kind: "switch", hint: "打开后非主人连发 # 短指令不会唤醒她" },
+  "socialV2.sessions.shared": { label: "共享会话", kind: "switch", hint: "所有群共用一个 DSH 会话；开了会串味，介意就关" },
+  "socialV2.snapshot.unread": { label: "快照·未读上限", kind: "number", unit: "条" },
+  "socialV2.snapshot.recent": { label: "快照·最近消息上限", kind: "number", unit: "条" },
+  "socialV2.snapshot.textChars": { label: "快照·单条字数上限", kind: "number", unit: "字" },
+  "socialV2.wake.maxWakesPerDay": { label: "每日自动唤醒上限", kind: "number", unit: "次", hint: "只限自动唤醒；@ / 叫名字 / 提问绕过它" },
+  "socialV2.wake.privateMaxWakesPerDay": { label: "私聊每日唤醒上限", kind: "number", unit: "次" },
+  "socialV2.wake.minWakeGapMs": { label: "两次唤醒最小间隔", kind: "number", unit: "毫秒" },
+  "socialV2.voice.enabled": { label: "启用语音", kind: "switch" },
+  "socialV2.voice.engine": { label: "语音引擎", kind: "select", options: ["edge", "breeze"], hint: "edge = 在线；breeze = 本地" },
+  "socialV2.voice.maxChars": { label: "单条语音字数上限", kind: "number", unit: "字" },
+  "socialV2.voice.speed": { label: "语速", kind: "number", unit: "%" },
+  "socialV2.voice.autoPlay": { label: "收到就自动播", kind: "switch", advanced: true },
+  "socialV2.closure.enabled": { label: "启用对话收尾判断", kind: "switch" },
+  "socialV2.closure.cooldownMinutes": { label: "收尾冷却", kind: "number", unit: "分钟" },
+  "socialV2.greetings.enabled": { label: "启用问候（早安/晚安）", kind: "switch" },
+  "socialV2.purpose.enabled": { label: "启用目的机制", kind: "switch", hint: "她会自己决定要不要找你说话" },
+  "pet.enabled": { label: "启用桌宠", kind: "switch" },
+  "pet.proactive": { label: "桌宠主动开口", kind: "switch" },
+  "bili.enabled": { label: "启用 B站", kind: "switch" },
+  "bili.autoSync": { label: "B站记忆自动同步", kind: "switch" },
+  "bili.commentLimit": { label: "B站每日评论上限", kind: "number", unit: "条" },
+  "memoryCard.enabled": { label: "启用记忆卡", kind: "switch" },
+  "memoryCard.maxItems": { label: "记忆卡条目上限", kind: "number", unit: "条" },
+  "limits.maxDailyCostCNY": { label: "每日花费上限", kind: "number", unit: "元", hint: "超了就停手；0 = 不限" },
+  "limits.maxOutboundPerTurn": { label: "单回合最多发几条", kind: "number", unit: "条" },
+  "modules.enabled": { label: "模块开关表", kind: "json", hint: "键是模块 id，值是布尔；也可以在「模块」页点开关" },
+  "modules.config": { label: "模块配置表", kind: "json", hint: "每个模块的配置；建议在「模块」页里改" },
+};
+
+/** 取某个路径的 schema；没有登记就返回 null（调用方回退到按值猜）。 */
+function configFieldSchema(pathStr) {
+  if (!pathStr || typeof pathStr !== "string") return null;
+  return CONFIG_FIELD_SCHEMA[pathStr] ?? null;
+}

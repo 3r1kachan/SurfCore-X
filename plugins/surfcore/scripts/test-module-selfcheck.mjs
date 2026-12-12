@@ -21,6 +21,8 @@ const ROOT = path.resolve(PLUGIN, '..', '..');
 
 const fails = [];
 const fail = (code, error, hint) => fails.push({ code, error, hint });
+// 插件目录在发布树里叫 surfcore，所以用相对 HERE 的路径，别写死目录名。
+const PLUGIN_REL = path.relative(ROOT, PLUGIN).split(path.sep).join('/');
 const read = (rel) => {
   const abs = path.join(ROOT, rel);
   if (!fs.existsSync(abs)) return null;
@@ -32,9 +34,9 @@ const need = (text, re, code, error, hint) => {
 };
 
 // ── 5.3 registerTool ↔ mcp-modules ──────────────────────────────
-const registry = read('plugins/SurfCore-X/lib/modules/registry.js');
+const registry = read(`${PLUGIN_REL}/lib/modules/registry.js`);
 const mcpModules = read('src/mcp-modules.js');
-const kernel = read('plugins/SurfCore-X/lib/index.js');
+const kernel = read(`${PLUGIN_REL}/lib/index.js`);
 
 if (registry == null) fail('files.registry-missing', '找不到 lib/modules/registry.js', '确认插件目录名（SurfCore-X）');
 if (mcpModules == null) fail('files.mcp-missing', '找不到 src/mcp-modules.js', 'MCP 侧文件被删了？看 docs/guides/MODULES.md §模块自带工具');

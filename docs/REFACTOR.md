@@ -79,10 +79,22 @@
 **下一步（阶段 7）**：`config.json` 加 `schemaVersion` + `lib/config/migrate.js`，见下表。
 
 ### 阶段 7 · 配置与数据迁移
-- [ ] 7.1 `config.json` 加 `schemaVersion` + `lib/config/migrate.js`
-- [ ] 7.2 `state/*.json` 加 `version`，首读升级并备份
-- [ ] 7.3 「全部参数」改 schema 驱动动态表单
+- [x] 7.1 `config.json` 加 `schemaVersion` + `lib/config/migrate.js`
+- [x] 7.2 `state/*.json` 加 `version`，首读升级并备份
+- [x] 7.3 「全部参数」改 schema 驱动动态表单
 **闸门 G7**：旧配置/旧 state 各跑一次迁移，数据无损
+
+**阶段 7 · 出口（2026-12-12 10:30）**
+
+| 项 | 落点 | 验证 |
+| --- | --- | --- |
+| config 版本与迁移 | 新文件 `plugins/SurfCore-X/lib/config/migrate.js`（`CONFIG_SCHEMA_VERSION = 2`、`migrateConfig`、`configVersionOf`）；hook 在 `plugins/SurfCore-X/lib/store.js` 的 `readUnified()`（只在 `applied.length` 时 `backupFile(file,'pre-migrate')` + `writeJsonAtomic`，失败只记日志不影响读取） | `test-config-migrate.mjs` 的 `config.*` 六条 |
+| state 版本与迁移 | `STATE_SCHEMA_VERSION = 2`、`migrateState`（形状守卫：`sessions`/`sessionPolicies`/`socialV2` 必须是对象，`wakeTimes`/`unread`/`recent` 必须是数组，非对象条目丢弃并告警）；hook 在 `src/runtime/helpers.js` 的 `loadState()`（迁过才 `copyFileSync` 备份 + `saveState()`） | 同测试的 `state.*` 五条 |
+| 「全部参数」schema | 新分片 `lib/client/parts/02c-config-schema.js`（`CONFIG_FIELD_SCHEMA`，40 条：dsh/admin/allow/socialV2/limits/modules），`04-ui-schedule.js` 的 `flattenFields` 先查 `configFieldSchema(pathStr)` 再回退按值猜，`14-ui-align.js` 渲染优先显示 schema 的 hint/unit | 同测试的 `schema.*` 四条 + `build-client --check` |
+| 幂等 | 再读一次不产生第二次备份/回写 | `store.rewrote-again` |
+| 门禁 | `scripts/verify-refactor.mjs` 的 `TESTS` 增到 **21 项** | `测试：21 通过 / 0 失败` |
+
+**下一步（阶段 8）**：测试分三层（`unit/` `contract/` `e2e/`）+ `npm run verify` + 禁止项静态检查。
 
 ### 阶段 8 · 测试与质量门
 - [ ] 8.1 测试分三层：`unit/` `contract/` `e2e/`

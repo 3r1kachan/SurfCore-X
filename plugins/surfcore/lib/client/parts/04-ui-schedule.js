@@ -47,12 +47,21 @@
       return "text";
     }
     function flattenFields(cfg) {
-      return flatten(cfg).filter((item) => item.path.length > 0).map((item) => ({
-        path: item.path,
-        label: labelize(item.path.join(".")),
-        kind: inferKind(item.value),
-        value: item.value,
-      }));
+      return flatten(cfg).filter((item) => item.path.length > 0).map((item) => {
+        const pathStr = item.path.join(".");
+        // 阶段 7.3：先查 schema（人话名字 / 控件 / 单位 / 说明），查不到再按值猜。
+        const schema = configFieldSchema(pathStr);
+        return {
+          path: item.path,
+          label: schema?.label || labelize(pathStr),
+          kind: schema?.kind || inferKind(item.value),
+          options: schema?.options ?? null,
+          hint: schema?.hint || "",
+          unit: schema?.unit || "",
+          advanced: schema?.advanced === true,
+          value: item.value,
+        };
+      });
     }
 
     // ── 概览 ────────────────────────────────────────────────────────────────

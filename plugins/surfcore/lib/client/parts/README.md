@@ -15,9 +15,9 @@ node scripts/build-client.mjs --check   # 只校验（verify-refactor 会跑）
 | --- | --- | --- |
 | `00-core-base.js` | 275 |  |
 | `01-ui-widgets.js` | 322 |  |
-| `02-ui-allowlist.js` | 223 |  |
+| `02-ui-allowlist.js` | 284 |  |
 | `03-ui-fields.js` | 378 |  |
-| `04-ui-schedule.js` | 283 |  |
+| `04-ui-schedule.js` | 292 |  |
 | `05-ui-updater.js` | 400 |  |
 | `06-ui-fishguard.js` | 392 |  |
 | `07-ui-pet-test.js` | 330 |  |
@@ -27,10 +27,10 @@ node scripts/build-client.mjs --check   # 只校验（verify-refactor 会跑）
 | `11-ui-voice.js` | 381 |  |
 | `12-ui-voice-2.js` | 381 |  |
 | `13-ui-memory.js` | 329 |  |
-| `14-ui-align.js` | 266 |  |
+| `14-ui-align.js` | 267 |  |
 | `15-ui-diagnostics.js` | 342 |  |
 | `16-ui-tokens.js` | 277 |  |
 | `17-ui-pet.js` | 391 |  |
 | `18-ui-modules.js` | 323 |  |
 | `19-ui-statusbar.js` | 200 |  |
-| `90-shell.js` | 321 |  |
+| `90-shell.js` | 320 |  |

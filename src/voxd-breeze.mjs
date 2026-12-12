@@ -60,7 +60,7 @@ const DEFAULTS = {
 // 角色名 → 预置音色。她自己的名字默认给机灵版；「迷糊」给迷糊版。
 const CHARACTER_VOICE = {
   大肥鱼: DEFAULT_VOICE,
-  SurfCore-X: DEFAULT_VOICE,
+  'SurfCore-X': DEFAULT_VOICE,
   机灵: DEFAULT_VOICE,
   机灵版: DEFAULT_VOICE,
   大肥鱼机灵版: DEFAULT_VOICE,

@@ -256,7 +256,8 @@
         groups.length === 0 ? h("div", { className: "qbw-hint" }, "没有匹配项") : groups.map(([group, list]) => h(Section, { key: group, title: group, note: `${list.length} 项`, defaultOpen: Boolean(query.trim()) || groups.length < 8 },
           list.map((f) => h(Field, {
             key: f.path.join("."),
-            f: { ...f, hint: f.path.join(".") },
+            // 阶段 7.3：schema 给了 hint/unit 就优先用，没给才退回「把路径当提示」。
+            f: { ...f, hint: f.hint || [f.unit ? `单位：${f.unit}` : "", f.path.join(".")].filter(Boolean).join(" · ") },
             value: getPath(current, f.path),
             onChange: (v) => setter(f.path, v),
           })))),

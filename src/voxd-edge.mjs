@@ -34,7 +34,7 @@ const PROXY = argOf('proxy', '');
 // 角色名 → edge 音色。她自己的名字给一个年轻女声；别的名字按需加。
 const CHARACTER_VOICE = {
   大肥鱼: 'zh-CN-XiaoyiNeural',
-  SurfCore-X: 'zh-CN-XiaoyiNeural',
+  'SurfCore-X': 'zh-CN-XiaoyiNeural',
   默认: 'zh-CN-XiaoxiaoNeural',
 };
 const DEFAULT_VOICE = argOf('voice', 'zh-CN-XiaoyiNeural');

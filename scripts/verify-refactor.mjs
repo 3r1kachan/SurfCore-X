@@ -6,11 +6,16 @@
  *  - 测试：上游移植 15 条 + 模块 2 条（--fast 时只跑模块 2 条）
  * 退出码 0 = 全绿。
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join, relative, extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const ROOT = process.cwd();
+// 插件目录在仓库里叫 SurfCore-X，在发布树里叫 surfcore（发布版保留原名以兼容 121 处相对引用）。
+const PLUGIN_DIR_ABS = ['SurfCore-X', 'surfcore']
+  .map((name) => join(ROOT, 'plugins', name))
+  .find((dir) => existsSync(join(dir, 'scripts', 'build-client.mjs')))
+  || join(ROOT, 'plugins', 'SurfCore-X');
 const SKIP = new Set(['node_modules', '.git', 'state', 'backup', 'logs', 'audio', 'tmp', 'release', 'dist', '.npm-cache', '_backups', '__pycache__']);
 const fast = process.argv.includes('--fast');
 
@@ -76,6 +81,8 @@ const TESTS = fast
       'plugins/surfcore/scripts/test-module-selfcheck.mjs',
       // 阶段 6：共享会话（一个 DSH 会话服务多个 QQ 群）的审计守卫 / 快照 scope / 解绑契约。
       'plugins/surfcore/scripts/test-shared-session.mjs',
+      // 阶段 7：配置 schemaVersion 迁移 + state version 迁移 + 「全部参数」schema 表单。
+      'plugins/surfcore/scripts/test-config-migrate.mjs',
     ];
 
 let passed = 0;
@@ -118,7 +125,7 @@ try {
 let clientOk = true;
 try {
   execFileSync(process.execPath, ['scripts/build-client.mjs', '--check'], {
-    cwd: join(ROOT, 'plugins', 'SurfCore-X'),
+    cwd: PLUGIN_DIR_ABS,
     stdio: 'pipe',
   });
   console.log('前端构建一致性：client.js 与 parts 一致');

@@ -12,7 +12,7 @@
     },
     {
       "file": "02-ui-allowlist.js",
-      "lines": 223
+      "lines": 284
     },
     {
       "file": "03-ui-fields.js",
@@ -20,7 +20,7 @@
     },
     {
       "file": "04-ui-schedule.js",
-      "lines": 283
+      "lines": 292
     },
     {
       "file": "05-ui-updater.js",
@@ -60,7 +60,7 @@
     },
     {
       "file": "14-ui-align.js",
-      "lines": 266
+      "lines": 267
     },
     {
       "file": "15-ui-diagnostics.js",
@@ -84,7 +84,7 @@
     },
     {
       "file": "90-shell.js",
-      "lines": 321
+      "lines": 320
     }
   ]
 }

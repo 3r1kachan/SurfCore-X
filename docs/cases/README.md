@@ -6,6 +6,7 @@
 
 | 日期 | 案例 | 一句话 | 版本 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [阶段 7：配置/状态有了版本号，迁移只跑一次](2026-12-12-refactor-7-config-migrate.md) | `config.json` 加 `schemaVersion`、`sessions.json` 加 `version`，首读迁移 + 备份 + 幂等；「全部参数」改 schema 表单（40 条登记） | 待发布 1.2.0 |
 | 2026-12-12 | [阶段 6：共享会话不再每次重启失忆](2026-12-12-refactor-6-shared-session.md) | `sharedMode()` 提到启动审计之前；快照带 `scope`；收尾只碰本 key；配额按 key 保留（记账天然全局） | 待发布 1.2.0 |
 | 2026-12-12 | [refactor-5-selfcheck](2026-12-12-refactor-5-selfcheck.md) | 阶段 5.3/5.4：模块自检端点 + registerTool 契约 |
 | 2026-12-12 | [阶段 4：前端 6889 行切成 21 片语义化源码](2026-12-12-refactor-4-client-parts.md) | `lib/client.js` 是构建产物，源码在 `lib/client/parts/`（21 片 ≤400 行）+ `build-client --check` 门禁 | 待发布 1.2.0 |

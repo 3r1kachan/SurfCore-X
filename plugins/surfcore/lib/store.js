@@ -23,6 +23,20 @@ import { DEFAULT_QQ_FISH_GUARD, normalizeQqFishGuard } from '../../../src/fish-g
 import { adminFromSources, normalizeAdmin } from '../../../src/admin-identity.js';
 import { DEFAULT_MEMORY_CARD_CONFIG, normalizeMemoryCardConfig } from '../../../src/memory-card.js?rev=20261025-pet-memory2';
 import { normalizeCardMode } from '../../../src/share-mode.js';
+import { migrateConfig } from './config/migrate.js';
+
+// 迁移日志只报一次（readUnified 会被每个请求调用，不能刷屏）。
+const loggedOnce = new Set();
+function pluginLogOnce(message) {
+  if (loggedOnce.has(message)) return;
+  loggedOnce.add(message);
+  try {
+    const file = path.join(DSH_HOME, 'surfcore', 'plugin.log');
+    fs.appendFileSync(file, `[${new Date().toISOString()}] [migrate] ${message}\n`);
+  } catch {
+    /* 日志写不进去就算了，不能因为日志影响配置读取 */
+  }
+}
 
 export const MASK = '********';
 
@@ -327,9 +341,21 @@ export function platformStartsFrom(user = {}) {
 
 export function readUnified() {
   const user = readJson(UNIFIED_FILE, {}) ?? {};
-  const config = deepMerge(DEFAULT_UNIFIED, user);
+  // 阶段 7：旧配置在这里补版本号与结构（只做加法），并且**只在真的迁了**才回写。
+  // 回写前备份：用户手工改过很多轮，出问题要能一眼退回去。
+  const migration = migrateConfig(user);
+  const config = deepMerge(DEFAULT_UNIFIED, migration.config);
   config.platforms = isPlainObject(config.platforms) ? config.platforms : {};
-  config.platforms.start = platformStartsFrom(user);
+  config.platforms.start = platformStartsFrom(migration.config);
+  if (migration.applied.length) {
+    try {
+      backupFile(UNIFIED_FILE, 'pre-migrate');
+      writeJsonAtomic(UNIFIED_FILE, migration.config);
+      pluginLogOnce(`配置已迁移 v${migration.from} → v${migration.to}（${migration.applied.join(', ')}）`);
+    } catch (error) {
+      pluginLogOnce(`配置迁移写盘失败（本次仍按迁移后结果运行）：${error?.message ?? error}`);
+    }
+  }
   return {
     config,
     hasUserFile: Object.keys(user).length > 0,
