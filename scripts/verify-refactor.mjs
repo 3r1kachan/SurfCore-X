@@ -18,7 +18,9 @@ function walk(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (SKIP.has(e.name)) continue;
     const p = join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
+    // 前端源码分片是「同一作用域的片段」，单独 node --check 必然报「Unexpected end of input」，
+    // 它们的一致性由 build-client.mjs --check 保证，不走语法门禁。
+    if (e.isDirectory()) { if (e.name === 'parts' && p.includes(join('lib', 'client'))) continue; walk(p, out); }
     else out.push(p);
   }
   return out;
@@ -108,7 +110,22 @@ try {
   console.log('内核体积门禁：未通过');
 }
 
+// 前端构建一致性门禁（阶段 4 出口判据）：lib/client.js 必须等于 parts 的拼接结果
+let clientOk = true;
+try {
+  execFileSync(process.execPath, ['scripts/build-client.mjs', '--check'], {
+    cwd: join(ROOT, 'plugins', 'SurfCore-X'),
+    stdio: 'pipe',
+  });
+  console.log('前端构建一致性：client.js 与 parts 一致');
+} catch (e) {
+  clientOk = false;
+  const out = String(e.stderr || e.stdout || '').split('\n').filter((l) => l.trim()).slice(0, 3);
+  problems.push(...out.map((l) => '前端构建 :: ' + l.trim().slice(0, 200)));
+  console.log('前端构建一致性：不一致（先跑 node plugins/SurfCore-X/scripts/build-client.mjs）');
+}
+
 console.log(`测试：${passed} 通过 / ${failed.length} 失败`);
 for (const p of problems.slice(0, 25)) console.log('  - ' + p);
 if (failed.length) console.log('失败清单：' + failed.join(', '));
-process.exit(bad === 0 && sizeOk && failed.length === 0 ? 0 : 1);
+process.exit(bad === 0 && sizeOk && clientOk && failed.length === 0 ? 0 : 1);

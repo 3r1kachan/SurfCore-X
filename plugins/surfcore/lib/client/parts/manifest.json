@@ -1,0 +1,287 @@
+{
+ "source": "lib/client.js",
+ "parts": [
+  {
+   "file": "000.js",
+   "from": 1,
+   "to": 202,
+   "lines": 202
+  },
+  {
+   "file": "001.js",
+   "from": 203,
+   "to": 275,
+   "lines": 73
+  },
+  {
+   "file": "002.js",
+   "from": 276,
+   "to": 440,
+   "lines": 165
+  },
+  {
+   "file": "003.js",
+   "from": 441,
+   "to": 597,
+   "lines": 157
+  },
+  {
+   "file": "004.js",
+   "from": 598,
+   "to": 699,
+   "lines": 102
+  },
+  {
+   "file": "005.js",
+   "from": 700,
+   "to": 770,
+   "lines": 71
+  },
+  {
+   "file": "006.js",
+   "from": 771,
+   "to": 798,
+   "lines": 28
+  },
+  {
+   "file": "007.js",
+   "from": 799,
+   "to": 820,
+   "lines": 22
+  },
+  {
+   "file": "008.js",
+   "from": 821,
+   "to": 1198,
+   "lines": 378
+  },
+  {
+   "file": "009.js",
+   "from": 1199,
+   "to": 1222,
+   "lines": 24
+  },
+  {
+   "file": "010.js",
+   "from": 1223,
+   "to": 1255,
+   "lines": 33
+  },
+  {
+   "file": "011.js",
+   "from": 1256,
+   "to": 1475,
+   "lines": 220
+  },
+  {
+   "file": "012.js",
+   "from": 1476,
+   "to": 1481,
+   "lines": 6
+  },
+  {
+   "file": "013.js",
+   "from": 1482,
+   "to": 2010,
+   "lines": 529
+  },
+  {
+   "file": "014.js",
+   "from": 2011,
+   "to": 2059,
+   "lines": 49
+  },
+  {
+   "file": "015.js",
+   "from": 2060,
+   "to": 2269,
+   "lines": 210
+  },
+  {
+   "file": "016.js",
+   "from": 2270,
+   "to": 2273,
+   "lines": 4
+  },
+  {
+   "file": "017.js",
+   "from": 2274,
+   "to": 2332,
+   "lines": 59
+  },
+  {
+   "file": "018.js",
+   "from": 2333,
+   "to": 2389,
+   "lines": 57
+  },
+  {
+   "file": "019.js",
+   "from": 2390,
+   "to": 2525,
+   "lines": 136
+  },
+  {
+   "file": "020.js",
+   "from": 2526,
+   "to": 2526,
+   "lines": 1
+  },
+  {
+   "file": "021.js",
+   "from": 2527,
+   "to": 2555,
+   "lines": 29
+  },
+  {
+   "file": "022.js",
+   "from": 2556,
+   "to": 2603,
+   "lines": 48
+  },
+  {
+   "file": "023.js",
+   "from": 2604,
+   "to": 2708,
+   "lines": 105
+  },
+  {
+   "file": "024.js",
+   "from": 2709,
+   "to": 2815,
+   "lines": 107
+  },
+  {
+   "file": "025.js",
+   "from": 2816,
+   "to": 2944,
+   "lines": 129
+  },
+  {
+   "file": "026.js",
+   "from": 2945,
+   "to": 3280,
+   "lines": 336
+  },
+  {
+   "file": "027.js",
+   "from": 3281,
+   "to": 3373,
+   "lines": 93
+  },
+  {
+   "file": "028.js",
+   "from": 3374,
+   "to": 3611,
+   "lines": 238
+  },
+  {
+   "file": "029.js",
+   "from": 3612,
+   "to": 3675,
+   "lines": 64
+  },
+  {
+   "file": "030.js",
+   "from": 3676,
+   "to": 3677,
+   "lines": 2
+  },
+  {
+   "file": "031.js",
+   "from": 3678,
+   "to": 4566,
+   "lines": 889
+  },
+  {
+   "file": "032.js",
+   "from": 4567,
+   "to": 4768,
+   "lines": 202
+  },
+  {
+   "file": "033.js",
+   "from": 4769,
+   "to": 4901,
+   "lines": 133
+  },
+  {
+   "file": "034.js",
+   "from": 4902,
+   "to": 4965,
+   "lines": 64
+  },
+  {
+   "file": "035.js",
+   "from": 4966,
+   "to": 5034,
+   "lines": 69
+  },
+  {
+   "file": "036.js",
+   "from": 5035,
+   "to": 5254,
+   "lines": 220
+  },
+  {
+   "file": "037.js",
+   "from": 5255,
+   "to": 5376,
+   "lines": 122
+  },
+  {
+   "file": "038.js",
+   "from": 5377,
+   "to": 5653,
+   "lines": 277
+  },
+  {
+   "file": "039.js",
+   "from": 5654,
+   "to": 5800,
+   "lines": 147
+  },
+  {
+   "file": "040.js",
+   "from": 5801,
+   "to": 5840,
+   "lines": 40
+  },
+  {
+   "file": "041.js",
+   "from": 5841,
+   "to": 5891,
+   "lines": 51
+  },
+  {
+   "file": "042.js",
+   "from": 5892,
+   "to": 6043,
+   "lines": 152
+  },
+  {
+   "file": "043.js",
+   "from": 6044,
+   "to": 6044,
+   "lines": 1
+  },
+  {
+   "file": "044.js",
+   "from": 6045,
+   "to": 6485,
+   "lines": 441
+  },
+  {
+   "file": "045.js",
+   "from": 6486,
+   "to": 6567,
+   "lines": 82
+  },
+  {
+   "file": "046.js",
+   "from": 6568,
+   "to": 6888,
+   "lines": 321
+  }
+ ]
+}
