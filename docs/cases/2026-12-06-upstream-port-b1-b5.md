@@ -1,7 +1,7 @@
 # 上游移植 B1–B5：把 v0.8.9 的判定/出站/快照接进 bridge
 
 - 日期：2026-12-06
-- 范围：`<仓库根>`（已同步）、副本 `<工作区>\_dev\surfcore`
+- 范围：`D:\SurfCore-X\surfcore`（已同步）、副本 `E:\项目（DeepSeek Harness）\001\_dev\surfcore`
 - 上游基准：`%TEMP%\sfc-gh\up\surfcore-0.8.9`
 
 ## 1. 现象

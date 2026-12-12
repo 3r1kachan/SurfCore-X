@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hasStrictDirectUnread, isHardDirectWakeReason } from '../src/wake-policy.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 assert.equal(isHardDirectWakeReason('atMention'), true);
 assert.equal(isHardDirectWakeReason('nameMention'), true);
@@ -21,7 +22,7 @@ assert.equal(hasStrictDirectUnread([{ isOwner: true, text: '在吗' }], { selfNi
 assert.equal(hasStrictDirectUnread([{ quoteTargetIsSelf: true, text: '这个呢' }], { selfNickname: '小咪' }), true);
 assert.equal(hasStrictDirectUnread([{ isSelf: true, text: '小咪' }], { selfNickname: '小咪' }), false);
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = bridgeSource();
 assert.ok(bridge.includes('hasStrictDirectUnread(st.unread'), 'bridge 必须用严格 direct unread');
 assert.ok(bridge.includes('function isSmallGroupDirectWake'), '小群必须保留积极 direct');
 assert.ok(bridge.includes('groupProfileNow.large'), '大群必须走严格 direct');

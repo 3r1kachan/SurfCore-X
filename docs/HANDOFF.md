@@ -1528,7 +1528,7 @@
    （旧 seen 只读日记 18 个 BV；`commented-videos.md` 根本不存在）。改前 feed 输出的 6 条里
    有 3 条是当天刚看过的。
 2. **只盯着一两个偏好**：`prefs.slice(0, 6)` 静默截断；用户的 10 个偏好里前 6 个全是
-   AI/DeepSeek 变体，`示例账号`/`AI` 等根本没被搜；而 `DeepSeek/Deepseek/deepseek` 在同一标题上
+   AI/DeepSeek 变体，`大肥鱼`/`AI` 等根本没被搜；而 `DeepSeek/Deepseek/deepseek` 在同一标题上
    各加一次分，叠成 3 倍。
 3. **同一天永远同一批**：每个词固定 `page: 1` + `click/pubdate` 两种排序。
 
@@ -1578,7 +1578,7 @@
   `feed` / `prefs scan` 是子进程，改动即时生效；存权重走已有 `/config` 路由，也不需要重启。
 - 重启后需要再点一次「一键抓取」做真机端到端确认（网络源 history/favorites 已在库函数层验证过）。
 - 偏好仍是全局（不随角色切换）——`CHARACTER_PERSONA.md` 的已知边界不变。
-- 用户当前的 10 个偏好语义上全是 AI/示例账号；想让她看杂一点，需要用户自己：
+- 用户当前的 10 个偏好语义上全是 AI/大肥鱼；想让她看杂一点，需要用户自己：
   ① 把 `AI` 的权重调低（比如 0.5）② 用「一键抓取」把 `游戏/手书/AMV` 等加进「爱看」。
   这一步只能用户自己决定，代码不该替 TA 改口味。
 
@@ -1805,7 +1805,7 @@
   `comment.mjs --auto` 和 `fish-guard like` 都会调用 `recordFishGuardCheck()` 记下
   `flooded / 鱼楼层 / 鱼账号 / 占比 / 样本 / 鱼名 / 聚拢目标 / 可点赞数`，**鱼太多没发也会记**。
   B站 状态卡下半段新增「最近鱼群检查」；真实记录已产生：
-  `BV1jhn16GEcv · 鱼楼层15 · 鱼账号14 · 38% · 样本40 · 聚拢示例UP主 · 可点赞4`（`ui-bili-fishguard.png`）。
+  `BV1jhn16GEcv · 鱼楼层15 · 鱼账号14 · 38% · 样本40 · 聚拢小叮当的大肥鱼 · 可点赞4`（`ui-bili-fishguard.png`）。
 - **鱼群识别放宽（用户定）**：发送者名字**只要包含「肥鱼」**（位置不限，如「肥鱼观察员」）就算；
   另外**最后一个字是「鱼」**也算（咸鱼/摸鱼/鱿鱼…）。
   `nameSuffixes` 默认 `肥鱼,fish,鱼`，新增 `nameContains:['肥鱼']`；**群名判断仍只用 肥鱼/fish**，不连带放宽。
@@ -1840,7 +1840,7 @@
 - **B站 点赞历史（2026-10-23 用户要求）**：成功点赞写 `fish-guard.json.likeLog`
   （`uname/BV/评论摘要/rpid/时间/楼层或楼中楼`，最多 300 条）；`fishGuardStateSummary` 返回
   `likeHistory`，B站 状态卡新增「点赞历史」。旧 `liked` 只有 rpid 的条目显示 legacy；
-  现有真实点赞已回填 `示例UP主 / BV1jhn16GEcv`（PITFALLS #42，截图 `ui-bili-fishguard.png`）。
+  现有真实点赞已回填 `沉圻PhiLia的蓝色大肥鱼 / BV1jhn16GEcv`（PITFALLS #42，截图 `ui-bili-fishguard.png`）。
 - **Token 防爆破（2026-10-23 用户要求）**：新增 `socialV2.tokenGuard`；
   单会话每天唤醒上限（群 20 / 私聊 10）、两次苏醒至少 2 分钟、每次醒来最多发 8 条、
   被 @/引用/叫到/拍一拍可越过 2 分钟间隔立即醒（每日次数/花费仍生效）；近 24h 花费上限 ¥8；
@@ -1902,10 +1902,10 @@
   `GET /bili/fish-guard` 返回 `checkCount:1`、`fishTopLevel:15 / fishMids:14 / fishRatio:0.375 / totalSample:40 / gather / likeTargets:4`；
 - 放宽规则真机（同一视频）：旧规则 `15 条鱼 / 14 个账号 / 38%` →
   加「最后一个字是鱼」`16 / 15 / 40%`（新认出「莱弗里安家今天的鱼」）→
-  再加「名字包含肥鱼」**`21 / 20 / 52.5%`**（新认出「示例账号小汐」「超级示例账号开喽」「无敌示例账号女仆」等）；
+  再加「名字包含肥鱼」**`21 / 20 / 52.5%`**（新认出「示例账号小汐」「超级大肥鱼开喽」「无敌大肥鱼女仆」等）；
   `fish-guard.json` 记录同步更新（3 条：15/16/21）；
 - 真实配置读回 `nameSuffixes:["肥鱼","fish","鱼"]`、`nameContains:["肥鱼"]`；
-  真机 `isFishName`：肥鱼观察员/示例账号研究员/观察员肥鱼/咸鱼/鱼 = true，鱼糕 = false；
+  真机 `isFishName`：肥鱼观察员/大肥鱼研究员/观察员肥鱼/咸鱼/鱼 = true，鱼糕 = false；
   QQ `config.json` / B站 `bili.config.json` 均已备份后更新；
 - 设置页截图：`ui-bili.png`（状态卡 + 修复会话权限）、`ui-bili-fishguard.png`（最近鱼群检查 + 点赞历史）、
   `ui-qq-fishguard.png`（QQ 触发记录卡，空状态）；
@@ -2020,7 +2020,7 @@
 ### 尚未验证 / 待办
 
 1. ✅ **真机真实点赞已验证（2026-10-23 08:24）**：`fish-guard like --bvid BV1jhn16GEcv --max 1`
-   → `liked:["321564184096"]`（示例UP主）、`dailyLikes:1/6`、`likeFailed:{}`、无风控冷却；
+   → `liked:["321564184096"]`（沉圻PhiLia的蓝色大肥鱼）、`dailyLikes:1/6`、`likeFailed:{}`、无风控冷却；
    `fish-guard.json` 里 `liked` 与 `lastLikeRun` 都已落盘；回读该评论 `like` 从 0 变 1、`action:1`。
    点赞 API 本身没有问题，之前是采样没带 cookie 导致没有目标。
 2. **设置页真机截图**：`ui-tabs.mjs` 需要重启/刷新 DSH 加载新 client.js；新增「观看历史」页和「鱼群保护 · 运行状态」卡要在真实页面确认。

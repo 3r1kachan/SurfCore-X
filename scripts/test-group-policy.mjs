@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_GROUP_POLICY, groupTier, normalizeGroupPolicy, shouldSkipTriggerForTier } from '../src/group-policy.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const p = normalizeGroupPolicy({});
 assert.equal(p.largeThreshold, 200);
@@ -22,7 +23,8 @@ assert.equal(shouldSkipTriggerForTier('atMention', 'large'), false);
 assert.equal(shouldSkipTriggerForTier('nameMention', 'large'), false);
 assert.equal(shouldSkipTriggerForTier('question', 'small'), false);
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+// 阶段 3 起桥接被拆成 src/bridge.js + src/bridge/*.js；源码断言要扫全量。
+const bridge = bridgeSource();
 assert.ok(bridge.includes('groupProfile(key, st)'), 'bridge 必须接群画像');
 assert.ok(bridge.includes('if (!large && tr.question'), '大群必须跳过普通 question');
 assert.ok(bridge.includes('const m = /^group:(\\d+)$/'), '群 key 正则必须能匹配 group:数字');

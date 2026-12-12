@@ -901,7 +901,7 @@ B站 分享/搭话提示词也写「用某角色的口吻」；别的用户装�
   按状态显示“鱼太多 · 不发新楼层 / 鱼太多 · 聚拢到鱼楼 / 鱼太多 · 只点赞 / 可发新楼层”，并显示 BV、鱼楼层/账号/占比/样本、聚拢目标、可点赞数。
 
 **验证**：真机跑 `fish-guard like --bvid BV1jhn16GEcv --dry` 后，`fish-guard.json` 出现一条真实记录：
-`fishTopLevel:15 / fishMids:14 / fishRatio:0.375 / totalSample:40 / gather:示例UP主 / likeTargets:4`；
+`fishTopLevel:15 / fishMids:14 / fishRatio:0.375 / totalSample:40 / gather:小叮当的大肥鱼 / likeTargets:4`；
 设置页截图 `ui-bili-fishguard.png` 可见完整一行；`test-fish-guard` 覆盖写入/上限 50/summary records。
 
 **教训**：判定型功能要同时记录「判定结果」和「动作结果」。
@@ -921,7 +921,7 @@ B站 分享/搭话提示词也写「用某角色的口吻」；别的用户装�
 - `exemptNames` / `exemptIds` / `exemptMids` 优先级更高；主人/自己仍强制排除；
 - 归一化后判断：去尾部数字/装饰符/emoji/空白，所以「咸鱼2」「咸鱼✨」也认；
   「鱼糕」「摸鱼糕手」这种鱼不在结尾、也不含肥鱼的不算；
-  「肥鱼观察员」「示例账号研究员」因为**包含肥鱼**，算。
+  「肥鱼观察员」「大肥鱼研究员」因为**包含肥鱼**，算。
 
 **实现**：
 - `src/fish-guard.js` 与 `plugins/surfcore/tools/lib/fish-guard.mjs`：
@@ -932,13 +932,13 @@ B站 分享/搭话提示词也写「用某角色的口吻」；别的用户装�
   `~/.dsh/surfcore/backups/nameSuffixes-before-add-yu-*.json`、`nameContains-before-add-feiyu-*.json` / `_backups/`）。
 
 **验证**：`test-fish-guard` 新增 QQ/B站断言：
-咸鱼/摸鱼/鱿鱼/鱼 true；肥鱼观察员/示例账号研究员/观察员肥鱼 true；
+咸鱼/摸鱼/鱿鱼/鱼 true；肥鱼观察员/大肥鱼研究员/观察员肥鱼 true；
 鱼糕/摸鱼糕手 false；豁免优先。真机 `isFishName` 两种 normalize 返回一致；
 配置读回 `nameSuffixes:["肥鱼","fish","鱼"]`、`nameContains:["肥鱼"]`。
 同一视频 `fish-guard plan`：
 - 旧规则（只认肥鱼/fish 结尾）`15 条鱼 / 14 个账号 / 38%`；
 - 加「最后一个字是鱼」后 `16 / 15 / 40%`（新认出「莱弗里安家今天的鱼」）；
-- 再加「名字包含肥鱼」后 `21 / 20 / 52.5%`（新认出「示例账号小汐」「超级示例账号开喽」「无敌示例账号女仆」等）。
+- 再加「名字包含肥鱼」后 `21 / 20 / 52.5%`（新认出「示例账号小汐」「超级大肥鱼开喽」「无敌大肥鱼女仆」等）。
 `fish-guard.json` 记录与设置页截图同步。
 
 **教训**：识别规则放宽时必须同时写清「放宽到哪一层」和「哪些层不放宽」；
@@ -1239,7 +1239,7 @@ false 仍为 null”用例；`normalizeBiliFishGuard` 默认 true/false 覆盖�
 - `test-fish-guard` 新增成功点赞写 `likeLog`、summary `likeHistory` 断言；
 - `test-client-contract` 断言「点赞历史」与 `likeHistory`；
 - 真机 `GET /bili/fish-guard` 返回
-  `likedCount:1`、`likeHistory:[{ uname:"示例UP主", bvid:"BV1jhn16GEcv", ... }]`；
+  `likedCount:1`、`likeHistory:[{ uname:"沉圻PhiLia的蓝色大肥鱼", bvid:"BV1jhn16GEcv", ... }]`；
 - 截图 `ui-bili-fishguard.png` 已显示点赞历史。
 
 ## #43（2026-10-23）选题器「总是推同几条 + 只盯着一两个偏好」：去重漏了观看历史、偏好被 slice(0,6) 截断、大小写变体叠分
@@ -1250,7 +1250,7 @@ false 仍为 null”用例；`normalizeBiliFishGuard` 默认 true/false 覆盖�
 **现象（真机数据，改前）**：
 - `feed` 输出的 6 条里，有 3 条是 `watch-history.jsonl` 里刚看过的（`BV1HYp16oE8v`、
   `BV1fmJ66cEXJ`、`BV1sTnn6DEWv`）；
-- 10 个偏好只搜到前 6 个（全是 AI/DeepSeek 变体），剩下的 `示例账号`/`AI` 等根本没被搜索；
+- 10 个偏好只搜到前 6 个（全是 AI/DeepSeek 变体），剩下的 `大肥鱼`/`AI` 等根本没被搜索；
 - 同一标题命中 `DeepSeek` + `Deepseek` + `deepseek` 时各加 4 分，叠成 3 倍；
 - 观看历史 42 个不同 BV，其中 **25 个不在** feed 的 “seen” 里（旧 seen 只读日记 18 个 BV +
   评论审计表 0 个 BV，且 `commented-videos.md` 当时不存在）。

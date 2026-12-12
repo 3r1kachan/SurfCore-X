@@ -66,15 +66,23 @@ import { PlatformRegistry } from './platforms.js';
 import { ExtensionHost } from './extensions.js';
 import { createModuleHost } from './modules/registry.js';
 import { isLoopbackReq, json, readBody, sameOrigin } from './http-guard.js';
+import { createRoute } from './http/router.js';
+import { createOverview } from './services/overview.js';
+import { createBrowseService } from './services/browse.js';
+import { createPurposeService } from './services/purpose.js';
+import { createModeService } from './services/mode.js';
+import { createPersonaService } from './services/persona.js';
+import { createServicesStatusService } from './services/services-status.js';
+import { createBridgeControlService } from './services/bridge-control.js';
+import { createGroupPolicyService } from './services/group-policy.js';
+import { createWakeConfigService } from './services/wake-config.js';
+import { createConfigService } from './services/config.js';
 import { startScheduler } from './scheduler.js';
 import { createTokenBudgetService } from './token-budget.js';
 import { scanPluginCompatibility } from './compat.js';
 import { createGateEventStore } from '../../../src/gate-events.js';
 import { normalizeAllowlist } from '../../../src/allowlist.js';
-import { createPetService, detectElectronPath, installElectronRuntime, ELECTRON_VERSION, electronDownloadUrl } from './pet.js';
 import { createPetChatService } from './pet-chat.js';
-import { createPetPurposeService } from './pet-purpose.js';
-import { createPetApiService } from './pet-api.js';
 import { createUpdatesService, resumePendingApply } from './updates.js';
 import {
   adminFromSources, adminSummary, normalizeAdmin, projectAdminSave,
@@ -208,7 +216,7 @@ export function apply(ctx) {
   });
 
   // ── 模块系统（2026-11-29 用户要求：核心之外的都做成可装卸模块）──────────────
-  // 核心 = QQ 收发/身份/会话/配置读写（本文件）；其余（语音、B站、陪伴、记忆…）
+  // 核心 = QQ 收发/身份/会话/配置读写（本文件）；其余（语音、B站、陪伴、记忆、Minecraft…）
   // 都在 plugins/surfcore/modules/ 下，可以随时启用/停用、单独配置、单独管工具白名单。
   // 「停用」是真停用：对应 API 前缀直接 409，模块声明的工具进 qq-tool-restrict 黑名单。
   // 内置模块要用到的内核实例。用户模块别依赖这里（那是内部通道，见 docs/guides/MODULES.md）。
@@ -239,9 +247,7 @@ export function apply(ctx) {
   const featureShared = {
     get config() { return readQqConfig().config ?? {}; },
     get dshUrl() { return currentDshUrl(); },
-    get petService() { return petService; },
     get petChat() { return petChat; },
-    get petApi() { return petApi; },
     get electronJob() { return electronJob; },
     set electronJob(value) { electronJob = value; },
     get runBili() { return runBili; },
@@ -305,8 +311,9 @@ export function apply(ctx) {
   });
   // 闸门事件中心：桥接负责写，插件负责展示/确认；同一份文件、同一套分级。
   const gateEvents = createGateEventStore({ dir: STATE_DIR, log: (message) => pluginLog(message) });
-  // ── 桌宠（独立栏目，默认不安装；用户自己安装才生效）────────────────────
-  const petService = createPetService({ stateDir: STATE_DIR, pluginLog, getSubprocess: () => ctx.get('subprocess') });
+  // ── 陪伴（原「桌宠」栏目：Electron 桌宠已移除，只留陪伴对话能力，出口在 QQ）────
+  // 桌宠宿主 / 本地接口 / 桌宠载体三个文件已删除（2026-12-11 用户要求）。
+  // petChat 现在只承担「按人设+记忆+目的拼一句她自己的话」，由 QQ 私聊发出去。
   // 桌宠对话与「目的机制」的桌宠载体：和 QQ / B站 共用当前角色的人格卡、记忆卡、目的状态。
   // Phase 0A：旁路遥测（只读事件，不改 prompt/工具/会话行为）。
   const contextTelemetry = createContextTelemetry({
@@ -316,16 +323,35 @@ export function apply(ctx) {
   });
 
   const petChat = createPetChatService({ ctx, stateDir: STATE_DIR, pluginLog, tokenBudget });
-  const petPurpose = createPetPurposeService({ chat: petChat, tokenBudget, pluginLog, callBridge });
-  const petApi = createPetApiService({
-    chat: petChat,
-    purpose: petPurpose,
-    petService,
-    stateDir: STATE_DIR,
-    currentDshUrl,
-    pluginLog,
-    version: VERSION,
+  // 桌宠宿主 / 桌宠本地接口 / 桌宠载体三个实现已删除（2026-12-11 用户要求）。
+  // 这里保留同名占位，只为让「还没改完的前端」拿到结构化错误而不是 500；
+  // 下一轮会把 /api/pet/* 端点与 PetTab 一起换掉（见 docs/REFACTOR.md）。
+  const PET_REMOVED = Object.freeze({
+    ok: false,
+    code: 'pet.removed',
+    error: '桌宠栏目已移除（2026-12-11）',
+    hint: '陪伴能力已并入 QQ：用「陪伴」页的「试一句」，或直接让它私聊你',
   });
+  const petService = {
+    status: () => ({ installed: false, running: false, removed: true, dir: '', electronPath: '' }),
+    start: async () => PET_REMOVED,
+    stop: async () => PET_REMOVED,
+    configure: () => PET_REMOVED,
+    updateFromZip: async () => PET_REMOVED,
+  };
+  const petPurpose = {
+    status: () => ({ carrier: 'qq', active: false, removed: true }),
+    preview: async () => PET_REMOVED,
+    run: async () => PET_REMOVED,
+    start() {},
+    stop() {},
+  };
+  const petApi = {
+    prefix: '/dsh-surfcore/pet-api',
+    handle: async (req, res) => { json(res, 410, PET_REMOVED); },
+    writeHostFile() {},
+    hostFile: '',
+  };
 
   // ── 组件更新（2026-10-26 用户要求）──────────────────────────────────────
   // 检查 SurfCore 本体 + 语音包 + 桌宠 + 未来登记的扩展：只读 git fetch，更新只允许 --ff-only。
@@ -334,15 +360,7 @@ export function apply(ctx) {
     stateDir: STATE_DIR,
     pluginLog,
     githubToken: () => String(readUnified().config?.updates?.githubToken ?? ''),
-    blockedReason: (component) => {
-      if (component.kind === 'pet' || component.id === 'surfpet') {
-        try {
-          const st = petService.status();
-          if (st?.running) return '桌宠正在运行，先停止再更新';
-        } catch {}
-      }
-      return '';
-    },
+    blockedReason: () => '',
     components: () => {
       const list = [];
       const updCfg = readUnified().config?.updates ?? {};
@@ -353,18 +371,7 @@ export function apply(ctx) {
       //    解析而必然失败（2026-10-30 用户反馈）。需要新包时在「语音」页重新导入离线包，
       //    由 voice-pack-import 保留 config.toml / .venv / models / vendor。
       //    语音包自己的 version.json / models.json 仍由语音页/包管理读取。
-      // 3) 桌宠：构建产物，走版本清单（zip 安装包）；更新交给 petService.updateFromZip（保留 data/）
-      try {
-        const st = petService.status();
-        if (st?.dir) {
-          list.push({
-            id: 'surfpet', name: '桌宠', dir: st.dir, kind: 'release',
-            versionUrl: updCfg.pet?.versionUrl || '',
-            versionFile: 'package.json',
-            installZip: (zipPath) => petService.updateFromZip(zipPath),
-          });
-        }
-      } catch {}
+      // 3) 桌宠已移除（2026-12-11）：不再登记 surfpet 组件，也不再走 zip 更新。
       // 4) 用户/未来扩展登记的组件：unified config 的 updates.components[]
       try {
         const custom = updCfg.components;
@@ -741,301 +748,88 @@ export function apply(ctx) {
   };
 
   const disposers = [];
-  function route(kind, pathname, handler) {
-    disposers.push(ctx.webServer.register({
-      kind,
-      path: pathname,
-      handler: async (req, res) => {
-        if (!isLoopbackReq(req)) { json(res, 403, { ok: false, error: '只接受本机回环访问' }); return; }
-        if (req.method !== 'GET' && !sameOrigin(req)) { json(res, 403, { ok: false, error: '跨站请求被拒绝' }); return; }
-        if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').toLowerCase().includes('application/json')) {
-          json(res, 415, { ok: false, error: '写操作必须是 application/json' });
-          return;
-        }
-        try {
-          const conn = ctx.get('connection');
-          if (conn && typeof conn.requestRejection === 'function') {
-            const code = conn.requestRejection(req);
-            if (code !== undefined && code !== null && code !== false) {
-              res.statusCode = typeof code === 'number' ? code : 403;
-              res.end();
-              return;
-            }
-          }
-          await handler(req, res);
-        } catch (error) {
-          pluginLog('API 失败：', error?.message ?? error);
-          try { json(res, 500, { ok: false, error: String(error?.message ?? error) }); } catch {}
-        }
-      },
-    }));
-  }
+  const { route } = createRoute({
+    ctxGet: (name) => ctx.get(name),
+    register: (kind, pathname, handler) => ctx.webServer.register({ kind, path: pathname, handler }),
+    log: pluginLog,
+    disposers,
+  });
 
   // ── 概览 ────────────────────────────────────────────────────────────────
-  async function overview() {
-    const all = readAll();
-    const snow = readQqConfig().config?.snowluma ?? {};
-    const [bridge, bili, memory] = await Promise.all([
-      bridgeStatus().catch((error) => ({ ok: false, error: String(error?.message ?? error) })),
-      Promise.resolve(biliToQqStatus()),
-      Promise.resolve(memoryStatus()),
-    ]);
-    // SnowLuma 只报「未连接」没用：这里给出可执行的诊断（没启动 / 在登录页 / token 不对）。
-    const snowDiag = await diagnoseSnowLuma(bridge?.snowluma ?? {}).catch(() => ({ state: 'unknown', hint: '' }));
-    const personaText = readTextFile(resolvePersonaFile());
-    const mode = parseModeState();
-    let dshMode = null;
-    try {
-      const settings = ctx.get('settings');
-      if (settings?.describe) {
-        const rows = settings.describe({ redactSecrets: true });
-        const row = rows.find((item) => item.ns === 'qq-mode');
-        dshMode = row?.value?.mode ?? null;
-      }
-    } catch {}
-    return {
-      ok: true,
-      version: VERSION,
-      privacyPolicyVersion: PRIVACY_POLICY_VERSION,
-      bridge,
-      bili,
-      memory,
-      memoryCard: memoryCardStatusNow(),
-      admin: adminSummary(all.unified?.admin),
-      alignment: alignStats(),
-      platforms: platforms.list(),
-      extensions: extensionHost.describe(),
-      // 平台启动开关：设置页顶部状态点、概览三按钮的可用性都读它。
-      platformStart: platformStartState(),
-      // 组件更新：概览「更新」卡与启动弹窗都读它（检查结果是缓存的，不在这里触发网络）。
-      updates: updates.status(),
-      scheduler: schedulerStatus,
-      launch: await launchStatus(),
-      snowluma: {
-        launcherPath: String(snow.launcherPath ?? ''),
-        allowLaunch: snow.allowLaunch === true,
-        downloadUrl: String(snow.downloadUrl ?? 'https://github.com/SnowLuma/SnowLuma/releases/latest'),
-        detected: findSnowLumaInstall().ok,
-        diagnosis: snowDiag,
-      },
-      mode: {
-        local: mode.localMode,
-        dsh: dshMode,
-        effective: dshMode || mode.localMode,
-        role: mode.localRole,
-        ownerQQ: all.qq?.ownerQQ ?? null,
-        allowGroups: all.qq?.allow?.groups?.length ?? 0,
-        allowPrivate: all.qq?.allow?.private?.length ?? 0,
-      },
-      persona: {
-        path: resolvePersonaFile(),
-        exists: Boolean(personaText),
-        chars: personaText.length,
-        mtime: mtimeIso(resolvePersonaFile()),
-      },
-      character: (() => {
-        const cur = readCurrentCharacter();
-        return cur ? { id: cur.id, name: cur.name, epoch: cur.epoch, switchedAt: cur.switchedAt } : null;
-      })(),
-      paths: { ...pathSummary(), ...memory.paths, backupDir: BACKUP_DIR },
-      files: {
-        pluginLog: fileInfo(PLUGIN_LOG),
-        qqConfig: fileInfo(QQ_CONFIG),
-        biliConfig: fileInfo(BILI_CONFIG),
-        alignment: fileInfo(ALIGN_FILE),
-        qqForBili: fileInfo(activeMemoryPaths().qqForBili),
-      },
-    };
-  }
+  const overview = createOverview({
+    readAll,
+    readQqConfig,
+    bridgeStatus,
+    biliToQqStatus,
+    memoryStatus,
+    diagnoseSnowLuma,
+    resolvePersonaFile,
+    readTextFile,
+    parseModeState,
+    getSettings: () => ctx.get('settings'),
+    VERSION,
+    PRIVACY_POLICY_VERSION,
+    memoryCardStatusNow,
+    adminSummary,
+    alignStats,
+    platforms,
+    extensionHost,
+    platformStartState,
+    updates,
+    schedulerStatus,
+    launchStatus,
+    findSnowLumaInstall,
+    mtimeIso,
+    readCurrentCharacter,
+    pathSummary,
+    BACKUP_DIR,
+    fileInfo,
+    PLUGIN_LOG,
+    QQ_CONFIG,
+    BILI_CONFIG,
+    ALIGN_FILE,
+    activeMemoryPaths,
+  });
 
   // ── 配置读写 ────────────────────────────────────────────────────────────
-  async function handleConfig(req, res) {
-    if (req.method === 'GET') {
-      json(res, 200, {
-        ok: true, ...readAll(), paths: pathSummary(), backups: listBackups(20),
-        // 保存时回传这些戳：服务端据此判断"加载之后配置有没有被别处改过"
-        stamps: {
-          qq: fileStamp(QQ_CONFIG),
-          bili: fileStamp(BILI_CONFIG),
-          unified: fileStamp(path.join(STATE_DIR, 'config.json')),
-        },
-      });
-      return;
-    }
-    const body = JSON.parse(await readBody(req) || '{}');
-    // 乐观并发：设置页加载后，如果配置被控制台/别的窗口改过，这里拒绝整份回写，
-    // 否则会把别人的修改覆盖掉（2026-10-29：语音开关"自己回弹"）。
-    const baseStamp = body?.baseStamp && typeof body.baseStamp === 'object' ? body.baseStamp : null;
-    const currentStamps = {
-      qq: fileStamp(QQ_CONFIG),
-      bili: fileStamp(BILI_CONFIG),
-      unified: fileStamp(path.join(STATE_DIR, 'config.json')),
-    };
-    if (baseStamp) {
-      const stale = ['qq', 'bili', 'unified'].filter((k) => isStale(baseStamp[k], currentStamps[k]));
-      if (stale.length) {
-        json(res, 409, {
-          ok: false, code: 'CONFIG_STALE',
-          error: `配置已被别处修改（${stale.join(' / ')}），本次保存未执行`,
-          hint: '点「重新读取」拿到最新配置后再改；直接覆盖会丢掉别人的修改',
-          stamps: currentStamps,
-        });
-        return;
-      }
-    }
-    const result = { ok: true, saved: {}, warnings: [] };
-    // ── 管理员：QQ ⇄ B站 默认是同一个人 ────────────────────────────────────
-    // 合体层 admin 是唯一真相；旧格式（qq.ownerQQ / bili.owner）是投影。
-    // 合并逻辑放在 src/admin-identity.js 的 projectAdminSave（纯函数，有单测），
-    // 这里只负责把结果写回三份文件，避免「只改了一边」。
-    // 管理员 B站 UID：显式拒绝非法值，别静默清空（用户会以为"填不进去"）
-    const rawAdminMid = String(body?.unified?.admin?.biliMid ?? '').trim();
-    if (rawAdminMid && !/^\d{4,20}$/.test(rawAdminMid)) {
-      json(res, 400, {
-        ok: false, code: 'admin.mid-invalid',
-        error: `管理员 B站 UID「${rawAdminMid}」不合法`,
-        hint: 'B站 UID 是 4~20 位数字（个人空间地址 space.bilibili.com/<数字>）；不要带字母或空格',
-      });
-      return;
-    }
-
-    const currentQq = readQqConfig().config;
-    const currentBili = readBiliConfig().config;
-    const currentUnifiedState = readUnified();
-    const beforePlatformStart = platformStartState();
-    // 合并默认值后 admin 永远存在（默认空串）；只有用户文件里明确写过才当"显式清空"，
-    // 否则会把旧字段 ownerQQ / owner.mid 当成没配置，保存时把两边投影抹掉。
-    const currentUnified = currentUnifiedState.hasAdmin
-      ? currentUnifiedState.config
-      : { ...currentUnifiedState.config, admin: undefined };
-    const currentAdmin = adminFromSources({ unified: currentUnified, qq: currentQq, bili: currentBili });
-    const planned = projectAdminSave({ current: currentAdmin, qq: body.qq, bili: body.bili, unified: body.unified });
-    if (planned.conflict) {
-      result.warnings.push('管理员卡片与高级参数同时改了 ownerQQ / owner.mid：已按管理员卡片对齐，两边会同时写成同一个人。');
-    }
-    body.qq = planned.qq;
-    body.bili = planned.bili;
-    body.unified = planned.unified;
-    if (body.qq && typeof body.qq === 'object') {
-      if (body.qq.allow && typeof body.qq.allow === 'object') {
-        const ownerForAllow = planned.unified?.admin?.qq || readQqConfig().config?.ownerQQ || '';
-        const { allow, warnings } = normalizeAllowlist({ allow: body.qq.allow, ownerQQ: ownerForAllow, allowAllWhenEmpty: body.qq.allowAllWhenEmpty === true });
-        body.qq.allow = allow;
-        for (const w of warnings) result.warnings.push(`白名单：${w.message}`);
-      }
-      const saved = saveQqConfig(body.qq);
-      result.saved.qq = true;
-      result.qq = saved.config;
-      result.qqBackup = saved.backup;
-      result.warnings.push('QQ 配置已保存；桥接只在启动时读 config.json，需要「重启桥接」才会生效。');
-    }
-    if (body.bili && typeof body.bili === 'object') {
-      const saved = saveBiliConfig(body.bili);
-      result.saved.bili = true;
-      result.bili = saved.config;
-      result.biliBackup = saved.backup;
-      result.warnings.push('B站配置已保存；生物钟每轮重读配置，下一轮即生效。');
-    }
-    // 角色名校验：tts.character 必须是 [voice.characters] 里的名字，不能填音色 id。
-    const incomingCharacter = body?.unified?.socialV2?.voice?.tts?.character;
-    if (typeof incomingCharacter === 'string' && incomingCharacter.trim()) {
-      const packsDir = path.resolve(String(currentQq?.voicePacks?.dir || path.join(QQBOT_ROOT, 'state', 'voice-packs')));
-      const { characters } = readPackCharacters(packsDir);
-      const verdict = validateCharacter(incomingCharacter, characters);
-      if (!verdict.ok) {
-        json(res, 400, { ok: false, error: verdict.reason, characters: verdict.characters });
-        return;
-      }
-    }
-    if (body.unified && typeof body.unified === 'object') {
-      const saved = saveUnified(body.unified);
-      result.saved.unified = true;
-      result.unified = saved.config;
-    }
-    if (result.saved.unified) {
-      // 切了语音路由就要当场告诉用户"目标服务没起"（否则现象是"切了没反应"）。
-      try {
-        const tts = readUnified().config?.socialV2?.voice?.tts ?? {};
-        if (tts.enabled) {
-          const need = tts.route === 'cloud' ? { port: 8767, label: '云端语音包' } : { port: 9880, label: 'GPT-SoVITS（本地音色）' };
-          if (!(await portOpen(need.port, 800))) {
-            result.warnings.push(`语音路由已切到「${tts.route === 'cloud' ? '云端' : '本地'}」，但 ${need.label}（${need.port}）没在监听：发语音会失败。`);
-          }
-        }
-      } catch {}
-      try { writeAlignmentBriefs(); } catch (error) { result.warnings.push(`对齐简报重建失败：${error?.message ?? error}`); }
-      try { scheduler?.invalidate?.(); } catch {}
-      startSyncTimer();
-      // 改了记忆卡容量/注入上限后立刻重渲染，避免「设置保存了但提示词还是旧的」。
-      try {
-        const memoryCard = await runMemoryCardMaintenance({ config: readUnified().config.memoryCard });
-        result.memoryCard = { status: memoryCard.status, changed: memoryCard.changed };
-      } catch (error) {
-        result.warnings.push(`记忆卡重渲染失败：${error?.message ?? error}`);
-      }
-      if (readUnified().config.memory?.qqToBili?.enabled === true) {
-        try { result.qqMemory = syncQqToBili(); } catch (error) { result.warnings.push(`QQ→B站 同步失败：${error?.message ?? error}`); }
-      }
-    }
-    // 平台启动开关的副作用：保存即生效（不是等下次重启）。
-    // 用户关掉哪一边，就把正在跑的那一边停掉；重新打开则拉起来。
-    // 这是「是否启动」和「只是改个参数」的区别，不能只写文件不执行。
-    // 目的载体同理：切到桌宠后桥接下一次 tick 就不再自动出发（30 秒内生效），
-    // 桌宠那边由 petPurpose 接手；不用重启桥接。
-    if (result.saved.qq || result.saved.unified) {
-      const afterCarrier = readQqConfig().config?.purpose?.carrier === 'pet' ? 'pet' : 'qq';
-      const beforeCarrier = currentQq?.purpose?.carrier === 'pet' ? 'pet' : 'qq';
-      result.purposeCarrier = afterCarrier;
-      if (afterCarrier !== beforeCarrier) {
-        result.warnings.push(afterCarrier === 'pet'
-          ? '目的载体已切到「桌宠」：QQ 桥接不再自动主动搭话，改由桌宠气泡/语音发出（30 秒内生效，不用重启桥接）。'
-          : '目的载体已切回「QQ」：桌宠不再主动搭话，改由桥接私聊你（30 秒内生效）。');
-      }
-    }
-    const afterPlatformStart = platformStartState();
-    result.platformStart = afterPlatformStart;
-    if (result.saved.unified && process.env.SURFCORE_SKIP_AUTOSTART !== '1') {
-      if (!afterPlatformStart.bili && beforePlatformStart.bili) {
-        // 用 retire 而不是 stop：除了清定时器，还取消当前在途的 DSH 回合，
-        // 否则关掉开关后她这一轮仍可能把消息发出去（见 PITFALLS #62）。
-        try { await scheduler?.retire?.(); } catch (error) { result.warnings.push(`取消 B站 在途回合失败：${error?.message ?? error}`); }
-        scheduler = null;
-        schedulerStatus = idleSchedulerStatus('disabled');
-        result.scheduler = schedulerStatus;
-        result.warnings.push('B站 启动开关已关闭：生物钟已停止。');
-      } else if (afterPlatformStart.bili && !beforePlatformStart.bili) {
-        result.scheduler = startSchedulerNow();
-        result.warnings.push(result.scheduler.running
-          ? 'B站 启动开关已打开：生物钟已启动。'
-          : 'B站 启动开关已打开，但生物钟启动失败（看插件日志）。');
-      }
-      if (!afterPlatformStart.qq && beforePlatformStart.qq) {
-        const stopped = await stopBridge();
-        // 不要写 result.bridge：前端把它当成「已重启」并显示错误提示；启停单独记。
-        result.bridgeStop = stopped;
-        result.warnings.push(stopped.ok
-          ? 'QQ 启动开关已关闭：QQ 桥接已停止。'
-          : `QQ 启动开关已关闭，但桥接没停下来：${stopped.error ?? stopped.message ?? '未知'}`);
-      } else if (afterPlatformStart.qq && !beforePlatformStart.qq && body.restartBridge !== true) {
-        const started = await startBridge({ dshWebUrl: currentDshUrl() });
-        result.bridgeStart = started;
-        result.warnings.push(started.ok
-          ? 'QQ 启动开关已打开：QQ 桥接已启动。'
-          : `QQ 启动开关已打开，但桥接启动失败：${started.error ?? started.message ?? '未知'}`);
-      }
-    }
-    if (body.restartBridge === true) {
-      // 开关关掉时不允许「保存并重启」把 QQ 又拉起来；否则用户刚关的开关会被绕过。
-      if (!platformStartEnabled('qq')) {
-        result.warnings.push('QQ 启动开关已关闭：已跳过「保存并重启 QQ 桥接」。');
-      } else {
-        const restart = await restartBridge({ dshWebUrl: currentDshUrl() });
-        result.bridge = restart;
-        if (!restart.ok) result.warnings.push(`桥接重启失败：${restart.error ?? restart.message ?? '未知'}`);
-      }
-    }
-    json(res, 200, result);
-  }
+  const handleConfig = createConfigService({
+    fileStamp,
+    json,
+    readUnified,
+    readQqConfig,
+    readBiliConfig,
+    QQ_CONFIG,
+    BILI_CONFIG,
+    STATE_DIR,
+    pathSummary,
+    listBackups,
+    readBody,
+    isStale,
+    adminFromSources,
+    projectAdminSave,
+    normalizeAllowlist,
+    saveQqConfig,
+    saveBiliConfig,
+    QQBOT_ROOT,
+    readPackCharacters,
+    validateCharacter,
+    saveUnified,
+    writeAlignmentBriefs,
+    runMemoryCardMaintenance,
+    syncQqToBili,
+    stopBridge,
+    startBridge,
+    restartBridge,
+    platformStartState,
+    schedulerStatus,
+    currentDshUrl,
+    portOpen,
+    startSyncTimer,
+    idleSchedulerStatus,
+    startSchedulerNow,
+    platformStartEnabled,
+    scheduler,
+  });
 
   // ── 角色人格 ────────────────────────────────────────────────────────────
   async function handleCharacters(req, res, url) {
@@ -1126,105 +920,7 @@ export function apply(ctx) {
   }
 
   // ── 人设卡 ──────────────────────────────────────────────────────────────
-  async function handlePersona(req, res) {
-    const layerPaths = () => {
-      const layers = activePersonaLayers();
-      return layers ? {
-        core: resolvePersonaFile(),
-        daily: layers.daily,
-        scenes: layers.scenes,
-        scenesDir: layers.scenesDir,
-      } : { core: resolvePersonaFile(), daily: '', scenes: {}, scenesDir: '' };
-    };
-    const sceneLabels = { 'qq-group': 'QQ 群聊', 'qq-private': 'QQ 私聊', bili: 'B站', pet: '桌宠' };
-    if (req.method === 'GET') {
-      const paths = layerPaths();
-      const core = readTextFile(paths.core);
-      const daily = paths.daily ? readTextFile(paths.daily) : '';
-      const scenes = {};
-      for (const [id, file] of Object.entries(paths.scenes || {})) {
-        scenes[id] = { path: file, text: readTextFile(file), chars: readTextFile(file).length };
-      }
-      const backups = listBackups(120).filter((item) => /^persona(?:-|$)/.test(item.name));
-      json(res, 200, {
-        ok: true,
-        path: paths.core,
-        text: core,
-        chars: core.length,
-        mtime: mtimeIso(paths.core),
-        layers: {
-          core: { path: paths.core, text: core, chars: core.length },
-          daily: { path: paths.daily, text: daily, chars: daily.length },
-          scenes,
-        },
-        sceneLabels,
-        backups,
-        note: '人格卡分层：persona.md 是核心；persona.daily.md 是日常；persona.scenes/* 是场景。所有层都手动编辑，不会自动改写。',
-      });
-      return;
-    }
-    const body = JSON.parse(await readBody(req) || '{}');
-    if (body.action === 'restore') {
-      const name = safeBackupName(body.name);
-      if (!name) { json(res, 400, { ok: false, error: '备份名非法' }); return; }
-      const source = path.join(BACKUP_DIR, name);
-      if (!fs.existsSync(source)) { json(res, 404, { ok: false, code: 'PERSONA_BACKUP_MISSING', error: '备份不存在', hint: '刷新备份列表后重试' }); return; }
-      const paths = layerPaths();
-      let target = paths.core;
-      let label = 'persona';
-      if (name.startsWith('persona-daily-')) { target = paths.daily; label = 'persona-daily'; }
-      else if (name.startsWith('persona-scene-')) {
-        const scene = Object.keys(sceneLabels).find((id) => name.startsWith(`persona-scene-${id}-`));
-        if (!scene) { json(res, 400, { ok: false, code: 'PERSONA_SCENE_UNKNOWN', error: '备份对应的场景未知', hint: '检查备份文件名' }); return; }
-        target = paths.scenes?.[scene] || '';
-        label = `persona-scene-${scene}`;
-      }
-      if (!target) { json(res, 400, { ok: false, code: 'PERSONA_LAYER_UNAVAILABLE', error: '这个层在当前角色里没有路径（可能未启用角色系统）', hint: '先创建/加载角色' }); return; }
-      backupFile(target, label);
-      fs.copyFileSync(source, target);
-      const cur = readCurrentCharacter();
-      if (cur) touchCharacter(cur.id);
-      json(res, 200, { ok: true, restored: name, target, text: readTextFile(target), layers: layerPaths() });
-      return;
-    }
-    const layer = String(body.layer || 'core');
-    const scene = String(body.scene || '');
-    const paths = layerPaths();
-    let target = paths.core;
-    let label = 'persona';
-    if (layer === 'daily') {
-      target = paths.daily;
-      label = 'persona-daily';
-    } else if (layer === 'scene') {
-      if (!sceneLabels[scene]) { json(res, 400, { ok: false, code: 'PERSONA_SCENE_UNKNOWN', error: `未知场景：${scene}`, hint: '只支持 qq-group / qq-private / bili / pet' }); return; }
-      target = paths.scenes?.[scene] || '';
-      label = `persona-scene-${scene}`;
-    }
-    if (!target) {
-      json(res, 400, { ok: false, code: 'PERSONA_LAYER_UNAVAILABLE', error: '这个层在当前角色里没有路径（可能未启用角色系统）', hint: '先创建/加载角色' });
-      return;
-    }
-    const text = String(body.text ?? '');
-    if (layer === 'core' && text.length < 50) { json(res, 400, { ok: false, code: 'PERSONA_CORE_TOO_SHORT', error: '人格核心太短（至少 50 字）', hint: '核心卡是每次注入的底座，不能留空' }); return; }
-    if (text.length > 64 * 1024) { json(res, 400, { ok: false, code: 'PERSONA_TOO_LARGE', error: '人格内容超过 64KB', hint: '拆成核心/场景/日常层，或精简内容' }); return; }
-    const scan = scanText(text);
-    const severe = scan.secrets.length > 0 || scan.pii.some((hit) => hit.severe);
-    if (severe) {
-      json(res, 400, {
-        ok: false,
-        code: 'PERSONA_SENSITIVE',
-        error: '人格内容里命中密钥/密码/身份证/住址规则，拒绝保存',
-        hint: '删掉这些内容后再保存；人格卡不应包含凭据',
-        labels: [...new Set([...scan.secrets, ...scan.pii.filter((h) => h.severe)].map((h) => h.label))],
-      });
-      return;
-    }
-    const backup = backupFile(target, label);
-        writeTextAtomic(target, text.endsWith('\n') ? text : `${text}\n`);
-    const cur = readCurrentCharacter();
-    if (cur) touchCharacter(cur.id);
-    json(res, 200, { ok: true, layer, scene: layer === 'scene' ? scene : '', chars: text.length, backup, path: target, layers: layerPaths() });
-  }
+  const { handlePersona } = createPersonaService({ json, readBody, readTextFile, safeBackupName, mtimeIso, resolvePersonaFile, backupFile, listBackups, BACKUP_DIR, activePersonaLayers, readCurrentCharacter, touchCharacter, scanText, writeTextAtomic, fs, path });
 
   // ── 记忆 ────────────────────────────────────────────────────────────────
   // ── 记忆卡（角色的长期记忆）──────────────────────────────────────────────
@@ -1418,63 +1114,7 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   // ── 模式 / ownerQQ ─────────────────────────────────────────────────────
-  async function handleMode(req, res) {
-    if (req.method === 'GET') {
-      // 上游 0.8.9 起：DSH 的 schema 值可能是仓储对象（带 get()）或分层值，
-      // 直接塞给前端会显示成 [object Object] / 空，必须先拆包。
-      let dshSetting = null;
-      let dshMode = null;
-      let dshOwnerQQ = null;
-      try {
-        const settings = ctx.get('settings');
-        if (settings?.describe) {
-          const rows = settings.describe({ redactSecrets: true });
-          const row = rows.find((item) => item.ns === 'qq-mode');
-          if (row) {
-            const raw = row.value;
-            dshSetting = unwrapSchemaValue(raw);
-            if (raw && typeof raw === 'object') {
-              dshMode = unwrapSchemaValue(raw.mode) ?? null;
-              dshOwnerQQ = unwrapSchemaValue(raw.ownerQQ) ?? null;
-            }
-          }
-        }
-      } catch {}
-      json(res, 200, { ok: true, ...parseModeState(), dshSetting, dshMode, dshOwnerQQ });
-      return;
-    }
-    const body = JSON.parse(await readBody(req) || '{}');
-    const mode = body.mode ? String(body.mode) : null;
-    const ownerQQ = body.ownerQQ === undefined ? undefined : (body.ownerQQ === '' || body.ownerQQ === null ? null : String(body.ownerQQ));
-    if (mode && !['chat', 'closed-agent', 'reserved', 'reserved2', 'simulation'].includes(mode)) {
-      json(res, 400, { ok: false, error: 'mode 必须是 chat / closed-agent / reserved / reserved2 / simulation' });
-      return;
-    }
-    const stateFile = path.join(QQ_STATE_DIR(), 'mode.json');
-    const current = readJson(stateFile, {}) ?? {};
-    const next = { ...current, ...(mode ? { mode } : {}) };
-    writeJsonAtomic(stateFile, next);
-    const settings = ctx.get('settings');
-    if (settings?.update) {
-      try {
-        await settings.update('qq-mode', {
-          ...(mode ? { mode } : {}),
-          ...(ownerQQ !== undefined ? { ownerQQ: ownerQQ ?? '' } : {}),
-        });
-      } catch (error) {
-        pluginLog('写 DSH qq-mode 设置失败（本地 mode.json 已写）：', error?.message ?? error);
-      }
-    }
-    if (ownerQQ !== undefined) {
-      const qq = readQqConfig().config;
-      qq.ownerQQ = ownerQQ;
-      saveQqConfig(qq);
-    }
-    if (mode) {
-      try { await callBridge('/api/mode', { method: 'POST', body: { mode } }); } catch {}
-    }
-    json(res, 200, { ok: true, mode: mode ?? current.mode ?? null, ownerQQ: ownerQQ ?? null, note: '若桥接未运行，下次启动时生效。' });
-  }
+  const { handleMode } = createModeService({ json, readBody, unwrapSchemaValue, ctx, path, QQ_STATE_DIR, readJson, writeJsonAtomic, pluginLog, readQqConfig, saveQqConfig, callBridge });
 
   // ── 扩展 ────────────────────────────────────────────────────────────────
   async function handleExtensions(req, res) {
@@ -2164,107 +1804,11 @@ async function handleMemoryCardFull(req, res, url) {
   // 插件自己不做业务，只负责带控制台令牌转发，桥接那边怎么改这里都不用动。
   // 唤醒设置：读写每个会话的唤醒触发器、隐私闸门状态（2026-11-22）
   // 群分层策略（桥接侧 state/group-policy.json）：GET 读策略+群画像；POST 保存策略 / 刷屏开关。
-  async function handleGroupPolicy(req, res) {
-    const method = String(req.method || 'GET').toUpperCase();
-    const summarize = (policy, groups, extra = {}) => ({
-      ok: true,
-      policy: policy ?? null,
-      groups: Array.isArray(groups) ? groups : [],
-      ignoreSpamCommands: readQqConfig()?.socialV2?.ignoreSpamCommands !== false,
-      ...extra,
-    });
-    if (method === 'GET') {
-      const r = await callBridge('/api/socialV2/group-policy', { timeoutMs: 8000 });
-      if (!r.data?.ok) {
-        json(res, 200, {
-          ok: false,
-          policy: null,
-          groups: [],
-          ignoreSpamCommands: readQqConfig()?.socialV2?.ignoreSpamCommands !== false,
-          code: 'bridge-unavailable',
-          error: r.error || r.data?.error || '读不到桥接的群分层策略',
-          hint: '先启动 QQ 桥接（概览 → 启动），再回来刷新',
-        });
-        return;
-      }
-      json(res, 200, summarize(r.data.policy, r.data.groups));
-      return;
-    }
-    if (method !== 'POST') {
-      json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: '只支持 GET / POST', hint: '刷新设置页后重试' });
-      return;
-    }
-    let body = {};
-    try { body = JSON.parse((await readBody(req)) || '{}'); } catch { body = {}; }
-    let latest = null;
-    if (body.policy && typeof body.policy === 'object') {
-      const r = await callBridge('/api/socialV2/group-policy', { method: 'POST', body: body.policy, timeoutMs: 10000 });
-      if (!r.data?.ok) {
-        json(res, r.status && r.status >= 400 ? r.status : 502, {
-          ok: false,
-          code: 'bridge-unavailable',
-          error: r.error || r.data?.error || '保存失败：桥接不可用',
-          hint: '先启动 QQ 桥接，再保存',
-        });
-        return;
-      }
-      latest = r.data.policy ?? null;
-    }
-    if (Object.prototype.hasOwnProperty.call(body, 'ignoreSpamCommands')) {
-      const doc = readQqConfig() || {};
-      saveQqConfig({ ...doc, socialV2: { ...(doc.socialV2 || {}), ignoreSpamCommands: body.ignoreSpamCommands !== false } });
-    }
-    if (!latest) {
-      const r = await callBridge('/api/socialV2/group-policy', { timeoutMs: 8000 });
-      latest = r.data?.policy ?? null;
-    }
-    json(res, 200, summarize(latest, []));
-  }
+  const { handleGroupPolicy } = createGroupPolicyService({ json, callBridge, readBody, readQqConfig, saveQqConfig });
 
-  async function handleWakeSettings(req, res, url) {
-    const method = String(req.method || 'GET').toUpperCase();
-    if (method === 'GET') {
-      const states = await callBridge('/api/socialV2/states', { timeoutMs: 8000 });
-      const privacy = await callBridge('/api/socialV2/privacy', { timeoutMs: 8000 });
-      json(res, 200, {
-        ok: Boolean(states.data?.ok || Array.isArray(states.data?.conversations)),
-        conversations: Array.isArray(states.data?.conversations) ? states.data.conversations : [],
-        privacy: privacy.data ?? null,
-        error: states.error || null,
-      });
-      return;
-    }
-    if (method !== 'POST') { json(res, 405, { ok: false, code: 'METHOD_NOT_ALLOWED', error: '只支持 GET / POST' }); return; }
-    let body = {};
-    try { body = JSON.parse((await readBody(req)) || '{}'); } catch { body = {}; }
-    const action = String(body.action || '');
-    if (action === 'set-triggers') {
-      const key = String(body.key || '').trim();
-      if (!key) { json(res, 400, { ok: false, error: 'key 不能为空' }); return; }
-      const triggers = body.triggers && typeof body.triggers === 'object' ? body.triggers : {};
-      const r = await callBridge('/api/socialV2/wake-config', { method: 'POST', body: { key, config: { triggers } }, timeoutMs: 12000 });
-      json(res, r.status || 200, r.data ?? { ok: false, error: r.error || '桥接不可用' });
-      return;
-    }
-    if (action === 'privacy') {
-      const op = String(body.op || '').trim();
-      if (op !== 'grant' && op !== 'revoke') { json(res, 400, { ok: false, error: 'op 只能是 grant / revoke' }); return; }
-      const r = await callBridge('/api/socialV2/privacy', { method: 'POST', body: { action: op, note: body.note || undefined }, timeoutMs: 8000 });
-      json(res, r.status || 200, r.data ?? { ok: false, error: r.error || '桥接不可用' });
-      return;
-    }
-    if (action === 'privacy-mode') {
-      const mode = String(body.mode || '').trim();
-      if (mode !== 'self' && mode !== 'strict') { json(res, 400, { ok: false, error: 'mode 只能是 self 或 strict' }); return; }
-      const cur = readQqConfig() || {};
-      const next = { ...cur, socialV2: { ...(cur.socialV2 || {}), privacy: { ...((cur.socialV2 || {}).privacy || {}), mode } } };
-      saveQqConfig(next);
-      const restarted = await restartBridge({ dshWebUrl: currentDshUrl() }).catch((error) => ({ ok: false, error: String(error?.message ?? error) }));
-      json(res, 200, { ok: true, mode, restarted });
-      return;
-    }
-    json(res, 400, { ok: false, error: '未知 action' });
-  }
+  const { handleWakeSettings } = createWakeConfigService({
+    callBridge, readBody, readQqConfig, saveQqConfig, restartBridge, currentDshUrl, json,
+  });
 
   // 桌宠：安装 / 卸载 / 启动 / 停止 / 状态（本机文件，不经过桥接）
   let electronJob = null;
@@ -2275,45 +1819,7 @@ async function handleMemoryCardFull(req, res, url) {
   // 路径不能走 PowerShell stdout：Windows PowerShell 5.1 重定向时用 OEM/GBK 编码，
   // Node 按 UTF-8 解码，中文目录会变成 `�`，后端 fsp.stat 直接 ENOENT（2026-10-29 反馈）。
   // 改成：PowerShell 把选中路径写进临时 UTF-8 文件，Node 读文件后删除；彻底绕开控制台编码。
-  async function handleBrowse(req, res, url) {
-    const mode = url.searchParams.get('mode') === 'file' ? 'file' : 'dir';
-    const title = url.searchParams.get('title') || (mode === 'file' ? '选择文件' : '选择目录');
-    // 文件过滤只认枚举（目前只有 snowluma）：不接受任意 filter 串，避免用户被诱导选错类型。
-    const filterKey = String(url.searchParams.get('filter') || '').trim().toLowerCase();
-    const fileFilter = filterKey === 'snowluma'
-      ? 'SnowLuma 启动文件 (SnowLuma.exe;launcher.bat)|SnowLuma.exe;launcher.bat|所有文件 (*.*)|*.*'
-      : '可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*';
-    if (process.platform !== 'win32') {
-      json(res, 200, { ok: false, error: '只有 Windows 支持原生选择框，请手动填路径' });
-      return;
-    }
-    const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
-    const outFile = path.join(os.tmpdir(), `surfcore-browse-${process.pid}-${randomUUID()}.txt`);
-    const writeOut = (expr) => `[System.IO.File]::WriteAllText(${psQuote(outFile)}, ${expr}, (New-Object System.Text.UTF8Encoding -ArgumentList $false))`;
-    const ps = mode === 'file'
-      ? `Add-Type -AssemblyName System.Windows.Forms;
-$d = New-Object System.Windows.Forms.OpenFileDialog;
-$d.Title = ${psQuote(title)};
-$d.Filter = ${psQuote(fileFilter)};
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$d.FileName')} }`
-      : `Add-Type -AssemblyName System.Windows.Forms;
-$d = New-Object System.Windows.Forms.FolderBrowserDialog;
-$d.Description = ${psQuote(title)};
-$d.ShowNewFolderButton = $true;
-if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$d.SelectedPath')} }`;
-    const child = execFile('powershell.exe', ['-STA', '-NoProfile', '-Command', ps], { windowsHide: true, timeout: 180_000 }, (error) => {
-      let picked = '';
-      try { picked = String(fs.readFileSync(outFile, 'utf8')).replace(/^\uFEFF/, '').trim(); } catch {}
-      try { fs.unlinkSync(outFile); } catch {}
-      if (error && !picked) json(res, 200, { ok: false, error: `选择框打不开：${String(error.message || error).slice(0, 160)}` });
-      else if (!picked) json(res, 200, { ok: false, cancelled: true, error: '已取消' });
-      else json(res, 200, { ok: true, path: picked });
-    });
-    child.on('error', () => {
-      try { fs.unlinkSync(outFile); } catch {}
-      json(res, 200, { ok: false, error: '无法启动 PowerShell（可能不在本机桌面）' });
-    });
-  }
+  const { handleBrowse } = createBrowseService({ json, fs, path, os, execFile });
 
   // ── 目的机制（设置页「目的」）：按当前载体路由到 Bridge 或桌宠 ─────────────
   async function purposeAvailability() {
@@ -2338,102 +1844,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     };
   }
 
-  async function handlePurpose(req, res, url) {
-    const suffix = url.pathname.slice(`${API_PREFIX}/purpose`.length) || '/status';
-    const method = String(req.method || 'GET').toUpperCase();
-    const carrier = readQqConfig().config?.purpose?.carrier === 'pet' ? 'pet' : 'qq';
-    const availability = await purposeAvailability();
-    try {
-      if (suffix === '/status' && method === 'GET') {
-        if (carrier === 'pet') {
-          const st = petPurpose.status();
-          json(res, 200, {
-            ok: true,
-            source: 'pet',
-            carrier: 'pet',
-            availability,
-            enabled: st.enabled,
-            modality: st.modality,
-            fallbackToQQ: st.fallbackToQQ,
-            ownerUin: st.ownerUin,
-            ownerName: st.ownerName,
-            focus: st.focus,
-            config: st.config,
-            state: st.state,
-            online: st.online,
-            lastTickAt: st.lastTickAt,
-            lastError: st.lastError,
-            lastFallback: st.lastFallback,
-          });
-          return;
-        }
-        if (!availability.qq.running) {
-          json(res, 200, {
-            ok: false,
-            source: 'qq',
-            carrier: 'qq',
-            availability,
-            focus: petChat.focusEnabled(),
-            error: 'QQ 桥接没在运行：先在「QQ」页启动，或者把载体切到桌宠',
-            config: readQqConfig().config?.purpose ?? {},
-            state: null,
-          });
-          return;
-        }
-        const remote = await callBridge('/api/purpose/status', { timeoutMs: 8000 });
-        const data = remote?.data ?? {};
-        json(res, remote?.status || 200, {
-          ...data,
-          source: 'qq',
-          carrier: 'qq',
-          availability,
-          focus: petChat.focusEnabled(),
-          ok: data.ok !== false,
-          error: data.ok === false ? (data.error || '读取目的状态失败') : '',
-        });
-        return;
-      }
-      if (suffix === '/preview' && method === 'POST') {
-        if (carrier === 'pet') {
-          const result = await petPurpose.preview();
-          json(res, result.ok ? 200 : 400, { ...result, source: 'pet', carrier: 'pet', availability });
-          return;
-        }
-        if (!availability.qq.running) {
-          json(res, 409, { ok: false, error: 'QQ 桥接没在运行，无法预览 QQ 载体的目的回合', availability });
-          return;
-        }
-        const remote = await callBridge('/api/purpose/preview', { method: 'POST', body: {}, timeoutMs: 20000 });
-        json(res, remote?.status || 200, { ...(remote?.data ?? {}), source: 'qq', carrier: 'qq', availability });
-        return;
-      }
-      if (suffix === '/run' && method === 'POST') {
-        const body = JSON.parse((await readBody(req)) || '{}');
-        if (carrier === 'pet') {
-          const result = await petPurpose.run({ force: body.force !== false });
-          json(res, result.ok ? 200 : 409, { ...result, source: 'pet', carrier: 'pet', availability });
-          return;
-        }
-        if (!availability.qq.running) {
-          json(res, 409, { ok: false, error: 'QQ 桥接没在运行，无法让 QQ 载体出发', availability });
-          return;
-        }
-        const remote = await callBridge('/api/purpose/run', { method: 'POST', body: { force: body.force !== false }, timeoutMs: 30000 });
-        json(res, remote?.status || 200, { ...(remote?.data ?? {}), source: 'qq', carrier: 'qq', availability });
-        return;
-      }
-      if (suffix === '/pet-chat' && method === 'POST') {
-        // 设置页测一句话（不占主动搭话额度）。
-        const body = JSON.parse((await readBody(req)) || '{}');
-        const result = await petChat.chat({ text: body.text || '在吗', modality: body.modality === 'voice' ? 'voice' : 'text' });
-        json(res, result.ok ? 200 : 400, result);
-        return;
-      }
-      json(res, 404, { ok: false, error: `未知目的接口：${suffix}` });
-    } catch (error) {
-      json(res, 500, { ok: false, error: String(error?.message ?? error) });
-    }
-  }
+  const { handlePurpose } = createPurposeService({ json, readBody, callBridge, readQqConfig, petPurpose, petChat, purposeAvailability });
 
   // ── 一键启动 / 停止（概览、QQ、B站、桌宠、语音共用同一份状态）────────────
   const LAUNCH_IDS = ['qq', 'bili', 'pet', 'voice'];
@@ -2687,10 +2098,10 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
   }
 
   // 2026-11-29：模块化搬迁把 readJsonFileSafe / pidAlive 一起搬进了
-  // 模块 features，但「服务总览」(handleServices) 还要用它们，
+  // modules/builtin/minecraft/feature.js，但「服务总览」(handleServices) 还要用它们，
   // 结果 /api/services 抛 `readJsonFileSafe is not defined`，概览顶部三个状态点全灰。
   // 这里恢复成内核通用小工具：只读 pid 文件、只判进程存活，不参与 mc 的启停
-  //（本发布版不含该类模块）。
+  //（启停仍归 minecraft 模块）。
   function readJsonFileSafe(file) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
   }
@@ -2701,7 +2112,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     try { process.kill(n, 0); return true; } catch { return false; }
   }
 
-  // 派生进程写的 pid 文件；内核只读来显示，不写。
+  // minecraft 模块写的 pid 文件；内核只读来显示，不写。
   const MC_AGENT_PID_FILE = path.join(STATE_DIR, 'mc-agent.pid');
 
   function servicePidFile(svc) {
@@ -2933,85 +2344,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     return { ok: false, pid, code: 'SERVICE_STOP_TIMEOUT', error: `${svc.label} 进程已结束但端口 ${svc.port} 仍被占用`, hint: '可能有另一个同名进程在监听这个端口' };
   }
 
-  async function handleServices(req, res) {
-    if (req.method === 'GET') {
-      const items = [];
-      for (const svc of SERVICE_DEFS) items.push(await serviceState(svc));
-      const bridge = await bridgeStatus().catch(() => null);
-      const breeze = await fetchJsonShort('http://127.0.0.1:8767/health');
-      const edge = await fetchJsonShort('http://127.0.0.1:8765/v1/voices');
-      const mcPid = Number(readJsonFileSafe(MC_AGENT_PID_FILE)?.pid ?? 0);
-      json(res, 200, {
-        ok: true,
-        items: items.map((item) => (item.id === 'bridge' ? { ...item, bridgeOk: bridge?.ok !== false, bridgeError: bridge?.ok === false ? (bridge?.error ?? bridge?.hint ?? '') : '' } : item)),
-        bridge,
-        breeze: breeze
-          ? {
-            configured: breeze.configured === true,
-            creditsToday: Number(breeze.creditsToday ?? 0),
-            requestsToday: Number(breeze.requestsToday ?? 0),
-            maxCreditsPerDay: Number(breeze.maxCreditsPerDay ?? 0),
-            voice: String(breeze.voice ?? ''),
-            tokenFile: String(breeze.tokenFile ?? ''),
-          }
-          : null,
-        edge: edge
-          ? { voices: (Array.isArray(edge.voices) ? edge.voices : []).map((v) => (typeof v === 'string' ? v : String(v?.name ?? v?.voice ?? ''))).filter(Boolean) }
-          : null,
-        mc: { pid: pidAlive(mcPid) ? mcPid : 0, alive: pidAlive(mcPid) },
-        snowluma: (() => {
-          const spec = snowlumaLaunchSpec();
-          return { found: spec.ok === true, command: String(spec.command ?? spec.launcherPath ?? ''), homeDir: String(spec.homeDir ?? ''), hint: String(spec.hint ?? '') };
-        })(),
-      });
-      return;
-    }
-    const body = JSON.parse((await readBody(req)) || '{}');
-    const id = String(body.id ?? '').trim();
-    const action = String(body.action ?? 'status').trim();
-    if (action === 'hide-windows') {
-      json(res, 200, await hideServiceWindowsNow());
-      return;
-    }
-    if (id === 'mc-agent') {
-      json(res, 409, { ok: false, code: 'USE_MC_ENDPOINT', error: 'MC 唤醒器请走 /mc/start、/mc/stop', hint: '会话标题栏的「MC 操控」开关用的就是这两个接口' });
-      return;
-    }
-    const svc = serviceById(id);
-    if (!svc) { json(res, 404, { ok: false, error: `未知服务：${id}` }); return; }
-    if (action === 'status') { json(res, 200, { ok: true, service: await serviceState(svc) }); return; }
-    if (action === 'start') {
-      if (svc.kind === 'bridge') {
-        if (!platformStartEnabled('qq')) {
-          json(res, 409, { ok: false, error: 'QQ 启动开关已关闭：去「QQ」页打开「启动 QQ」并保存' });
-          return;
-        }
-        json(res, 200, await startBridge({ dshWebUrl: currentDshUrl() }));
-        return;
-      }
-      json(res, 200, await startLocalService(svc));
-      return;
-    }
-    if (action === 'stop') {
-      if (svc.kind === 'bridge') { json(res, 200, await stopBridge()); return; }
-      json(res, 200, await stopLocalService(svc));
-      return;
-    }
-    if (action === 'restart') {
-      if (svc.kind === 'bridge') {
-        if (!platformStartEnabled('qq')) {
-          json(res, 409, { ok: false, error: 'QQ 启动开关已关闭：先在「QQ」页打开「启动 QQ」并保存' });
-          return;
-        }
-        json(res, 200, await restartBridge({ dshWebUrl: currentDshUrl() }));
-        return;
-      }
-      await stopLocalService(svc);
-      json(res, 200, await startLocalService(svc));
-      return;
-    }
-    json(res, 400, { ok: false, error: 'action 只支持 start / stop / restart / status' });
-  }
+  const { handleServices } = createServicesStatusService({ json, readBody, bridgeStatus, startBridge, serviceState, pidAlive, platformStartEnabled, currentDshUrl, startLocalService, stopLocalService, SERVICE_DEFS, fetchJsonShort, readJsonFileSafe, MC_AGENT_PID_FILE, snowlumaLaunchSpec, hideServiceWindowsNow, serviceById });
 
   // ── 语音设置（桥接真正读取的是 <surfcore>/config.json）────────────────────
   function voiceSettingsSnapshot() {
@@ -3022,144 +2355,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     };
   }
 
-  async function handleBridge(req, res) {
-    if (req.method === 'GET') { json(res, 200, { ok: true, status: await bridgeStatus() }); return; }
-    const body = JSON.parse(await readBody(req) || '{}');
-    const action = String(body.action ?? 'status');
-    if (action === 'status') { json(res, 200, { ok: true, status: await bridgeStatus() }); return; }
-    if (action === 'start') {
-      if (!platformStartEnabled('qq')) {
-        json(res, 409, { ok: false, error: 'QQ 启动开关已关闭：去「QQ」页打开「启动 QQ」并保存' });
-        return;
-      }
-      json(res, 200, await startBridge({ dshWebUrl: currentDshUrl() }));
-      return;
-    }
-    if (action === 'start-qq') {
-      // 概览的「启动 QQ」：桥接 + 按需打开 SnowLuma（仍是用户显式点击，不自动弹）。
-      if (!platformStartEnabled('qq')) {
-        json(res, 409, { ok: false, error: 'QQ 启动开关已关闭：去「QQ」页打开「启动 QQ」并保存' });
-        return;
-      }
-      const bridge = await startBridge({ dshWebUrl: currentDshUrl() });
-      const snowluma = await launchSnowLuma();
-      json(res, 200, {
-        ok: bridge?.ok !== false,
-        message: [bridge?.message, snowluma?.message || snowluma?.error].filter(Boolean).join('；'),
-        bridge,
-        snowluma,
-      });
-      return;
-    }
-    if (action === 'start-bili') {
-      if (!platformStartEnabled('bili')) {
-        json(res, 409, { ok: false, error: 'B站 启动开关已关闭：去「B站」页打开「启动 B站」并保存' });
-        return;
-      }
-      const running = Boolean(scheduler && schedulerStatus.running);
-      const schedulerState = startSchedulerNow();
-      json(res, 200, {
-        ok: schedulerState.running === true,
-        message: running ? 'B站生物钟本来就在跑' : (schedulerState.running ? 'B站生物钟已启动' : `B站生物钟未启动：${schedulerState.lastError ?? '看插件日志'}`),
-        scheduler: schedulerState,
-      });
-      return;
-    }
-    if (action === 'start-selected' || action === 'start-components') {
-      json(res, 200, await runLaunchAction('start', body));
-      return;
-    }
-    if (action === 'stop-selected' || action === 'stop-components') {
-      json(res, 200, await runLaunchAction('stop', body));
-      return;
-    }
-    if (action === 'start-all') {
-      // 一键启动：按平台启动开关拉起 QQ 桥接 / B站生物钟；QQ 打开时才尝试打开 SnowLuma。
-      const starts = platformStartState();
-      const status = await bridgeStatus();
-      const stale = bridgeStaleReason(status);
-      const dshWebUrl = currentDshUrl();
-      const bridge = starts.qq
-        ? (stale ? await restartBridge({ dshWebUrl }) : await startBridge({ dshWebUrl }))
-        : { ok: true, skipped: true, message: 'QQ 启动开关关闭，已跳过桥接' };
-      const schedulerState = starts.bili
-        ? startSchedulerNow()
-        : { ...idleSchedulerStatus('disabled'), message: 'B站 启动开关关闭，已跳过生物钟' };
-      const snowluma = starts.qq ? await launchSnowLuma() : { ok: true, skipped: true, message: 'QQ 启动开关关闭，已跳过 SnowLuma' };
-      const coreOk = (!starts.qq || bridge?.ok !== false) && (!starts.bili || schedulerState.running);
-      const message = [
-        bridge?.message,
-        starts.bili ? (schedulerState.running ? 'B站生物钟在跑' : 'B站生物钟未启动') : '',
-        snowluma?.message || snowluma?.error,
-        starts.qq || starts.bili ? '启动完成后会弹窗告诉你结果' : 'QQ 和 B站 的启动开关都关着，没有需要启动的平台',
-      ].filter(Boolean).join('；');
-      json(res, 200, {
-        ok: coreOk,
-        pending: starts.qq || starts.bili,
-        message,
-        bridge,
-        scheduler: schedulerState,
-        snowluma,
-        platformStart: starts,
-      });
-      if (starts.qq || starts.bili) void watchStartupCompletion(starts);
-      return;
-    }
-    if (action === 'start-snowluma') {
-      json(res, 200, await launchSnowLuma());
-      return;
-    }
-    if (action === 'detect-snowluma') {
-      // 可选 path：用户点「浏览…」选了解压目录/app 目录/launcher.bat 时，**只验证这个路径**——
-      // 用户明确选了一个，就不能悄悄回退去猜别的目录（否则会"检测成功"但保存的是另一份安装）。
-      const picked = String(body.path ?? '').trim();
-      const direct = picked ? normalizeSnowLumaInstall(picked) : null;
-      const found = picked
-        ? (direct ? { ok: true, ...direct, tried: [{ path: picked, ok: true }] } : { ok: false, tried: [{ path: picked, ok: false }] })
-        : findSnowLumaInstall();
-      if (!found.ok) {
-        // 失败必须有结构化报告：code + 人读的 error + 下一步 hint + 试过的路径（AGENTS 1.7）。
-        const report = snowLumaMissingReport({ picked, tried: found.tried.map((x) => x.path).slice(0, 12) });
-        json(res, 200, { ok: false, code: report.code, title: report.title, error: report.error, hint: report.hint, tried: report.tried });
-        return;
-      }
-      saveQqConfig({ snowluma: { launcherPath: found.root, allowLaunch: true } });
-      json(res, 200, { ok: true, found: true, path: found.root, launcher: found.launcher, message: `已找到 SnowLuma：${found.root}` });
-      return;
-    }
-    if (action === 'stop') { json(res, 200, await stopBridge()); return; }
-    if (action === 'restart') {
-      if (!platformStartEnabled('qq')) {
-        json(res, 409, { ok: false, error: 'QQ 启动开关已关闭：先在「QQ」页打开「启动 QQ」并保存' });
-        return;
-      }
-      json(res, 200, await restartBridge({ dshWebUrl: currentDshUrl() }));
-      return;
-    }
-    if (action === 'greeting-test') {
-      const result = await callBridge('/api/greeting/test', { method: 'POST', body: {} });
-      json(res, result.status || 200, result.data ?? { ok: result.ok, error: result.error });
-      return;
-    }
-    // 目的机制：状态 / 只读预览 / 立刻试一次（真发，设置页会先 confirm）。
-    if (action === 'purpose-status') {
-      const result = await callBridge('/api/purpose/status', { timeoutMs: 8000 });
-      json(res, result.status || 200, result.data ?? { ok: result.ok, error: result.error });
-      return;
-    }
-    if (action === 'purpose-preview') {
-      const result = await callBridge('/api/purpose/preview', { method: 'POST', body: {}, timeoutMs: 20000 });
-      json(res, result.status || 200, result.data ?? { ok: result.ok, error: result.error });
-      return;
-    }
-    if (action === 'purpose-run') {
-      const result = await callBridge('/api/purpose/run', { method: 'POST', body: { force: true }, timeoutMs: 25000 });
-      json(res, result.status || 200, result.data ?? { ok: result.ok, error: result.error });
-      return;
-    }
-    if (action === 'refresh-bili') { json(res, 200, await refreshBiliToQq({ callBridge })); return; }
-    json(res, 400, { ok: false, error: '未知 action' });
-  }
+  const { handleBridge } = createBridgeControlService({ json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, scheduler, schedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall });
 
   // ── B站动作：依赖体检 / cookie / 待审 / 通知测试 ────────────────────────
   function runBili(args, timeoutMs = 120_000) {
@@ -3635,7 +2831,8 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     { prefix: '/bili', module: 'bili', label: 'B站' },
     { prefix: '/pet', module: 'pet', label: '陪伴' },
     { prefix: '/memory', module: 'memory', label: '记忆' },
-    ]);
+    { prefix: '/mc/', module: 'minecraft', label: 'Minecraft' },
+  ]);
   function featureGate(pathname) {
     const relative = pathname.slice(API_PREFIX.length);
     for (const item of FEATURE_MODULES) {

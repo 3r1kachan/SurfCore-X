@@ -12,8 +12,8 @@
 | --- | --- |
 | 系统 / DSH 版本 | Windows 11 / DSH `0.2.1-rc.2` |
 | SurfCore-X 版本 | `0.7.23`（无 git 仓库） |
-| 安装方式 | `C:\Users\<你>\.dsh\plugins\surfcore` → junction → `<仓库根>\plugins\surfcore` |
-| 开发副本 | `<工作区>\_dev\surfcore`（`node_modules` 用 junction 指回原仓库） |
+| 安装方式 | `C:\Users\18136\.dsh\plugins\surfcore` → junction → `D:\SurfCore-X\surfcore\plugins\surfcore` |
+| 开发副本 | `E:\项目（DeepSeek Harness）\001\_dev\surfcore`（`node_modules` 用 junction 指回原仓库） |
 | Node | `v24.21.0`（插件要求 ≥22.13） |
 
 ## 根因
@@ -59,17 +59,17 @@
     const moduleRoute = moduleHost.matchTopRoute(req.method, pathname);
     if (moduleRoute) { await moduleRoute.handler(req, res, url); return; }
     ```
-- 五个模块各增 `feature.js`：`voice` 9.9KB、`bili` 16.2KB、`pet` 6.4KB、`游戏模块` 3.9KB、`memory` 3.0KB；`index.js` 里 `ctx.routeTop('ANY', '/xxx', …)` 接管。
+- 五个模块各增 `feature.js`：`voice` 9.9KB、`bili` 16.2KB、`pet` 6.4KB、`minecraft` 3.9KB、`memory` 3.0KB；`index.js` 里 `ctx.routeTop('ANY', '/xxx', …)` 接管。
   - `voice`/`bili`/`pet` 用工厂 `createXFeature({ apiPrefix, shared })`（内部 `const currentDshUrl = () => env.dshUrl()`、`const getConfig = () => env.shared.config`，每次重读，不缓存）。
-  - `游戏模块` 是模块级函数，API 前缀由 `setApiPrefix(ctx.apiPrefix)` 注入（原本是闭包常量）。
-- `qq-tool-restrict.mjs` 不用改（第一版已读 `tools.json` 的 `denied`），验证时确认 `denied` 仍含 `mcp__游戏模块__`。
+  - `minecraft` 是模块级函数，API 前缀由 `setApiPrefix(ctx.apiPrefix)` 注入（原本是闭包常量）。
+- `qq-tool-restrict.mjs` 不用改（第一版已读 `tools.json` 的 `denied`），验证时确认 `denied` 仍含 `mcp__minecraft__`。
 - 为什么选这条：不动的部分最多（`store.js` / `paths.js` / `bridge.js` / `http-guard.js` 全部照旧），且「停用模块 = 路由不存在」这一条对用户是可见的强语义。
 
 ## 验证
 
 - `node plugins/surfcore/scripts/test-modules.mjs` → **17 项全部通过**
 - `node plugins/surfcore/scripts/test-modules-route.mjs` → **9 通过 / 0 失败**（含 `/api/memoryx` 不误抢、未搬模块不抢路径、停止后不再接管）
-- `node _smoke.cjs`（`<工作区>\_dev\_smoke.cjs`）→ 12 项全过：5 个模块 start 成功、`topRoutes` 都在、`denied` 含 `mcp__游戏模块__`、基础白名单仍在
+- `node _smoke.cjs`（`E:\项目（DeepSeek Harness）\001\_dev\_smoke.cjs`）→ 12 项全过：5 个模块 start 成功、`topRoutes` 都在、`denied` 含 `mcp__minecraft__`、基础白名单仍在
 - `node _smoke2.cjs` 真调用：`/api/memory` → **200**、`/api/pet/status` → 405（只收 POST）、`/api/voice/tts-check` → 401（控制台令牌）、`/api/mc/status` → **200**（`agent.pid=0, alive=false`）
 - 回归：`test-setup-dsh-idempotent` / `test-greeting` / `test-memory-card` / `test-self-identity` / `test-identity-guard` 全 PASS
 - `node --check` 18 个改动文件 bad=0；插件内 JSON 坏 0
@@ -114,7 +114,7 @@
 - `createContext()` 没暴露 `ctx.apiPrefix` → 搬过来的 feature 里 `API_PREFIX` 是 `undefined`，路由判断全不匹配，voice `/settings` 一路掉到桥接代理返回 `404 not found`（副本探针当时显示 401，是因为没有 config、先被令牌检查拦下）。修完 voice / pet 才真正 200。
 - `pet/feature.js` 漏 import `ELECTRON_VERSION` → `/pet/status` 报 `ELECTRON_VERSION is not defined`。
 
-### 验证（原仓库 `<仓库根>` 上重跑）
+### 验证（原仓库 `D:\SurfCore-X\surfcore` 上重跑）
 
 - `node --check`：`src/mcp-modules.js`、`registry.js`、`index.js`、`client.js`、`setup-dsh.mjs` 全过
 - `test-modules.mjs` **19 项**（新增 2 项：坏定义给 `module.tool-name`；registerTool 进 definitions + `callTool` 能执行 + stop 后 `module.tool-not-found`）
@@ -130,12 +130,12 @@
 
 ## 第三轮（2026-12-06 09:3x）：mcp-modules 真机联调，修两个链路 bug
 
-`node scripts/setup-dsh.mjs` 已把 `mcp-modules` 写进 profile（`C:\Users\<你>\.dsh\profiles\desktop\cordis.patch.yml`，3455 行处的 `mcp-modules` 块），profile 里 6 个 MCP 条目（游戏模块 / social / fs / snowluma / web-search-safe / modules）齐全，没误删。真机首调 `surfcore_voice_status` 报「找不到 SurfCore-X 插件地址」，顺藤查出两处设计缺陷：
+`node scripts/setup-dsh.mjs` 已把 `mcp-modules` 写进 profile（`C:\Users\18136\.dsh\profiles\desktop\cordis.patch.yml`，3455 行处的 `mcp-modules` 块），profile 里 6 个 MCP 条目（minecraft / social / fs / snowluma / web-search-safe / modules）齐全，没误删。真机首调 `surfcore_voice_status` 报「找不到 SurfCore-X 插件地址」，顺藤查出两处设计缺陷：
 
 1. **只认 `dsh-port.json`**：那个文件只有在跑过 `scripts/sync-dsh-port.mjs` 或桥接写过时才存在（本机在 `~/.dsh/surfcore/dsh-port.json`，不是 `state/` 下），没写过就永远找不到。改为四档：`SURFCORE_DSH_URL` → 三个常见位置的 `dsh-port.json` → **`discoverDshBaseUrl()`（`src/dsh-port.js` 的共用枚举，netstat + tasklist + 401 探活）**，并缓存结果。
 2. **会 401**：`/dsh-surfcore/api` 在 DSH 的 `connection.requestRejection` 之后，裸 `fetch` 必被拒（内核注释 `plugins/surfcore/lib/index.js:3507` 就写了这条）。改为用 `discoverDshSessionCookie(base)`（`src/dsh-client.js`，本机同用户进程离线 HMAC 铸造）带 Cookie；遇 401 重铸一次再试，仍 401 给出「重启 DSH / 设 SURFCORE_DSH_URL」的可操作提示。
 
-验证脚本 `<工作区>\_dev\_mcp-live.mjs`：spawn 真实 `src/mcp-modules.js` → `initialize` → `tools/list`（`surfcore_modules, surfcore_voice_status`）→ `tools/call surfcore_voice_status` → 「引擎：edge；edge :8765 在线；breeze :8767 在线；字数上限：120，语速：100%；结论：可以发语音。」`isError: false`。整条 MCP → 插件 → 模块 handler 链路打通。
+验证脚本 `E:\项目（DeepSeek Harness）\001\_dev\_mcp-live.mjs`：spawn 真实 `src/mcp-modules.js` → `initialize` → `tools/list`（`surfcore_modules, surfcore_voice_status`）→ `tools/call surfcore_voice_status` → 「引擎：edge；edge :8765 在线；breeze :8767 在线；字数上限：120，语速：100%；结论：可以发语音。」`isError: false`。整条 MCP → 插件 → 模块 handler 链路打通。
 
 教训：MCP server 是 DSH 启动时 fork 的子进程，**改它的代码必须重启 DSH 才生效**；插件侧（`lib/`）因为每次调用都 `import` 走缓存，同样是重启才生效——联调时以 `spawn + JSON-RPC` 脚本为准，不要依赖会话里已加载的工具。
 

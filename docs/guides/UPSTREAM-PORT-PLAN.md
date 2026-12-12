@@ -1,6 +1,6 @@
 # 上游冲突项移植规划（0.8.9 → SurfCore-X 1.0.0）
 
-> 对象：`<仓库根>`（正文简称「本地」）。上游基准：`Mieksido/surfcore` tag **v0.8.9**（最后一个旧架构正式版）。
+> 对象：`D:\SurfCore-X\surfcore`（正文简称「本地」）。上游基准：`Mieksido/surfcore` tag **v0.8.9**（最后一个旧架构正式版）。
 > 本文件只写「怎么搬」，不含代码。每批落地后按 §5 验证，再进下一批。
 >
 > **进度（2026-12-06 13:40）**：B0 测试脚手架、B1 群分层/短指令/硬直唤醒、B2 唤醒过滤与分窗、
@@ -140,7 +140,7 @@ test-schema-volatile.mjs     test-persona-wake-injection.mjs
 
 ## 4. 每批的固定动作
 
-1. 在副本 `<工作区>\_dev\surfcore` 改（m01183 的规矩）。
+1. 在副本 `E:\项目（DeepSeek Harness）\001\_dev\surfcore` 改（m01183 的规矩）。
 2. `node --check` 改过的每个文件。
 3. 跑：`node scripts/test-<本批>.mjs` + `node plugins/surfcore/scripts/test-modules.mjs`（22 项）+ `test-modules-route.mjs`（9 项）。
 4. 手动冒烟：一条私聊 + 一条群聊 + 一次重启，确认不重复发、不丢消息。
@@ -149,7 +149,7 @@ test-schema-volatile.mjs     test-persona-wake-injection.mjs
 
 ## 5. 回滚
 
-每批一个备份目录 `<仓库根>\_backups\upstream-port-<批次>-<ts>`，回滚 = 把目录里的文件拷回去 + 重启 DSH。批次之间不共享状态文件（`state.json` 里的新字段容错读），所以可以单独退一批。
+每批一个备份目录 `D:\SurfCore-X\surfcore\_backups\upstream-port-<批次>-<ts>`，回滚 = 把目录里的文件拷回去 + 重启 DSH。批次之间不共享状态文件（`state.json` 里的新字段容错读），所以可以单独退一批。
 
 ## 6. 建议的开工顺序
 

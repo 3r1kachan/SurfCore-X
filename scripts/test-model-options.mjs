@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { catalogChoices, findCatalogModel, pickCatalogFallback } from '../src/model-options.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const priceTable = {
   models: {
@@ -51,7 +52,7 @@ assert.equal(sameModel.provider, 'deepseek-official', '优先同名模型换 pro
 const first = pickCatalogFallback(models, 'missing-provider', 'missing-model');
 assert.equal(first.model, 'deepseek-flash', '没有同名模型才取目录第一项');
 assert.equal(pickCatalogFallback([], 'x', 'y'), null);
-const bridge = fs.readFileSync('src/bridge.js', 'utf8');
+const bridge = bridgeSource();
 assert.ok(bridge.includes('pickCatalogFallback(choices.models, provider, model)'),
   'selectModel 不可用时必须从真实目录挑 fallback');
 assert.ok(bridge.includes('model-unavailable|select an available model'),

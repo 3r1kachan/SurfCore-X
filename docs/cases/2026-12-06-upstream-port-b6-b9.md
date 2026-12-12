@@ -81,7 +81,7 @@ B9 账单导出、B8 向量记忆（第二引擎，默认关）**。
 ## 4. 验证
 
 ```powershell
-cd <仓库根>
+cd D:\SurfCore-X\surfcore
 # 14 条上游测试
 node scripts\test-safe-text.mjs; node scripts\test-group-policy.mjs; node scripts\test-wake-policy.mjs
 node scripts\test-command-spam.mjs; node scripts\test-outbox.mjs; node scripts\test-model-options.mjs
@@ -93,7 +93,7 @@ node plugins\surfcore\scripts\test-modules.mjs          # 22 项
 node plugins\surfcore\scripts\test-modules-route.mjs     # 9 项
 ```
 
-实测：**14/14、22/22、9/9 全绿**（副本 `<工作区>\_dev\surfcore`
+实测：**14/14、22/22、9/9 全绿**（副本 `E:\项目（DeepSeek Harness）\001\_dev\surfcore`
 与原仓库各跑一遍，结果一致）。
 
 手工冒烟：设置页 → 唤醒 → 群分层卡片能读到群列表；Token 额度页 `GET /api/billing`
@@ -103,7 +103,7 @@ node plugins\surfcore\scripts\test-modules-route.mjs     # 9 项
 
 ```powershell
 # 只回滚本批
-Copy-Item <仓库根>\_backups\upstream-port-b1-b5-*\src\bridge.js <仓库根>\src\bridge.js -Force
+Copy-Item D:\SurfCore-X\surfcore\_backups\upstream-port-b1-b5-*\src\bridge.js D:\SurfCore-X\surfcore\src\bridge.js -Force
 ```
 
 或直接 `git checkout -- src/bridge.js plugins/surfcore/lib/index.js`（仓库有 git 时）。

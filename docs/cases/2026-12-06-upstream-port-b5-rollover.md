@@ -6,8 +6,8 @@
 
 ## 2. 环境
 
-- 副本：`<工作区>\_dev\surfcore`
-- 原仓库：`<仓库根>`
+- 副本：`E:\项目（DeepSeek Harness）\001\_dev\surfcore`
+- 原仓库：`D:\SurfCore-X\surfcore`
 - 上游参照：`%TEMP%\sfc-gh\up\surfcore-0.8.9\src\bridge.js:15086` 起的 `maybeRollSessionV2`
 
 ## 3. 根因（为什么不能"顺手接一下"）
@@ -36,7 +36,7 @@
 ## 5. 验证
 
 ```powershell
-Push-Location '<工作区>\_dev\surfcore'
+Push-Location 'E:\项目（DeepSeek Harness）\001\_dev\surfcore'
 node --check src/bridge.js                    # exit 0
 node scripts/test-token-budget.mjs            # ✅ ¥8 → 8 元
 node scripts/test-session-map.mjs             # ✅ 会话映射审计通过

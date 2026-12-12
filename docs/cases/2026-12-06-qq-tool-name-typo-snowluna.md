@@ -2,8 +2,8 @@
 
 ## 现象
 
-- 群里「示例账号」连续 4 天发不出消息；桥接日志 `state/bridge.log` 反复出现
-  `AI 内部输出（不自动转发）(group:1000100015): 工具仍未恢复。第 172 次尝试发送，依旧收到 不在本 preset 白名单内，已拒绝`，一直到第 185 次。
+- 群里「大肥鱼」连续 4 天发不出消息；桥接日志 `state/bridge.log` 反复出现
+  `AI 内部输出（不自动转发）(group:626423172): 工具仍未恢复。第 172 次尝试发送，依旧收到 不在本 preset 白名单内，已拒绝`，一直到第 185 次。
 - 12-06 09:47 她自己的结论是「这个 preset 里 snowluma 一个工具都没挂」。
 
 ## 证据链（别再凭记忆判断）
@@ -46,8 +46,8 @@
 
 ```bash
 node --check plugins/surfcore/qq-tool-restrict.mjs            # 通过
-node <工作区>\_dev\_restrict-repro.mjs  # 三种错拼都给正确全名；四类正常工具仍放行
-node <工作区>\_dev\_snowluma-tools.mjs  # MCP 侧 44 个工具，与守卫白名单无冲突
+node E:\项目（DeepSeek Harness）\001\_dev\_restrict-repro.mjs  # 三种错拼都给正确全名；四类正常工具仍放行
+node E:\项目（DeepSeek Harness）\001\_dev\_snowluma-tools.mjs  # MCP 侧 44 个工具，与守卫白名单无冲突
 ```
 
 ## 残余
@@ -55,4 +55,4 @@ node <工作区>\_dev\_snowluma-tools.mjs  # MCP 侧 44 个工具，与守卫白
 - 需要重启 DSH 才生效（插件进程启动时加载代码与 preset patch）。
 - 旧会话 `session-ee3187ae` 的 system prompt 不会变；但守卫文案是运行时代码，重启后立刻生效。
 - 若重启后仍出现 `snowluna` 调用，说明是模型自身习惯而非环境问题，下一步考虑在桥接的唤醒提示里带一句正确工具名。
-- 仓库里的 `<工作区>\_dev\surfcore` 副本已落后（不含另一会话加的 `restrict-apply.log` 等），本轮直接在原仓库改，未同步副本。
+- 仓库里的 `E:\项目（DeepSeek Harness）\001\_dev\surfcore` 副本已落后（不含另一会话加的 `restrict-apply.log` 等），本轮直接在原仓库改，未同步副本。

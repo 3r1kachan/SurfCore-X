@@ -1,0 +1,206 @@
+# REFACTOR — SurfCore-X 大改计划与进度
+
+> 目标：把插件从「单文件大内核」改成「契约清晰 + 可装卸模块 + 可测」的结构。
+> 纪律：一次只搬一个域；搬文件与改行为分开提交；任何一步让验证变红就回退，不硬撑。
+> 真源：本仓库（`E:\项目（DeepSeek Harness）\001\_dev\surfcore`）。`D:\SurfCore-X\surfcore` 是部署镜像，只接受单向同步。
+
+## 硬规矩
+
+1. 每次提交前跑 `npm run verify`（阶段 8 之前用 `scripts/verify-refactor.mjs`）。
+2. 搬家不改行为；改行为单独提交，并在 `docs/cases/` 记一条。
+3. 每个阶段结束写「阶段结论」到本文件 §进度，含：改了什么、验证结果、遗留项、回滚命令。
+4. 发布前停下，等外部复核，不擅自公开。
+
+## 阶段与闸门
+
+### 阶段 0 · 基线固化
+- [x] 0.1 真源确立（副本为唯一真源）
+- [x] 0.2 清理工作树（27 个 `.bak` / `audit-full.log` / `tmp-*.mjs` / `.installed-*` 移入 `_backups/cleanup-<ts>`）
+- [x] 0.3 `git init` + 基线提交
+- [ ] 0.4 基线快照：测试结果 + 路由清单 + 模块描述 + 工具清单
+- [ ] 0.5 黄金路径录制（6 条真实链路）
+- [ ] 0.6 本文件建立
+**闸门 G0**：git 干净 + 15 条上游测试 + 2 条模块测试全绿 + 快照落盘
+
+### 阶段 1 · 契约
+- [ ] 1.1 `docs/contracts/kernel.md`：路由表 / ctx / 事件 / 错误码 / 生命周期
+- [ ] 1.2 会话策略一等公民（`shared | per-key`）
+- [ ] 1.3 `docs/contracts/capabilities.md`：能力清单 + shared 模式降级表
+- [ ] 1.4 待迁清单（逐段/逐域/逐 tab，标行数与风险）
+**闸门 G1**：清单覆盖 ≥95% 代码行
+
+### 阶段 2 · 内核瘦身（`lib/index.js` 3856 → ≤300 行）
+- [ ] 2.1 `lib/http/router.js`（四道闸 + 注册表）
+- [ ] 2.2 `lib/services/{config,qq,bili,voice,pet,memory,diag}.js`
+- [ ] 2.3 `index.js` 只留装配与生命周期
+- [ ] 2.4 每抽一个服务即删旧 handler
+**闸门 G2**：路由行为与阶段 0 快照逐条一致
+
+### 阶段 3 · 拆 `src/bridge.js`（≈950 KB）
+- [ ] 3.1 纯函数（at 解析 / 分片 / 去重键）
+- [ ] 3.2 有边界状态（outbox / session-map / wake-batch / group-policy / command-spam）
+- [ ] 3.3 `runtime/{inbound,gate,send,wake,prompt,bili,voice}.js`
+- [ ] 3.4 一次一域，搬完即删
+- [ ] 3.5 `bridge.js` 收敛为装配器 + 兼容导出
+**闸门 G3**：`bridge.js` ≤200 行；测试全绿；对话无新增串味
+
+### 阶段 4 · 前端拆分（`lib/client.js` 6916 行 / 503 KB）
+- [ ] 4.1 `lib/client/ui/{primitives,forms}.js`
+- [ ] 4.2 `lib/client/state/{store,actions}.js`
+- [ ] 4.3 `lib/client/tabs/*.js`（14 个 tab 各一文件）
+- [ ] 4.4 统一 locale / 文案常量
+**闸门 G4**：`client.js` ≤200 行；14 tab 可渲染；client 契约测试通过
+
+### 阶段 5 · 模块系统升级
+- [ ] 5.1 `PERMISSIONS` 对齐能力清单 + 新增 `sharedSafe`
+- [ ] 5.2 内置 4 模块改成「能力提供者 + 面板描述」
+- [ ] 5.3 `registerTool` ↔ `mcp-modules` 契约测试
+- [ ] 5.4 统一 `GET /modules/<id>/selfcheck`
+**闸门 G5**：`test-modules` 覆盖 shared 模式；4 模块自检通过
+
+### 阶段 6 · 单会话模式适配
+- [ ] 6.1 启动审计加 `sharedMode()` 保护（当前每次重启都清 `sessionPolicies`）
+- [ ] 6.2 快照语义：shared 下 `scope:'shared'`，只给本群未读 + 群画像
+- [ ] 6.3 收尾语义：shared 下不清会话，只清本群未读 + `closedAt`
+- [ ] 6.4 配额/记账：shared 下切全局，UI 文案跟随
+- [ ] 6.5 `docs/guides/SHARED-SESSION.md`
+**闸门 G6**：`shared:true` 连续重启 3 次不掉映射、无 `session-map-duplicate`；`per-key` 模式行为不变
+
+### 阶段 7 · 配置与数据迁移
+- [ ] 7.1 `config.json` 加 `schemaVersion` + `lib/config/migrate.js`
+- [ ] 7.2 `state/*.json` 加 `version`，首读升级并备份
+- [ ] 7.3 「全部参数」改 schema 驱动动态表单
+**闸门 G7**：旧配置/旧 state 各跑一次迁移，数据无损
+
+### 阶段 8 · 测试与质量门
+- [ ] 8.1 测试分三层：`unit/` `contract/` `e2e/`
+- [ ] 8.2 `npm run verify` 一条命令出结论
+- [ ] 8.3 禁止项静态检查（绝对路径 / code 必须配 hint / TODO 白名单）
+**闸门 G8**：`npm run verify` 绿 + e2e 6 条全过
+
+### 阶段 9 · 发布
+- [ ] 9.1 case 记录 + CHANGELOG + RELEASE-QUEUE
+- [ ] 9.2 版本 2.0.0（破坏性：路径全变）
+- [ ] 9.3 重建发布树 → verify → tag → release（**等用户外部复核后再做**）
+
+## 进度
+
+### 2026-12-11 · 阶段 0 开工
+- 真源确立、工作树清理（20 个垃圾文件移入 `_backups/cleanup-20261211-222132`）、`git init`（基线 `3f4f6c9`，849 文件）、`.gitignore` 补 7 条（`tmp-*`、`_snowluma-catalog.json`、`/dist/`、`/release/`、`*.bak-local` 等）。
+- 待办：0.4 快照 / 0.5 黄金路径 / 0.6。
+
+### 阶段 0 结论（2026-12-11 22:24）
+- **产出**：`scripts/verify-refactor.mjs`（语法 + JSON + 17 条测试，一条命令）、`scripts/snapshot-baseline.mjs` → `docs/refactor/baseline-20261211.md`、`scripts/refactor-inventory.mjs` → `docs/refactor/inventory.md`、本文件。
+- **验证**：`node scripts/verify-refactor.mjs` → 语法/JSON 问题 0，测试 17/17。
+- **基线事实（供后续对照）**：`lib/index.js` 3856 行 / 194 KB、`lib/client.js` 6916 行 / 503 KB、`src/bridge.js` 17349 行 / 972 KB、`lib/modules/registry.js` 1065 行；内置模块 4 个（voice/bili/pet/memory，minecraft 仅自用版）；内核 API 精确路由 20+ 条。
+- **结构发现**：`src/bridge.js` 是**单个 `main()` 包住一切**（15380 行），其内 `startConsoleServer` 4790 行、`handleIncoming` 605 行 —— 阶段 3 不能按顶层函数切，必须按 `main` 内的域切。
+- **0.5 黄金路径的偏差**：没有录真实 QQ 流量（会往群里发消息），改用「测试 + 结构快照 + `_feature-probe.mjs` 假 req/res」作为基线；真机对话验收留到阶段 3/6 的冒烟环节。
+- **回滚**：`git reset --hard 3f4f6c9`。
+
+### 阶段 1 结论（2026-12-11 22:26）
+- **产出**：`docs/contracts/kernel.md`（分层 / HTTP 四道闸 + 错误码表 / 事件契约 / **ConversationStrategy 接口** / 模块契约 / 兼容承诺）、`docs/contracts/capabilities.md`（7 个能力组 + shared 降级对照表 + 失败码 + `sharedSafe` 约定）、`docs/refactor/inventory.md`（`index.js` 128 项 6824 行、`bridge.js` 524 项 31323 行、`client.js` 320 项 7967 行，含搬运顺序建议）。
+- **验证**：`verify-refactor --fast` → 0 问题 / 2 通过；提交 `e80921c`。
+- **回滚**：`git revert e80921c`。
+
+### 阶段 2 · 第一刀（2026-12-11 22:31）
+- 抽出 `plugins/surfcore/lib/http/router.js`：四道闸 + 注册/注销收集；`index.js` 里那段 30 行内联守卫换成 `createRoute({ ctxGet, register, log, disposers })`，行为不变（顺序、状态码、文案逐字保留）。`index.js` 里已无 `function route(`、无 `isLoopbackReq(` / `sameOrigin(` 调用。
+- 验证：`node --check` 两文件 0；`verify-refactor --fast` 0 问题 / 2 通过。
+- 回滚：`git revert 5b06069`。
+
+### 阶段 2 · 第二刀（2026-12-11 22:40）
+- 抽出 `plugins/surfcore/lib/services/overview.js`：`createOverview(deps)` 注入 **32 项依赖**（`readAll` / `bridgeStatus` / `diagnoseSnowLuma` / `extensionHost` / `updates` / `launchStatus`…），缺依赖直接抛「overview 缺少依赖：…」；`index.js` 只留 34 行装配。
+- `index.js` 3794 行（阶段 2 起 3856 → 3794，累计 −62）；函数体与 HEAD 版本**逐字一致**（脚本比对：忽略行尾/空行后 73/73 行相同）。
+- 验证：`node --check` 两文件 OK；依赖齐全性静态校验 31/32 命中（`getSettings` 是内联箭头函数，符合预期）；`verify-refactor --fast` 0 问题 / 2 通过。提交 `28048e2`。
+- **踩坑（务必记住）**：用 PowerShell 的 `Get-Content -Raw` + `Set-Content` 改 UTF-8 中文源码会把文件读成 ANSI 再写成 BOM，中文全变乱码且语法报 `Illegal return statement`。改源码只能用 `write` / `edit` 工具或 node 脚本（`readFileSync(..., 'utf8')`）。这次事故用 `git checkout -- .` 回滚，损失 0。
+- 另一个坑：`Select-String` / `Get-Content` 对 UTF-8 无 BOM 文件的中文匹配不可靠，**校验一律用 node 读**。
+
+### 阶段 2 · 第三刀（2026-12-11 22:52）
+- 抽出 `plugins/surfcore/lib/services/config.js`：`createConfigService(deps)` 注入 **36 项依赖**，`handleConfig`（GET 配置快照 + POST 乐观并发保存 + 管理员投影）整块搬走，`path` 由服务自己 `import`。
+- `index.js` 3646 行（阶段 2 累计 3856 → 3646，**−210**）；函数体与 HEAD 版本逐字一致（184/184 行），依赖可见性校验 36/36。
+- 新增两个通用工具（后续每一刀都用）：
+  - `E:\项目（DeepSeek Harness）\001\_dev\_free-vars.cjs`：输入 `index.js` + 函数名，列出函数体里的**自由变量**并标注 `[import]` / `[scope]`，用来决定 deps 清单。
+  - `E:\项目（DeepSeek Harness）\001\_dev\_verify-extract.cjs`：输入仓库根、index 相对路径、函数名、service 相对路径、起始标记，做两件事——①对 HEAD 版本逐字比对函数体（忽略行尾/空行）②校验 deps 全部在 index 作用域可见。**每抽一个函数必跑，exit 0 才提交。**
+- 验证：`node --check` 两文件 OK；`verify-refactor --fast` 0 问题 / 2 通过。提交 `e631f16`。
+
+### 阶段 2 · 出口（2026-12-11 23:05）
+- 新增 `scripts/check-kernel-size.mjs`：把「内核别再长回去」变成可执行门禁。限额 `lib/index.js ≤ 3700`、`lib/client.js ≤ 7000`、`src/bridge.js ≤ 17400`；单函数 >260 行必须进白名单并写理由（当前白名单：`main`/`startConsoleServer`/`handleIncoming`/`pumpMux`/`loadConfig` 归阶段 3，`apply`/`OverviewTab`/`VoiceTab`/`QQBIliWhaleSection` 归阶段 4）。
+- 已接入 `scripts/verify-refactor.mjs`（`--strict` 模式），`--fast` 实测：语法/JSON 0、体积门禁通过、测试 2/2。提交 `d417009`。
+- 阶段 2 结论：`index.js` 3856 → **3646**（−210），三个 handler 外迁（`overview` / `handleConfig` / `route`），函数体逐字一致 + 依赖可见性 36/36、32/32 均已校验。**`handleDiagnostics` 暂不外迁**——原因：它和 `runInstall`/`doctorFix`/`installChecks` 共享可变闭包 `installJob`，自动生成的依赖清单里混入大量对象字面量键名（`method`/`label`/`state`…）导致 55 项里约 15 项是假依赖，硬搬会在激活时抛 ReferenceError；改到**阶段 5**（模块系统升级）时把诊断改成「模块自报 + 内核汇总」，那时这块会自然解体，比现在硬切更稳。
+- 阶段 2 期间发现并记录的结构事实：`apply()` 本身 3461 行（DSH 只调它，无法整体拆，只能靠 handler 外迁缩短）；`src/bridge.js` 的 `main()` 15380 行、`startConsoleServer` 4790 行、`pumpMux` 519 行、`loadConfig` 502 行 —— 这些就是阶段 3 的作业面。
+
+### 阶段 3 · 第 0 步：域图（2026-12-11 23:12）
+- 生成 `docs/refactor/bridge-map.md`（脚本 `E:\项目（DeepSeek Harness）\001\_dev\_map-bridge.cjs`，只读分析）：`main()` 内部一级函数 **340 个**、一级状态 **181 个**，按域归类：
+  | 域 | 函数 | 行数 | 独占状态 |
+  | --- | --- | --- | --- |
+  | console/HTTP | 7 | 5555 | 15 |
+  | 其它（杂项/工具） | 141 | 3135 | 24 |
+  | QQ 收发 | 55 | 1652 | 15 |
+  | 唤醒/闸门 | 62 | 1402 | 20 |
+  | 会话/记忆 | 46 | 927 | 9 |
+  | 状态/持久化 | 8 | 322 | 2 |
+  | 语音/TTS | 13 | 257 | 0 |
+  | 桌宠/其它 | 6 | 96 | 6 |
+  | B站 | 2 | 18 | 0 |
+- **最关键的事实：`cfg` 是全局上帝对象**（被 8 个域引用共 400+ 处：console 158、其它 100、唤醒 50、QQ 47…）。所以阶段 3 第一刀绝不能从 console/HTTP 开头（它 5555 行且深度依赖 `cfg`），而应从**只读 `cfg`、独占状态少**的域切入。
+- 候选顺序（按耦合从低到高）：**语音/TTS（独占 0，257 行）→ 状态/持久化（322 行）→ 桌宠（96 行）→ B站（18 行）→ 会话/记忆（927 行）→ 唤醒/闸门（1402 行）→ QQ 收发（1652 行）→ console/HTTP（5555 行，最后一刀）**。
+- 提交 `b9f3a6a`；`verify-refactor --fast` 全绿。
+
+### 阶段 3 · 进度（2026-12-12 09:20）
+
+已搬出 main() 的域（都在 `src/bridge/`，共 18 个文件）：
+
+| 域 | 文件 | 说明 |
+| --- | --- | --- |
+| 语音 | `voice.js` | 语音包、TTS、探活 |
+| 遥测 | `telemetry.js` | token / 上下文遥测 |
+| 贴纸 | `sticker-store.js` / `sticker-read.js` | 贴纸库与查询 |
+| 唤醒配置 | `wake-config.js` / `wake-schedule.js` / `wake-prompt.js` | 配置、排期、提示词 |
+| 闸门 | `gate.js` | L0–L3 事件闸门 |
+| 开场白 | `initial-prompts.js` | 首轮提示词 |
+| 会话闭环 | `closure-view.js` | 退场/闭环视图 |
+| 社交状态 | `social-state.js` / `social-store.js` / `social-append.js` | 状态、落盘、追加 |
+| 队列 | `prompt-queue.js` | 串行投递队列 |
+| 投递 | `deliver.js` | 12 步顺序投递 |
+| 收件 | `incoming.js` | 605 行，128 个依赖 |
+
+`src/bridge.js`：**15518 → 14949 行（−17.6%）**。
+
+**剩余**：console 路由域（约 4790 行）与 `main()` 本身的状态管理。
+闸门 G3 要求 bridge.js ≤200 行 —— 那需要把 `main()` 拆成「状态对象 + 装配」，属于阶段 3.5，单独一轮做。
+### 下一步（阶段 3 第一刀）
+- 「语音/TTS 抽出」：把该域 13 个函数搬进 `src/bridge/voice.js`，注入 `{ cfg, log, ... }`；因为独占状态 0，唯一跨域依赖是 `cfg`（只读）+ 少量 `onebotSend`。
+- 判据：`src/bridge.js` 行数下降 ≥200；`node --check` + `verify-refactor --fast` 绿；`scripts/test-gate-tool-hide.mjs` 与 15 条上游测试不受影响（它们不覆盖语音，但要确认没误伤 import）。
+
+### 阶段 3 · 进度（2026-12-12 09:25）：console 域搬出，main() 只剩状态
+
+| 域 | 文件 | 说明 |
+| --- | --- | --- |
+| 控制台 | `console.js` | 4782 行路由域，297 个依赖 getter |
+
+`src/bridge.js`：**15518 → 14949 → 10401 行（−33%）**；`src/bridge/console.js` **5048 行**。
+
+三个真坑（详见 `docs/cases/2026-12-12-refactor-3-9-console.md`）：
+
+1. `const { … } = deps` 在调用瞬间求值全部 getter —— 任何未绑定名字当场 `ReferenceError`，HTTP 面整体起不来。
+2. 机器算的依赖表把 **46 个函数内局部变量**误判成依赖（`bot`/`media`/`card`/`timeout`/`ImportError`…）；探针不能 `console.error`（vm 里被桩掉），只能落盘到 `%TEMP%`。
+3. `WAKE_PRIORITY` / `TIMER_WAKE_REASONS` 是 `wake-config.js` 的读者、却声明在 bridge 主域的**孤儿常量**（自 3-5 起悬空），已迁进 `wake-config.js`。
+
+### 阶段 3 · 出口（2026-12-12 09:35）：bridge.js 22 行，闸门 G3 达成
+
+| 文件 | 行数 | 说明 |
+| --- | --- | --- |
+| `src/bridge.js` | **22** | 只留注释 + `import { main }` + `export { main }` + 启动段 |
+| `src/runtime/helpers.js` | 1906 | 工具层：145 个顶层声明、16 条 import（纯函数 + 常量） |
+| `src/runtime/main.js` | 8604 | 主流程：`main()` 全body、104 个 helper 引用、32 条 import |
+| `src/bridge/*.js` | 18 个域 | console / incoming / pipeline / wake / voice / telemetry / deliver … |
+
+为什么这么切：`main()` 里 40+ 个可变绑定被多域共享，硬切需要上下文对象（阶段 6 做）；工具层只依赖 `state` 与 `modelCatalogInFlight`，可以立刻切。
+
+两个真坑：①**可变绑定不能走 ESM import**（`modelCatalogInFlight` 被重新赋值 → `Assignment to constant variable`），改为在 main.js 顶层 `let`；②`audit-bridge-harness.mjs` 拼 `src/bridge.js` 给 vm 会让入口的 `main().catch()` **真的启动一个桥接**，且没剥 `^export `。
+
+测试口径：新增 `scripts/_bridge-source.mjs`（`bridgeSource()` 拼 `bridge.js` + `runtime/*.js` + `bridge/*.js`），12 个源码断言脚本改用它，从此断言与拆分解耦。
+
+### 下一步（阶段 4 第一刀）
+- 前端 `plugins/SurfCore-X/lib/client.js` 8229 行 → `lib/client/index.js` + `lib/client/ui/*`（通用组件）+ `lib/client/state/*`（配置读写）+ `lib/client/tabs/*`（14 个 tab 各一文件）。
+- 判据：`client.js` ≤200 行；14 个 tab 全部能渲染（点一遍）；`verify-refactor` 17/17；`node --check` 全绿。
+

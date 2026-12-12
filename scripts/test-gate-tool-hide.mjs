@@ -103,14 +103,14 @@ assert.match(deny({ name: 'pwsh' }), /不在本 preset 白名单内，已拒绝/
   console.log('✅ 默认路径：逐个 deny 不变，SAFE_EXACT 与 QQ MCP 前缀仍然放行')
 }
 
-// ── 3) 收窄前缀的 preset（自定义 preset）不受 hideAll 影响 ───────────────────────
+// ── 3) 收窄前缀的 preset（mc-chat）不受 hideAll 影响 ───────────────────────
 {
   const { ctx, guards } = fakeCtx()
-  apply(ctx, { allowedPrefixes: ['mcp__demo_server__'] })
+  apply(ctx, { allowedPrefixes: ['mcp__minecraft__'] })
   const deny = guards[0]
-  assert.equal(deny({ name: 'mcp__demo_server__client_state' }), undefined, '自定义 preset 必须放行 该服务器')
-  assert.equal(typeof deny({ name: 'mcp__snowluma__qq_send_message' }), 'string', '自定义 preset 不该放行 QQ 工具')
-  console.log('✅ 收窄前缀：自定义 preset 只放行 该服务器，QQ 工具被拒')
+  assert.equal(deny({ name: 'mcp__minecraft__client_state' }), undefined, 'mc-chat 必须放行 minecraft')
+  assert.equal(typeof deny({ name: 'mcp__snowluma__qq_send_message' }), 'string', 'mc-chat 不该放行 QQ 工具')
+  console.log('✅ 收窄前缀：mc-chat 只放行 minecraft，QQ 工具被拒')
 }
 
 console.log('\n✅ gate 工具面隐藏契约通过')

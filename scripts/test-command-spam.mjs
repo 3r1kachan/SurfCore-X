@@ -11,7 +11,11 @@ for (const text of ['#B站#', '#话题', '今天 #sl 了吗', 'sl', '']) {
   assert.equal(isSpamCommandText(text), false, `不应识别：${text}`);
 }
 
-const bridge = fs.readFileSync('src/bridge.js', 'utf8');
+// 阶段 3 起，收发主流程被拆到 src/bridge/*.js；断言要扫全量源码而不是单个文件。
+const bridge = [
+  fs.readFileSync('src/bridge.js', 'utf8'),
+  ...fs.readdirSync('src/bridge').filter((n) => n.endsWith('.js')).map((n) => fs.readFileSync(`src/bridge/${n}`, 'utf8')),
+].join('\n');
 const client = fs.readFileSync('plugins/surfcore/lib/client.js', 'utf8');
 assert.match(bridge, /ignoreSpamCommands/);
 assert.match(bridge, /isSpamCommandText\(plainContent\)/);

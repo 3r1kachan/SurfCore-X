@@ -44,7 +44,7 @@
 
 **验证**：
 ```powershell
-cd <仓库根>
+cd D:\SurfCore-X\surfcore
 # 14 条上游测试（副本与原仓库各跑一遍）
 node scripts\test-group-policy.mjs; node scripts\test-command-spam.mjs; node scripts\test-wake-policy.mjs
 node scripts\test-outbox.mjs; node scripts\test-model-options.mjs; node scripts\test-dsh-model-follow.mjs
@@ -75,13 +75,13 @@ node plugins\surfcore\scripts\test-modules-route.mjs  # 9 项
 - `plugins/surfcore/lib/modules/registry.js`：`guardHandler()` 包住 `route`/`routeTop`/`registerTool`；路由超时 `ROUTE_TIMEOUT_MS`（默认 20s）、连续失败 `CRASH_LIMIT`（默认 5）→ `autoDisabled` + `stop(id,{reason:'auto',disable:true})` + 事件 `module.auto-disabled`；新增 `installFromDir()` / `uninstall()` / `rescan()`；`stop()` 支持 `{reason,disable}`。
 - `plugins/surfcore/lib/index.js`：`POST /modules/_install-dir`、`POST /modules/_uninstall`、`GET /modules/_rescan` 三个接口，错误都带 `code/error/hint`。
 - `src/mcp-modules.js`：工具表从「启动快照」改为 `fs.watch(tools.json)` + 800ms debounce + `sendToolListChanged()`，新启用模块的工具不用重启桥接。
-- `plugins/surfcore/modules/builtin/游戏模块/index.js`：新增 `GET /mcp`，读 profile 的 `cordis.patch.yml` 判断 `mcp-游戏模块` 是否注册，并给出脚本路径与 hint。
+- `plugins/surfcore/modules/builtin/minecraft/index.js`：新增 `GET /mcp`，读 profile 的 `cordis.patch.yml` 判断 `mcp-minecraft` 是否注册，并给出脚本路径与 hint。
 - `plugins/surfcore/modules/examples/{bili-live,sts2}/`：老 `extensions/` 两个示例迁成模块格式（配置 schema + 状态路由 + `registerTool` + 失败三件套）；删除旧目录；`extensions/README.md` 改为「旧格式仅兼容保留」。
 - `plugins/surfcore/lib/client.js`：模块页加「从目录安装 / 覆盖同名 / 重新扫描 / 卸载」、`autoDisabled` 徽标与原因、`failures/crashLimit` 提示。
 - 文档：`docs/guides/MODULES.md`（新增 §7.1 界面装卸、§11 超时熔断热刷新、§12 已知边界，§10 迁移表按实际搬迁重写）、`README.md` §3.10、`plugins/surfcore/README.md` 扩展段。
 - 验证脚本：`_dev/_http-probe.mjs` 改为用 `discoverDshSessionCookie()` 自带 Cookie，能真实读写插件 API。
 
-**未做**：① 同步死循环仍会卡死插件（要 worker，未做）；② MCP 无「删工具」接口，停用模块的工具仍在 `tools/list` 里；③ `manifest.version` 不参与版本校验；④ `mcp-游戏模块` 的进程启停仍归 DSH profile。
+**未做**：① 同步死循环仍会卡死插件（要 worker，未做）；② MCP 无「删工具」接口，停用模块的工具仍在 `tools/list` 里；③ `manifest.version` 不参与版本校验；④ `mcp-minecraft` 的进程启停仍归 DSH profile。
 
 **case**：[docs/cases/2026-12-06-modules-round3.md](cases/2026-12-06-modules-round3.md)
 **验证**：`test-modules.mjs` **22 项全过**（新增安装/熔断/超时）；`test-modules-route.mjs` 9 项；`_dev/_feature-probe.mjs` 全过；`_dev/_http-probe.mjs http://127.0.0.1:62836` = **11 OK / 3 FAIL**，3 项均为「62836 跑的是 09:47 的旧代码」导致（config.json 无 `modules` 段、state.json 里 voice 仍 enabled），**重启后需复跑**；`node --check` 7 文件全过。
@@ -98,7 +98,7 @@ node plugins\surfcore\scripts\test-modules-route.mjs  # 9 项
 **实现**：
 - `plugins/surfcore/lib/modules/registry.js`：新增 `routeTop()` / `matchTopRoute()`（模块可接管内核 API 根路径，`=== path` 或 `path + '/'` 前缀，最长优先，只在 running 时算数）；`createContext` 暴露 `apiPrefix` / `shared`；`describe()` 输出 `topRoutes`、`installHint`；manifest `id` 规则 `{1,31}` → `{0,31}`。
 - `plugins/surfcore/lib/index.js`（4165 → 3350 行）：删除 `handleVoice` / `handleVoiceSettings` / `handleVoicePreview` / `handleBili` / `handlePet` / `handleMemory` / `handleMc` 及 MC 常量与 4 个辅助函数；新增 `featureShared` 活引用注入；dispatcher 在 `featureGate` 后接 `matchTopRoute`。
-- 五个模块新增 `feature.js`：`voice` 9.9KB / `bili` 16.2KB / `pet` 6.4KB / `游戏模块` 3.9KB / `memory` 3.0KB；各自 `ctx.routeTop('ANY', '/xxx', …)` 接管；`游戏模块` 用 `setApiPrefix(ctx.apiPrefix)` 注入前缀。
+- 五个模块新增 `feature.js`：`voice` 9.9KB / `bili` 16.2KB / `pet` 6.4KB / `minecraft` 3.9KB / `memory` 3.0KB；各自 `ctx.routeTop('ANY', '/xxx', …)` 接管；`minecraft` 用 `setApiPrefix(ctx.apiPrefix)` 注入前缀。
 - `docs/guides/MODULES.md`：补 `installHint` 字段、`id` 规则、以及「模块不能凭空注册 MCP server」的边界说明。
 
 **第二轮已补上（16:00–16:30）**：① `ctx.registerTool` 真落地——`record.customTools` → `tools.json` 的 `definitions` → 新增 `src/mcp-modules.js`（stdio MCP server）暴露成工具 → `POST /api/modules/_tool` 回plugin执行；`setup-dsh.mjs` 注册 `mcp-modules`；voice 模块示范 `surfcore_voice_status`。② `manifest.panel.sections` 在 `ModulesTab` 按声明分组渲染。③ 模块目录入口：`GET /api/modules/_dirs` + `POST /api/modules/_open-dir` + 前端「打开用户模块目录」。④ 生命周期超时（setup/start 8s、stop 5s，`module.timeout`）与「同进程边界」文档。⑤ 修 `ctx.apiPrefix` 未暴露导致 voice 路由全不匹配、`pet` 漏 import `ELECTRON_VERSION` 两个真 bug。⑥ `test-modules.mjs` 17 → 19 项。

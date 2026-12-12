@@ -16,9 +16,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composePersonaLayers } from '../src/persona-layers.js';
 import { buildPersonaIdentity } from '../src/persona-identity.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const bridge = fs.readFileSync(path.join(root, 'src/bridge.js'), 'utf8');
+const bridge = bridgeSource();
 
 // ① 唤醒侧接线：两个入口都必须注入人格卡，不能再退回「只给指针」。
 assert.match(bridge, /function personaWakeBlockV2\(key\) \{/, '缺少 personaWakeBlockV2（唤醒侧随身身份证）');

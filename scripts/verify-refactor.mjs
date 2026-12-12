@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+/**
+ * 重构期统一验证：node scripts/verify-refactor.mjs [--fast]
+ *  - 语法：src/ plugins/ scripts/ 下所有 .js/.mjs/.cjs
+ *  - JSON：全仓（跳过 node_modules/state/backup/dist/release/audio/_backups）
+ *  - 测试：上游移植 15 条 + 模块 2 条（--fast 时只跑模块 2 条）
+ * 退出码 0 = 全绿。
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, extname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const ROOT = process.cwd();
+const SKIP = new Set(['node_modules', '.git', 'state', 'backup', 'logs', 'audio', 'tmp', 'release', 'dist', '.npm-cache', '_backups', '__pycache__']);
+const fast = process.argv.includes('--fast');
+
+function walk(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.has(e.name)) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walk(p, out);
+    else out.push(p);
+  }
+  return out;
+}
+
+const files = walk(ROOT);
+const js = files.filter((f) => ['.js', '.mjs', '.cjs'].includes(extname(f)));
+const json = files.filter((f) => extname(f) === '.json');
+
+let bad = 0;
+const problems = [];
+
+for (const f of js) {
+  if (f.includes('node_modules')) continue;
+  try {
+    execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' });
+  } catch (e) {
+    bad++;
+    problems.push(`语法 ${relative(ROOT, f)} :: ${String(e.stderr || e.message).split('\n').find((l) => l.includes('Error')) ?? ''}`);
+  }
+}
+
+for (const f of json) {
+  try {
+    JSON.parse(readFileSync(f, 'utf8'));
+  } catch (e) {
+    bad++;
+    problems.push(`JSON ${relative(ROOT, f)} :: ${e.message}`);
+  }
+}
+
+const TESTS = fast
+  ? ['plugins/surfcore/scripts/test-modules.mjs', 'plugins/surfcore/scripts/test-modules-route.mjs']
+  : [
+      'plugins/surfcore/scripts/test-modules.mjs',
+      'plugins/surfcore/scripts/test-modules-route.mjs',
+      'scripts/test-safe-text.mjs',
+      'scripts/test-qq-at.mjs',
+      'scripts/test-group-policy.mjs',
+      'scripts/test-command-spam.mjs',
+      'scripts/test-wake-policy.mjs',
+      'scripts/test-outbox.mjs',
+      'scripts/test-model-options.mjs',
+      'scripts/test-dsh-model-follow.mjs',
+      'scripts/test-schema-volatile.mjs',
+      'scripts/test-session-map.mjs',
+      'scripts/test-action-planner.mjs',
+      'scripts/test-context-snapshot.mjs',
+      'scripts/test-persona-wake-injection.mjs',
+      'scripts/test-dsh-health.mjs',
+      'scripts/test-token-budget.mjs',
+    ];
+
+let passed = 0;
+const failed = [];
+for (const t of TESTS) {
+  try {
+    statSync(join(ROOT, t));
+  } catch {
+    failed.push(`${t}（文件不存在）`);
+    continue;
+  }
+  try {
+    execFileSync(process.execPath, [t], { cwd: ROOT, stdio: 'pipe' });
+    passed++;
+  } catch (e) {
+    failed.push(t);
+    const out = String(e.stdout || '') + String(e.stderr || '');
+    const line = out.split('\n').find((l) => /AssertionError|Error:|失败|必须/.test(l));
+    if (line) problems.push(`${t} :: ${line.trim().slice(0, 200)}`);
+  }
+}
+
+console.log(`语法/JSON 问题：${bad}`);
+
+// 内核体积门禁（阶段 2 出口判据；阶段 8 的门禁之一）
+let sizeOk = true;
+try {
+  const out = execFileSync(process.execPath, ['scripts/check-kernel-size.mjs', '--strict'], { cwd: ROOT, stdio: 'pipe' });
+  const line = String(out).split('\n').find((l) => l.includes('内核体积门禁'));
+  if (line) console.log(line.trim());
+} catch (e) {
+  sizeOk = false;
+  const out = String(e.stdout || '');
+  const lines = out.split('\n').filter((l) => l.trim().startsWith('✗')).slice(0, 6);
+  problems.push(...lines.map((l) => '内核体积 :: ' + l.trim().slice(0, 200)));
+  console.log('内核体积门禁：未通过');
+}
+
+console.log(`测试：${passed} 通过 / ${failed.length} 失败`);
+for (const p of problems.slice(0, 25)) console.log('  - ' + p);
+if (failed.length) console.log('失败清单：' + failed.join(', '));
+process.exit(bad === 0 && sizeOk && failed.length === 0 ? 0 : 1);

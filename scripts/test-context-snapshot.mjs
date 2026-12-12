@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildContextSnapshot, DEFAULT_SNAPSHOT_CAPS } from '../src/context-snapshot.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const st = {
   lastWakeReason: 'question',
@@ -41,7 +42,8 @@ assert.equal(after.unread.items[0].seq, 2);
 const only = buildContextSnapshot({ key: 'group:1', st, include: ['social'], now: 1 });
 assert.ok(only.social && !only.unread && !only.recent);
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+// 阶段 3 起桥接被拆成 src/bridge.js + src/bridge/*.js；源码断言要扫全量。
+const bridge = bridgeSource();
 const mcp = fs.readFileSync(path.resolve('src/mcp-snowluma-safe.js'), 'utf8');
 assert.ok(bridge.includes('/api/socialV2/snapshot'), 'bridge 必须有快照端点');
 assert.ok(mcp.includes("'qq_get_context_snapshot'"), 'MCP 必须注册快照工具');

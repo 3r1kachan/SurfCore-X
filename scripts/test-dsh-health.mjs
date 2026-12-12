@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { checkProfileMcp, presetMismatch, REQUIRED_MCP_IDS } from '../src/dsh-health.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 let failures = 0;
 const ok = (cond, label, extra = '') => {
@@ -64,7 +65,7 @@ try {
   ok(presetMismatch('', 'standard') === false, '当前模式没有预设 → 不误删');
 
   // 6) 接线：桥接必须真的做这两件事
-  const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+  const bridge = bridgeSource();
   ok(bridge.includes('checkProfileMcp'), '桥接要检查 profile MCP');
   ok(bridge.includes('auditDshHealth'), '桥接要调用健康审计');
   ok(bridge.includes('presetMismatch(expected, item.agentPreset)'), '按 session 的 agentPreset 判断是否重建');

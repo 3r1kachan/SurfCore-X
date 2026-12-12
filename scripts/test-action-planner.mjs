@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { planClose } from '../src/action-planner.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 assert.equal(planClose({ st: null }).blocked, false);
 const st = { lastActionAt: 100, closure: { at: 100, cooldownUntil: 500, summary: '收尾', nextOpening: '下次' } };
@@ -22,7 +23,7 @@ assert.equal(failed.blocked, true);
 assert.equal(failed.code, 'CLOSE_AFTER_SEND_FAILED');
 assert.equal(failed.nextStep, 'send');
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = bridgeSource();
 assert.ok(bridge.includes('planClose({ st, sendFailed'), 'close 必须接 Action Planner');
 assert.ok(bridge.includes("type === 'assistant/message'"), 'step guard 必须按 assistant step 计数');
 const mcp = fs.readFileSync(path.resolve('src/mcp-snowluma-safe.js'), 'utf8');

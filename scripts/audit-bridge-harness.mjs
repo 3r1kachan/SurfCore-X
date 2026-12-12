@@ -56,8 +56,27 @@ import * as conversationClosure from '../src/conversation-closure.js';
 import { fetchVideoInfo } from '../src/bili-api.js';
 import * as stateAcl from '../src/state-acl.mjs';
 import * as wakeGate from '../src/wake-gate.js';
+import { createGreetingDomain } from '../src/bridge/greeting.js';
 import * as qqAt from '../src/qq-at.js';
 import * as modelOptions from '../src/model-options.js';
+// 阶段 3：语音域搬到了桥接侧的 domain 模块，VM 里要给它真身（bridge.js 的顶层 import 会被剥掉）。
+import { createVoiceDomain } from '../src/bridge/voice.js';
+import { createTelemetryDomain } from '../src/bridge/telemetry.js';
+import { createStickerReaders } from '../src/bridge/sticker-read.js';
+import { createStickerStore } from '../src/bridge/sticker-store.js';
+import { createWakeConfig } from '../src/bridge/wake-config.js';
+import { createGateDomain } from '../src/bridge/gate.js';
+import { createWakeScheduler } from '../src/bridge/wake-schedule.js';
+import { createWakePrompter } from '../src/bridge/wake-prompt.js';
+import { createInitialPrompts } from '../src/bridge/initial-prompts.js';
+import { createClosureView } from '../src/bridge/closure-view.js';
+import { createSocialState } from '../src/bridge/social-state.js';
+import { createSocialStore } from '../src/bridge/social-store.js';
+import { createSocialAppend } from '../src/bridge/social-append.js';
+import { createPromptQueue } from '../src/bridge/prompt-queue.js';
+import { createDeliverer } from '../src/bridge/deliver.js';
+import { createIncomingDomain } from '../src/bridge/incoming.js';
+import { createConsoleServer } from '../src/bridge/console.js';
 import { createBiliMemory } from '../src/bili-memory.js';
 import { createOutbox } from '../src/outbox.js';
 import { isLoopbackBaseUrl } from '../src/dsh-port.js';
@@ -179,7 +198,11 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     async fetchFaceEntity(id) { calls.faces.push(id); return null; }
     async request() { return { status: 'ok', retcode: 0, data: [{ emoji_id: 'fixture-sticker', url: 'https://public.invalid/sticker' }] }; }
   }
-  let source = fs.readFileSync(path.join(root, 'src/bridge.js'), 'utf8');
+  // 阶段 3.5：主流程搬到了 src/runtime/main.js，工具层在 src/runtime/helpers.js，
+  // src/bridge.js 只剩入口。VM 里把两块拼起来评，顺序必须是 helpers → main。
+  let source = ['src/runtime/helpers.js', 'src/runtime/main.js']
+    .map((rel) => fs.readFileSync(path.join(root, rel), 'utf8'))
+    .join('\n');
   // 去掉顶层 import（VM 里靠 context 注入提供这些绑定）。
   // 必须按行处理：这些 import 有**多行**写法，用单行正则（/^import[\s\S]*?;/gm）会在
   // 第一个分号处停下，把紧跟其后的正常代码一起删掉（曾把 `cfg.socialV2.voice = {…}`
@@ -196,12 +219,15 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     acc.out.push(line);
     return acc;
   }, { out: [], droppingImport: false }).out.join('\n');
+  // 阶段 3.5 起工具层/主流程都是 ESM 模块（顶层有 export），VM 里要剥掉。
+  source = source.replace(/^export /gm, '');
   source = source.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(path.join(temp, 'src/bridge.js')).href));
-  source = source.slice(0, source.indexOf("process.on('SIGINT'"));
+  const cut = source.indexOf("process.on('SIGINT'");
+  if (cut > 0) source = source.slice(0, cut);
   source = source.replace('  bot.onPrivateMessage(async (event) => {', `
   return {
     ensureSession, ensureSlangLearnerSession, resolvePresetName, deliverPrompt, drainPromptQueue,
-    sendToQQ, sendStickerV2, handleIncoming, startConsoleServer, cfg, state, api, promptQueues,
+    sendToQQ, sendStickerV2, handleIncoming, startConsoleServer, cfg, state, api, getQueueEntry,
     getSocialV2State, appendSocialV2Message, recordSentMessagesV2,
     fishChatWindows, evaluateConversationFishGuard, fishGuardSendBlock, recordFishWindow,
     tokenGuardWakeBlock, tokenGuardSendBlock, bridgeDailyUsage, learnerBudgetBlock,
@@ -213,7 +239,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     senderBlocked, handlePokeNotice,
     collectors, setupSleepTimerV2,
     getInitialPrompt, setInitialPrompt, loadInitialPrompts, formatInitialPromptV2,
-    initialPrompts, initialPromptMaxChars,
+    listInitialPrompts, initialPromptMaxChars,
     extractMediaFromSegments, segmentsToText, fetchOneBotImage, fetchMediaData, resolveMediaList,
     emojiCdnCandidates, getImageDimensions, acceptImageBuffer, MAX_MEDIA_BYTES, bot,
     isConversationBusyV2, v2TurnStartAt, turnLeaseNoted, TURN_BUSY_LEASE_MS,
@@ -255,6 +281,25 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     clearTimeout, setInterval: () => ({ unref() {} }), clearInterval: () => {},
     NodeApiClient: class { constructor() { return api; } },
     SnowLumaWebSocketClient: FakeBot, text: (s) => s,
+    // 阶段 3：语音域已从 bridge.js 的 main() 抽成独立模块；VM 里给它真身
+    // （bridge.js 的 createVoiceDomain({...}) 会带着 main 作用域的 cfg/log 调进来）。
+    createVoiceDomain,
+    createTelemetryDomain,
+  createStickerReaders,
+  createStickerStore,
+  createWakeConfig,
+  createGateDomain,
+  createWakeScheduler,
+  createWakePrompter,
+  createInitialPrompts,
+  createClosureView,
+  createSocialState,
+  createSocialStore,
+  createSocialAppend,
+  createPromptQueue,
+  createDeliverer,
+  createIncomingDomain,
+  createConsoleServer,
     discoverDshLaunchToken: () => '', unwrap, createTurnCollector, createBiliMemory, fetchVideoInfo,
     // DSH 端口兜底：isLoopbackBaseUrl 是真身（纯函数），两条探测是桩——
     // 测试不该在宿主机上真跑 netstat / 真去连 3080。
@@ -268,6 +313,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     ...dshModelFollow,
     ...commandSpam,
     ...wakeGate,
+    createGreetingDomain,
     createOutbox,
     ...voiceDiagnostics,
     ...allowlist,

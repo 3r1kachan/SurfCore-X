@@ -17,6 +17,7 @@ import {
   parseCnyText, parseTokenText, ratioOf, readAlert, readBudget, readDailyUsage,
   takeAlert, totalsOf, writeBudget, writeDailyUsage,
 } from '../src/token-budget.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 let failed = 0;
 let passed = 0;
@@ -172,7 +173,8 @@ try {
 
   // 接线：宿主路由 / 插件服务 / 桥接 endpoint 三处必须都在，否则「额度页能改但不生效」
   const host = fs.readFileSync(path.join(import.meta.dirname, '..', 'plugins', 'surfcore', 'lib', 'index.js'), 'utf8');
-  const bridge = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'bridge.js'), 'utf8');
+  // 阶段 3 起桥接被拆成 src/bridge.js + src/bridge/*.js；源码断言要扫全量。
+const bridge = bridgeSource();
   check(host.includes('createTokenBudgetService'), '宿主已创建 token 额度服务');
   check(host.includes('/token-budget'), '宿主已注册 /token-budget 路由');
   check(host.includes("ctx.on('session/event'"), '宿主已监听 session/event');

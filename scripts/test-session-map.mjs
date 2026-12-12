@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dedupeSessionMappings, findDuplicateSessionIds } from '../src/session-map.js';
+import { bridgeSource } from './_bridge-source.mjs';
 
 const dup = findDuplicateSessionIds({
   'group:1': 's1',
@@ -25,7 +26,7 @@ assert.equal(out.duplicates.length, 1);
 const clean = dedupeSessionMappings({ 'group:1': 'a', 'group:2': 'b' });
 assert.equal(clean.removed.length, 0);
 
-const bridge = fs.readFileSync(path.resolve('src/bridge.js'), 'utf8');
+const bridge = bridgeSource();
 assert.ok(bridge.includes('dedupeSessionMappings(state.sessions)'), 'bridge 启动必须审计重复会话');
 assert.ok(bridge.includes('session-map-duplicate'), '重复会话必须写 gate event');
 console.log('✅ 会话映射审计通过');
