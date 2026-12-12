@@ -116,7 +116,7 @@ server.tool(
 
 server.tool(
   'fs_write',
-  '写文件（覆盖）：只能在 D:\\SurfCore-X\\大肥鱼工作区 里写。父目录不存在会自动建。',
+  '写文件（覆盖）：只能在 MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）里写。父目录不存在会自动建。',
   {
     path: z.string().describe('文件路径（必须在工作区内）'),
     content: z.string().describe('完整内容'),
@@ -136,7 +136,7 @@ server.tool(
 
 server.tool(
   'fs_edit',
-  '改文件：把 oldText 替换成 newText（默认只替换第一处）。只能在 D:\\SurfCore-X\\大肥鱼工作区 里改。',
+  '改文件：把 oldText 替换成 newText（默认只替换第一处）。只能在 MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）里改。',
   {
     path: z.string().describe('文件路径（必须在工作区内）'),
     oldText: z.string().describe('要替换的原文'),
@@ -160,7 +160,7 @@ server.tool(
 
 server.tool(
   'fs_mkdir',
-  '建目录（只能在 D:\\SurfCore-X\\大肥鱼工作区 里建）。',
+  '建目录（只能在 MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）里建）。',
   { path: z.string().describe('目录路径（必须在工作区内）') },
   async ({ path: p }) => {
     try {

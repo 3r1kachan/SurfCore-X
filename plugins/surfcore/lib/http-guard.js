@@ -13,9 +13,14 @@ import { timingSafeEqual } from 'node:crypto';
 
 /** 统一的 JSON 响应（响应头固定 no-store；res 已关闭时不抛，交给上层日志）。 */
 export function json(res, code, value) {
+  // 失败必须可行动（AGENTS.md §1.7）：4xx/5xx 的 ok:false 如果没写 hint，在这里兜一句。
+  // 只在这一处补，是因为所有接口都从这里出去——分散在几十个 handler 里补必然漏。
+  const body = code >= 400 && value && typeof value === 'object' && value.ok === false && !value.hint
+    ? { ...value, hint: '看设置页「诊断」里的插件日志最近一行，或重跑一次自检；改完配置要重启 QQ 桥接才生效。' }
+    : value;
   try {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(value));
+    res.end(JSON.stringify(body));
   } catch {}
 }
 

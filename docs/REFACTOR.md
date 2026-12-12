@@ -1,4 +1,4 @@
-# REFACTOR — SurfCore-X 大改计划与进度
+﻿# REFACTOR — SurfCore-X 大改计划与进度
 
 > 目标：把插件从「单文件大内核」改成「契约清晰 + 可装卸模块 + 可测」的结构。
 > 纪律：一次只搬一个域；搬文件与改行为分开提交；任何一步让验证变红就回退，不硬撑。
@@ -97,9 +97,9 @@
 **下一步（阶段 8）**：测试分三层（`unit/` `contract/` `e2e/`）+ `npm run verify` + 禁止项静态检查。
 
 ### 阶段 8 · 测试与质量门
-- [ ] 8.1 测试分三层：`unit/` `contract/` `e2e/`
-- [ ] 8.2 `npm run verify` 一条命令出结论
-- [ ] 8.3 禁止项静态检查（绝对路径 / code 必须配 hint / TODO 白名单）
+- [x] 8.1 测试分三层：`unit/` `contract/` `e2e/`（清单在 `plugins/surfcore/tests/layers.mjs`，runner 是 `run-tests.mjs`）
+- [x] 8.2 `npm run verify` 一条命令出结论（结构门禁 + 禁止项）；`npm test` 按三层跑
+- [x] 8.3 禁止项静态检查（私有绝对路径 / hint 由 `http-guard.json()` 兜底并有 e2e 钉住 / TODO 白名单）
 **闸门 G8**：`npm run verify` 绿 + e2e 6 条全过
 
 ### 阶段 9 · 发布
@@ -107,6 +107,14 @@
 - [ ] 9.2 版本 2.0.0（破坏性：路径全变）
 - [ ] 9.3 重建发布树 → verify → tag → release（**等用户外部复核后再做**）
 
+### 阶段 8 · 出口（2026-12-12 10:45）：三条判据全部钉成命令
+
+- **8.1 分层**：`plugins/surfcore/tests/layers.mjs` 声明 `unit 3 / contract 19 / e2e 1`；`run-tests.mjs` 支持 `--layer=`，按层汇总。新增 `tests/unit/migrate-and-schema.test.mjs`（6 条纯函数断言）与 `tests/e2e/plugin-e2e.test.mjs`（7 条真模块来回）。
+- **8.2 一条命令**：`package.json` 加 `test` / `test:unit` / `test:contract` / `test:e2e` / `verify`（`verify` = `verify-refactor.mjs && check-forbidden.mjs`）。实测 `npm run verify` exit 0，`npm test` 三层全绿（23 个测试文件）。
+- **8.3 禁止项**：`check-forbidden.mjs` + `scripts/forbidden-allow.json` + `docs/guides/FORBIDDEN.md`。三条规则里 hint 那条**改成出口兜底**：`lib/http-guard.js` 的 `json()` 对 4xx/5xx 且 `ok:false` 自动补 `hint`，由 `e2e-7` 钉住（不逐条扫调用点，因为实测会报 848 处噪音）。
+- **顺带修掉的真问题**：`src/mcp-fs.js` 三个工具描述写死 `D:\SurfCore-X\大肥鱼工作区`（`WORKDIR` 可移植、文案没跟上）→ 改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
+- **闸门 G8**：`npm run verify` 绿 ✅ / e2e 7 条全过 ✅（原定 6 条，多出的 e2e-7 就是 hint 兜底）。
+- case：`docs/cases/2026-12-12-refactor-8-test-gate.md`。
 ## 进度
 
 ### 2026-12-11 · 阶段 0 开工

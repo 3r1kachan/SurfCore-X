@@ -1,0 +1,8 @@
+{
+  "_说明": "check-forbidden.mjs 的白名单：只登记『确认有意为之』的文件，别整目录放行。",
+  "paths": [
+    "plugins/SurfCore-X/lib/bili-qr-login.mjs"
+  ],
+  "okNoHint": [],
+  "todo": []
+}
