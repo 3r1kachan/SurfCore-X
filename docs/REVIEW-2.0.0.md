@@ -15,7 +15,7 @@ npm run verify
 
 # 三层测试
 npm test
-# 期望：unit 3/3   contract 20/20   e2e 1/1 → 24 个测试文件全绿
+# 期望：unit 3/3   contract 21/21   e2e 1/1 → 25 个测试文件全绿
 ```
 
 发布树里跑需要临时依赖：`cmd /c mklink /J node_modules D:\SurfCore-X\surfcore\node_modules`（跑完 `rmdir node_modules`，别提交）。

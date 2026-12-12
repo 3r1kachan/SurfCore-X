@@ -109,8 +109,8 @@
 
 ### 阶段 8 · 出口（2026-12-12 10:45）：三条判据全部钉成命令
 
-- **8.1 分层**：`plugins/surfcore/tests/layers.mjs` 声明 `unit 3 / contract 20 / e2e 1`；`run-tests.mjs` 支持 `--layer=`，按层汇总。新增 `tests/unit/migrate-and-schema.test.mjs`（6 条纯函数断言）与 `tests/e2e/plugin-e2e.test.mjs`（7 条真模块来回）。
-- **8.2 一条命令**：`package.json` 加 `test` / `test:unit` / `test:contract` / `test:e2e` / `verify`（`verify` = `verify-refactor.mjs && check-forbidden.mjs`）。实测 `npm run verify` exit 0，`npm test` 三层全绿（24 个测试文件）。
+- **8.1 分层**：`plugins/surfcore/tests/layers.mjs` 声明 `unit 3 / contract 21 / e2e 1`；`run-tests.mjs` 支持 `--layer=`，按层汇总。新增 `tests/unit/migrate-and-schema.test.mjs`（6 条纯函数断言）与 `tests/e2e/plugin-e2e.test.mjs`（7 条真模块来回）。
+- **8.2 一条命令**：`package.json` 加 `test` / `test:unit` / `test:contract` / `test:e2e` / `verify`（`verify` = `verify-refactor.mjs && check-forbidden.mjs`）。实测 `npm run verify` exit 0，`npm test` 三层全绿（25 个测试文件）。
 - **8.3 禁止项**：`check-forbidden.mjs` + `scripts/forbidden-allow.json` + `docs/guides/FORBIDDEN.md`。三条规则里 hint 那条**改成出口兜底**：`lib/http-guard.js` 的 `json()` 对 4xx/5xx 且 `ok:false` 自动补 `hint`，由 `e2e-7` 钉住（不逐条扫调用点，因为实测会报 848 处噪音）。
 - **顺带修掉的真问题**：`src/mcp-fs.js` 三个工具描述写死 `D:\SurfCore-X\大肥鱼工作区`（`WORKDIR` 可移植、文案没跟上）→ 改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
 - **闸门 G8**：`npm run verify` 绿 ✅ / e2e 7 条全过 ✅（原定 6 条，多出的 e2e-7 就是 hint 兜底）。
