@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "version": "2.0.0",
   "source": "git:HEAD",
-  "generatedAt": "2026-12-12T06:56:50.075Z",
+  "generatedAt": "2026-12-12T06:58:01.232Z",
   "files": {
     ".gitattributes": "72a2f00f6a58aad309861b9a6f0e4d1180ee47c3c77a2dc7e3c60661c27539b5",
-    ".gitignore": "24963161d002bf932263b7fadf0d976aa14658e9105ea79e5cfb13f310788b7f",
+    ".gitignore": "b71a647260468d0d2e79612995c98fec7d8146d93456ff18b412eabf5d97b6fe",
     ".migrate.mjs": "ea74ce59a67194fbbd52088e7250f844626155c55e54f3a10a4c55a7f15cc869",
     ".npmrc": "a093bb2fed59d699b7f9a62a5203cc196054c624e9c39c6d908c9e7db5dd2464",
     ".restart-bridge.mjs": "cec84db04cafa391de9d1a07a70dabebebbc7e9b2049a8a21d8412b01278dc04",
