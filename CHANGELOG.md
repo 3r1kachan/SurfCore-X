@@ -1,4 +1,4 @@
-# 更新日志
+﻿# 更新日志
 
 > 说明：本文件是历史记录，正文里的 `SurfCore` 指本分支的前身（上游项目 SurfCore，见 [NOTICE.md](NOTICE.md)）；现名 **SurfCore-X**。
 
@@ -7,6 +7,45 @@
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 发布规则见 [docs/guides/VERSIONS.md](docs/guides/VERSIONS.md)。
 
+## [2.0.0] - 2026-12-12
+
+**大改（按 `docs/REFACTOR.md` 十阶段做完 0–8）。** 这一版是**破坏性**的：内核与桥接的目录全变了，
+插件里的相对路径、自己写的扩展、以及 `config.json` 的形状都要跟着换。升级前请先读
+[`docs/guides/UPGRADE-2.0.md`](docs/guides/UPGRADE-2.0.md)（若尚未生成，以 `docs/REFACTOR.md` 阶段 7 为准）。
+
+### 破坏性变更
+
+- **内核只剩装配**：`plugins/surfcore/lib/index.js` 3856 → 864 行；路由闸门抽到 `lib/http/router.js`，
+  旧的服务/扩展/模块处理器按域搬出。
+- **桥接拆成一层目录**：`src/bridge.js`（940 KB）→ `src/bridge.js`（22 行入口）+ `src/runtime/{main,helpers}.js`
+  + `src/bridge/` 下 18 个域（incoming / console / deliver / voice / wake / memory / telemetry / admin …）。
+  还按老路径 `require('../src/bridge.js')` 拿 `main()` 的写法仍可用，但**不要**再直接读它里面的函数。
+- **前端源码搬家**：`lib/client.js` 变成构建产物；源码在 `lib/client/parts/`（22 片，每片 ≤400 行），
+  改完必须 `node plugins/surfcore/scripts/build-client.mjs`（或 `--check` 验证）。
+- **配置/状态有版本号**：`config.json` 增 `schemaVersion: 2`、`sessions.json` 增 `version: 2`；
+  首次读取自动迁移并留备份（`state/backups/pre-migrate-*.json`）。手工改过结构的配置可能被清成默认值，迁移会写 warning。
+- **`shared: true`（共享会话）语义固定**：重启不再清 `sessionPolicies`；快照带 `scope`；配额仍按 key 记账。
+
+### 新增
+
+- **模块系统升级**：权限分「能力」（`qq/bili/llm/fs/shell/net`，注入 `ctx.core`）与「标记」（`state/sharedSafe`）；
+  新增 `GET /api/modules/<id>/selfcheck`（9 项检查）；模块可 `ctx.registerTool()` 自带 MCP 工具（经 `mcp-modules` 热刷新）。
+- **测试门禁**：`plugins/surfcore/tests/layers.mjs` 分 `unit / contract / e2e` 三层；`npm test` 按层跑，
+  `npm run verify` 一条命令跑「结构门禁 + 禁止项」；新增 `check-forbidden.mjs`（私有绝对路径、失败提示兜底）。
+- **失败可见**：所有 4xx/5xx 的 `ok:false` 响应由 `lib/http-guard.js` 的 `json()` 统一补 `hint`。
+- **失败提示防呆**：工具名拼错（例如把 `mcp__snowluma__` 写成 `snowluna`）时，拒绝文案会直接给出正确全名。
+
+### 修复
+
+- 设置页「全部参数」有 40 个字段改由 schema 渲染（类型/枚举/单位/提示统一，json/list 字段有校验）。
+- `src/mcp-fs.js` 三个工具描述里写死的本机工作区路径改成 `MCP_FS_WORKDIR` 说明。
+- 发布版生成链路不再丢 `.git`（重建发布树不会产生重复历史）。
+
+### 上游移植（1.1.0 起累计）
+
+群画像 / 短指令过滤 / wake-policy / outbox / model-options / dsh-model-follow / session-map /
+action-planner / context-snapshot / schema-volatile / persona-wake-injection / dsh-health / token-budget
+全部接进本地桥接，14 条上游测试作为契约固定下来。
 ## [1.1.0] - 2026-12-06
 
 **把上游 v0.8.9 搁置的冲突项全部移植进来。** 分 10 批做，每批都跑测试后同步、写 case。

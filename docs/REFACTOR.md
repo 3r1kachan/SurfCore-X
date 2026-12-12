@@ -103,9 +103,9 @@
 **闸门 G8**：`npm run verify` 绿 + e2e 6 条全过
 
 ### 阶段 9 · 发布
-- [ ] 9.1 case 记录 + CHANGELOG + RELEASE-QUEUE
-- [ ] 9.2 版本 2.0.0（破坏性：路径全变）
-- [ ] 9.3 重建发布树 → verify → tag → release（**等用户外部复核后再做**）
+- [x] 9.1 case 记录 + CHANGELOG + RELEASE-QUEUE（`docs/RELEASE-QUEUE.md` 已加 2026-12-12 10:50 批次；`CHANGELOG.md` 有 `[2.0.0]`；发布正文草稿 `docs/RELEASE-2.0.0.md`）
+- [x] 9.2 版本 2.0.0（`package.json` / `plugins/SurfCore-X/package.json` / `package-lock.json` 根条目；升版说明 `docs/guides/UPGRADE-2.0.md`）
+- [ ] 9.3 重建发布树 → verify → tag → release（**等用户外部复核后再做**，不擅自发布）
 
 ### 阶段 8 · 出口（2026-12-12 10:45）：三条判据全部钉成命令
 
@@ -115,6 +115,11 @@
 - **顺带修掉的真问题**：`src/mcp-fs.js` 三个工具描述写死 `D:\SurfCore-X\大肥鱼工作区`（`WORKDIR` 可移植、文案没跟上）→ 改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
 - **闸门 G8**：`npm run verify` 绿 ✅ / e2e 7 条全过 ✅（原定 6 条，多出的 e2e-7 就是 hint 兜底）。
 - case：`docs/cases/2026-12-12-refactor-8-test-gate.md`。
+### 阶段 9 · 进度（2026-12-12 10:52）：发布物齐了，门还没开
+
+- **9.1** `CHANGELOG.md` 增 `[2.0.0] - 2026-12-12`（破坏性变更 / 新增 / 修复 / 上游移植四段）；`docs/RELEASE-QUEUE.md` 最上面加批次「2026-12-12 10:50 · 大改十阶段（0–8）」，含可直接转发的交接块；`docs/cases/README.md` 索引到阶段 8。
+- **9.2** 三处版本号 → `2.0.0`（只改根条目：`package-lock.json` 里那 7 个 `1.1.0` 是第三方依赖，不能动——踩过一次，已回退重做）；新增 `docs/guides/UPGRADE-2.0.md`（A 只用插件 / B 改过代码 两套动作 + 常见返工点 + 回滚）与 `docs/RELEASE-2.0.0.md`（GitHub release 正文草稿）。
+- **9.3 未做**：等用户找外部模型复核。复核通过后按 `docs/RELEASE-QUEUE.md` 交接块执行：`_make-publish.mjs` → 挂临时 `node_modules` → `npm run verify` → 拆 junction → commit/tag `v2.0.0` → push → 建 release。
 ## 进度
 
 ### 2026-12-11 · 阶段 0 开工
