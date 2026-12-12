@@ -232,7 +232,28 @@
 
 ### 下一步（阶段 4 第三刀）
 - 把 `19-ui-statusbar` / `90-shell` 里的 `useState` 大对象抽成 `parts/10-api.js` 的纯函数（只做「读请求 + 归一化」，不碰 UI）；
-- 逐个 tab 做「渲染函数与数据获取分离」，每刀都保持 `build-client --check` 通过 + `verify-refactor` 17 项全绿；
+- 逐个 tab 做「渲染函数与数据获取分离」，每刀都保持 `build-client --check` 通过 + `verify-refactor` 全绿；
 - 全部做完再回填 G4 的第三条「14 个 tab 可渲染」的静态证据（tab 表与分支一一对应）。
+
+### 阶段 4 · 第三刀（2026-12-12 09:56）：把 G4 的三条判据钉成测试
+
+`plugins/SurfCore-X/scripts/test-client-parts.mjs`（新增，已进 `verify-refactor`，测试项 **17 → 18**）把阶段 4 的口径写成断言：
+
+| 判据 | 断言 | 失败码 |
+| --- | --- | --- |
+| 每片 ≤400 行 | manifest 每项的 `lines` 与实际一致且 ≤400 | `parts.too-long` / `parts.line-drift` |
+| 分片能拼回 | 按 manifest 拼接 === `lib/client.js`（同口径 `join('\n')`） | `parts.build-mismatch` |
+| 片子不带模块语句 | 片段里不许出现 `import`/`export` 语句 | `parts.esm-statement` |
+| tab 全覆盖 | `TABS` 每个 id 在 `90-shell.js` 有 `if (tab === "id")`，反之亦然 | `tabs.no-branch` / `tabs.no-entry` |
+| manifest 自身 | 名字规范、无重复、文件存在、JSON 合法 | `parts.name-*` / `parts.file-missing` |
+
+- 口径坑：`manifest.lines` 与 `build-client` 都用 `text.split('\n').length`（含末尾空行），测试第一版按「减去末尾空行」算，19 项全红，改成同口径后通过。
+- 现状：`✓ 前端分片契约通过：21 片，每片 ≤400 行，拼接与 client.js 一致，tab 表与分支一一对应`。
+- 全量：`verify-refactor` **18 通过 / 0 失败**。
+
+### 下一步（阶段 4 第四刀）
+- 抽 `parts/10-api.js`：把散落在各片里的 `api("/…")` 调用 + 返回归一化收成纯函数，UI 只拿数据；
+- 每抽一个 tab 就补一条 `test-client-parts` 之外的**行为断言**（纯函数级，不需要浏览器）。
+
 
 

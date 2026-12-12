@@ -72,6 +72,7 @@ const TESTS = fast
       'scripts/test-persona-wake-injection.mjs',
       'scripts/test-dsh-health.mjs',
       'scripts/test-token-budget.mjs',
+      'plugins/surfcore/scripts/test-client-parts.mjs',
     ];
 
 let passed = 0;
