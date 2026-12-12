@@ -14,7 +14,6 @@ tmp/
 
 # 构建与发布产物
 dist/
-release/
 
 # 备份与临时
 *.bak
