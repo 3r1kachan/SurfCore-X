@@ -11,6 +11,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const idle = () => {};
+// 设置页护栏用的是 class 组件，桩里必须有 Component，否则 factory 直接抛错。
+class StubComponent {
+  constructor(props) { this.props = props ?? {}; this.state = {}; }
+  setState() {}
+}
 const React = {
   createElement: () => null,
   useCallback: (fn) => fn,
@@ -18,6 +23,11 @@ const React = {
   useMemo: (fn) => fn(),
   useRef: (value) => ({ current: value }),
   useState: (value) => [typeof value === 'function' ? value() : value, idle],
+  useId: () => 'stub-id',
+  Component: StubComponent,
+  Fragment: 'Fragment',
+  memo: (component) => component,
+  forwardRef: (component) => component,
 };
 
 let client = null;
@@ -90,9 +100,9 @@ assert.deepEqual(client.__test?.SETTINGS_GROUPS, [
   ['运行管理', ['wake', 'voice', 'tokens', 'modules']],
   ['工具与维护', ['tools', 'advanced', 'diag']],
 ], '设置页导航分组发生漂移');
-assert.ok(source.includes('qbw-nav-compact'), '窄屏缺少紧凑导航');
+assert.ok(source.includes('role: "tablist"'), '设置导航应是横向 tablist');
 assert.ok(source.includes('aria-label": "SurfCore-X 设置导航"'), '导航缺少可读名称');
-assert.ok(source.includes('aria-current'), '导航没有当前页语义');
+assert.ok(source.includes('aria-selected'), '导航没有当前页语义（tablist 用 aria-selected）');
 assert.ok(source.includes('role: "alert"'), '错误反馈没有 alert 语义');
 assert.ok(source.includes('code: cause?.code || code'), '结构化错误缺少 code');
 assert.ok(source.includes('hint: cause?.hint || hint'), '结构化错误缺少下一步 hint');
@@ -465,15 +475,16 @@ assert.ok(source.includes('if (!gateOverviewRef.current) return;'), '概览未�
 assert.ok(/\.qbw-main\{[^}]*display:flex/.test(source), '壳层必须是「侧栏 + 内容」两列');
 assert.ok(/\.qbw-body\{[^}]*flex:1/.test(source), '内容区要 flex:1 吃掉剩余宽度');
 assert.ok(/\.qbw-body\{[^}]*min-width:0/.test(source), '内容区要 min-width:0，否则长内容会把侧栏挤扁');
-assert.ok(/\.qbw-body\{[^}]*overflow:auto/.test(source), '内容区自己滚动，别让底栏被顶出去');
-assert.ok(!/\.qbw-foot\{[^}]*position:\s*(sticky|fixed)/.test(source), '底栏不许 sticky/fixed：它会浮起来盖住最后一行');
+assert.ok(/\.qbw-topbar\{[^}]*position:sticky/.test(source), '标题和 tab 要一起吸顶，滚长页时不许散开');
+assert.ok(/\.qbw-head-actions\{[^}]*display:flex/.test(source), '保存/重启/撤销/重读要收进标题右侧');
+assert.ok(!/h\(SettingsFooter/.test(source), '底栏已并入标题区，不该再渲染 SettingsFooter');
 assert.ok(/\.qbw-grid\{[^}]*align-items:start/.test(source), '卡片网格不许拉伸等高');
 assert.ok(/\.qbw-cols\{[^}]*align-items:start/.test(source), '两列布局同样不许拉伸卡片');
 assert.ok(/\.qbw-app\{[^}]*flex-direction:column/.test(source), '外壳要是 flex 列，否则底栏会被外层容器裁掉一半');
-assert.ok(/\.qbw-app\{[^}]*max-height:min\(/.test(source), '外壳要有高度上限，超出就交给内容区滚动');
+assert.ok(!/\.qbw-app\{[^}]*border-radius/.test(source), '设置页不该再是卡片框（无圆角/无边框）');
 assert.ok(/\.qbw-main\{[^}]*flex:1 1 auto/.test(source), '高度上限收敛到外壳，main 只负责弹性撑满');
 assert.ok(!/\.qbw-main\{[^}]*max-height:min\(64vh/.test(source), 'main 不许再自带 64vh 上限（会和外壳打架）');
 assert.ok(/\.qbw-body\{[^}]*min-height:0/.test(source), '内容区要 min-height:0，flex 子项才滚得动');
-assert.ok(/\.qbw-foot\{[^}]*flex:0 0 auto/.test(source), '底栏不许被压缩');
+assert.ok(/\.qbw-head-state/.test(source), '标题区要显示保存状态');
 
 console.log('client contract tests OK');

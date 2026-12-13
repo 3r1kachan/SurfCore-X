@@ -49,8 +49,13 @@ window.__ModuleLoader__.load({
   }
 
     const CSS = `
-.qbw-app{display:flex;flex-direction:column;max-height:min(70vh,760px,100%);max-width:1180px;margin:0 auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:16px;background:var(--dsw-alias-background-secondary,rgba(127,127,127,.04));box-shadow:0 14px 36px rgba(0,0,0,.12);overflow:hidden}
-.qbw-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px 18px;padding:18px 22px;border-bottom:1px solid var(--dsw-alias-border-l2);background:rgba(127,127,127,.05)}
+.qbw-app{display:flex;flex-direction:column;min-width:0;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}
+.qbw-head{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px 18px;padding:12px 0 10px}
+.qbw-topbar{position:sticky;top:0;z-index:3;background:transparent;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding-top:2px}
+.qbw-topbar::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--dsw-alias-border-l3,rgba(127,127,127,.18))}
+.qbw-head-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0;max-width:100%}
+.qbw-head-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.qbw-head-state{color:var(--dsw-alias-label-tertiary);font-size:11.5px;margin:0 4px 0 0}
 .qbw-kicker{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dsw-alias-label-tertiary);margin:0 0 4px}
 .qbw-title{margin:0;font-size:22px;font-weight:680;line-height:28px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .qbw-sub{margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px}
@@ -59,17 +64,17 @@ window.__ModuleLoader__.load({
 .qbw-dot i{width:7px;height:7px;border-radius:50%;background:#8a8f98;display:inline-block}
 .qbw-dot.ok i{background:#2fbf71}.qbw-dot.warn i{background:#ffb020}.qbw-dot.bad i{background:#ff5c5c}
 
-.qbw-tabs{flex:0 0 154px;overflow:auto;min-width:0;padding:10px;border-right:1px solid var(--dsw-alias-border-l2);background:rgba(127,127,127,.035);overflow:auto}
+.qbw-tabs{display:flex;gap:2px;min-width:0;padding:0;overflow-x:auto}
  .qbw-nav-desktop{display:flex;flex-direction:column;gap:2px}
  .qbw-nav-group{display:flex;flex-direction:column;gap:2px;margin-top:12px}
  .qbw-nav-caption{padding:5px 10px 3px;color:var(--dsw-alias-label-tertiary);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 
-.qbw-tab{width:100%;border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;min-height:30px;padding:4px 9px;text-align:left;border-inline-start:3px solid transparent;border-radius:6px;cursor:pointer}
-.qbw-tab:hover{background:rgba(127,127,127,.08);color:var(--dsw-alias-label-primary)}
-.qbw-tab.on{color:var(--dsw-alias-label-primary);border-inline-start-color:var(--dsw-alias-brand-primary);background:rgba(127,127,127,.12);font-weight:650}
-.qbw-main{display:flex;flex:1 1 auto;min-height:0;overflow:hidden}
+.qbw-tab{width:auto;white-space:nowrap;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;min-height:34px;padding:6px 12px;cursor:pointer}
+.qbw-tab:hover{color:var(--dsw-alias-label-primary);background:rgba(127,127,127,.06)}
+.qbw-tab.on{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:650;background:transparent}
+.qbw-main{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .qbw-nav-compact.qbw-select{display:none}
-.qbw-body{padding:16px 20px;flex:1 1 auto;min-width:0;min-height:0;overflow:auto;overflow-wrap:anywhere}
+.qbw-body{flex:1 1 auto;min-height:0;padding:16px 2px 28px;min-width:0;overflow-wrap:anywhere}
 .qbw-page-title{font-size:17px;line-height:24px;margin:0 0 14px}
 .qbw-app{container-type:inline-size}
 .qbw-app :is(button,input,textarea,select):focus-visible,.qbw-page-title:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
@@ -107,7 +112,7 @@ window.__ModuleLoader__.load({
 .qbw-btn3{background:transparent;border:1px dashed var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
 .qbw-btn.danger{background:#e5484d}
 .qbw-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;padding-top:10px;border-top:.5px solid var(--dsw-alias-border-l2)}
-.qbw-foot{flex:0 0 auto;background:rgba(127,127,127,.06);border-top:1px solid var(--dsw-alias-border-l2);padding:10px 16px;display:flex;justify-content:space-between;gap:8px 14px;align-items:center;flex-wrap:wrap}
+.qbw-foot{position:sticky;bottom:0;z-index:3;flex:0 0 auto;background:var(--dsw-alias-background-primary,rgba(20,20,22,.92));backdrop-filter:blur(8px);border-top:1px solid var(--dsw-alias-border-l2);padding:10px 16px;display:flex;justify-content:space-between;gap:8px 14px;align-items:center;flex-wrap:wrap}
 .qbw-foot-state{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
 .qbw-foot-state span{color:var(--dsw-alias-label-secondary)}
 .qbw-foot-actions{display:flex;gap:6px;flex-wrap:wrap}
@@ -154,11 +159,11 @@ window.__ModuleLoader__.load({
 .qbw-search .qbw-input{flex:1;min-width:220px}
 .qbw-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 @container (max-width: 640px){
-  .qbw-main{display:block;max-height:none}
-  .qbw-tabs{padding:8px 12px;border-right:0;border-bottom:1px solid var(--dsw-alias-border-l2);overflow:visible}
+  .qbw-main{display:flex;flex-direction:column}
+  .qbw-tabs{padding:0;overflow-x:auto}
   .qbw-nav-desktop{display:none}
   .qbw-nav-compact.qbw-select{display:block;width:100%;min-width:0;min-height:36px}
-  .qbw-body{padding:12px;max-height:min(58vh,640px)}
+  .qbw-body{padding:12px 0 20px}
   .qbw-head{padding:12px}
   .qbw-dots{margin-left:0}
   .qbw-cols,.qbw-budget-grid,.qbw-budget-meters{grid-template-columns:minmax(0,1fr)}
@@ -6377,22 +6382,21 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
 
     function SettingsNavigation({ tab, onChange, tabs }) {
       const labels = Object.fromEntries(tabs);
-      const item = (id) => h("button", {
-        key: id, type: "button", className: `qbw-tab${tab === id ? " on" : ""}`,
-        "aria-current": tab === id ? "page" : undefined,
-        onClick: () => onChange(id),
-      }, labels[id]);
-      return h("nav", { className: "qbw-tabs", "aria-label": "SurfCore-X 设置导航" },
-        h("div", { className: "qbw-nav-desktop" }, item("overview"),
-          SETTINGS_GROUPS.map(([title, ids]) => h("div", { key: title, className: "qbw-nav-group" },
-            h("div", { className: "qbw-nav-caption" }, title), ids.map(item)))),
-        h("select", { className: "qbw-select qbw-nav-compact", "aria-label": "切换设置页面", value: tab, onChange: (e) => onChange(e.target.value) },
-          h("option", { value: "overview" }, labels.overview),
-          SETTINGS_GROUPS.map(([title, ids]) => h("optgroup", { label: title, key: title },
-            ids.map((id) => h("option", { value: id, key: id }, labels[id]))))));
+      // 横向一条：概览在最前，其余按 SETTINGS_GROUPS 的顺序摊平；组标题只在窄屏下拉里保留。
+      const order = ["overview", ...SETTINGS_GROUPS.flatMap(([, ids]) => ids)];
+      const ids = [...new Set(order)].filter((id) => labels[id]);
+      return h("nav", { className: "qbw-tabs", role: "tablist", "aria-label": "SurfCore-X 设置导航" },
+        ids.map((id) => h("button", {
+          key: id,
+          type: "button",
+          role: "tab",
+          "aria-selected": tab === id ? "true" : "false",
+          className: `qbw-tab${tab === id ? " on" : ""}`,
+          onClick: () => onChange(id),
+        }, labels[id])));
     }
 
-    function SettingsHeader({ overview }) {
+    function SettingsHeader({ overview, dirty, busy, loadFailed, qqEnabled, savedAt, save, reset, reload, toastText }) {
       const bridge = overview?.bridge;
       const bili = overview?.bili;
       const start = overview?.platformStart;
@@ -6401,12 +6405,20 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         ["B站", start?.bili === false ? "已关闭" : !overview ? "状态未知" : bili?.available ? "可用" : "不可用"],
         ["生物钟", start?.bili === false ? "已关闭" : !overview ? "状态未知" : overview.scheduler?.running ? "运行中" : "未运行"],
       ];
+      const stateText = busy === "save" ? "正在保存…" : dirty ? "有未保存的改动" : loadFailed ? "配置读取失败" : "无未保存改动";
       return h("header", { className: "qbw-head" },
         h("div", null, h("h2", { className: "qbw-title" }, "SurfCore-X"),
           h("p", { className: "qbw-sub" }, "插件设置")),
-        h("div", { className: "qbw-dots", "aria-label": "运行状态" }, states.map(([name, state]) =>
-          h("span", { key: name, className: `qbw-dot ${state === "运行中" || state === "可用" ? "ok" : state === "待检查" || state === "不可用" ? "warn" : ""}` },
-            h("i", { "aria-hidden": true }), `${name} · ${state}`))));
+        h("div", { className: "qbw-head-right" },
+          h("div", { className: "qbw-dots", "aria-label": "运行状态" }, states.map(([name, state]) =>
+            h("span", { key: name, className: `qbw-dot ${state === "运行中" || state === "可用" ? "ok" : state === "待检查" || state === "不可用" ? "warn" : ""}` },
+              h("i", { "aria-hidden": true }), `${name} · ${state}`))),
+          h("div", { className: "qbw-head-actions" },
+            h("span", { className: "qbw-head-state", role: "status" }, toastText || stateText),
+            h(Btn, { onClick: () => save(false), disabled: !!busy || !dirty }, "保存"),
+            h(Btn, { kind: "qbw-btn2", onClick: () => save(true), disabled: !!busy || !qqEnabled, title: qqEnabled ? undefined : "在 QQ 设置中打开启动开关后可重启" }, "保存并重启 QQ 桥接"),
+            h(Btn, { kind: "qbw-btn2", onClick: reset, disabled: !!busy || !dirty }, "撤销改动"),
+            h(Btn, { kind: "qbw-btn2", onClick: reload, disabled: !!busy }, "重新读取"))));
     }
 
     function settingsIssue({ action, cause, code, hint }) {
@@ -6416,18 +6428,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     function SettingsFeedback({ issue }) {
       return issue ? h("div", { className: "qbw-dangerbox qbw-settings-issue", role: "alert" },
         h("strong", null, issue.error), h("div", null, issue.hint)) : null;
-    }
-
-    function SettingsFooter({ dirty, busy, loadFailed, qqEnabled, save, reset, reload, toastText }) {
-      return h("footer", { className: "qbw-foot" },
-        h("div", { className: "qbw-foot-state", role: "status" },
-          h("strong", { className: dirty ? "qbw-dirty" : undefined }, busy === "save" ? "正在保存…" : dirty ? "有未保存的改动" : loadFailed ? "配置读取失败" : "无未保存改动"),
-          toastText ? h("span", null, toastText) : null),
-        h("div", { className: "qbw-foot-actions" },
-          h(Btn, { onClick: () => save(false), disabled: !!busy || !dirty }, "保存"),
-          h(Btn, { kind: "qbw-btn2", onClick: () => save(true), disabled: !!busy || !qqEnabled, title: qqEnabled ? undefined : "在 QQ 设置中打开启动开关后可重启" }, "保存并重启 QQ 桥接"),
-          h(Btn, { kind: "qbw-btn2", onClick: reset, disabled: !!busy || !dirty }, "撤销改动"),
-          h(Btn, { kind: "qbw-btn2", onClick: reload, disabled: !!busy }, "重新读取")));
     }
 
     // ── 主组件 ──────────────────────────────────────────────────────────────
@@ -6659,12 +6659,23 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         try { await api("/memory-card", { method: "POST", body: { action: "ack", level } }); } catch {}
       };
 
+// 顶部操作条：保存/重启/撤销/重读都收进标题右侧（用户 2026-12-13 要求，别再占底部一条）。
+      const headerActions = {
+        overview, dirty, busy,
+        loadFailed: Boolean(issues.config),
+        qqEnabled: unified?.platforms?.start?.qq !== false,
+        save, reset, reload: reloadFromFooter, toastText,
+      };
+
       if (!qq || !bili || !unified) {
         return h("div", { className: "qbw-app" },
-          h(SettingsHeader, { overview }),
-          h("div", { className: "qbw-body" },
-            issues.config ? h(SettingsFeedback, { issue: issues.config }) : h("div", { role: "status" }, "正在读取配置…")),
-          issues.config ? h("div", { className: "qbw-foot" }, h(Btn, { onClick: reloadFromFooter, disabled: !!busy }, "重试")) : null);
+          h("div", { className: "qbw-topbar" },
+            h(SettingsHeader, headerActions),
+            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
+          h("div", { className: "qbw-main" },
+            h("div", { className: "qbw-body" },
+              issues.config ? h(SettingsFeedback, { issue: issues.config }) : h("div", { role: "status" }, "正在读取配置…"),
+              issues.config ? h(Btn, { onClick: reloadFromFooter, disabled: !!busy }, "重试") : null)));
       }
 
       const renderTab = () => {
@@ -6689,14 +6700,14 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const label = TABS.find(([id]) => id === tab)?.[1];
       return h(React.Fragment, null,
         h("div", { className: "qbw-app" },
-          h(SettingsHeader, { overview }),
+          h("div", { className: "qbw-topbar" },
+            h(SettingsHeader, headerActions),
+            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
           h("div", { className: "qbw-main" },
-            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS }),
             h("section", { className: "qbw-body", ref: bodyRef, "aria-labelledby": pageTitle },
               h("h3", { className: "qbw-page-title", id: pageTitle, ref: headingRef, tabIndex: -1 }, label),
               Object.entries(issues).map(([key, issue]) => h(SettingsFeedback, { key, issue })),
-              renderTab())),
-          h(SettingsFooter, { dirty, busy, loadFailed: Boolean(issues.config), qqEnabled: unified?.platforms?.start?.qq !== false, save, reset, reload: reloadFromFooter, toastText })),
+              renderTab()))),
         tokenAlert ? h("div", { className: "qbw-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) setTokenAlert(null); } },
           h("div", { className: "qbw-modal" },
             h("h3", null, "⚠️ 今日 token 额度已用到 80%"),
@@ -6724,6 +6735,45 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       );
     }
 
+    // ── 渲染护栏 ────────────────────────────────────────────────────────────
+    // 设置页任何一处抛错，原来整块面板会变成空白、且浏览器控制台谁也看不到。
+    // 这里把异常接住，直接画在面板里（红字 + 前几行栈），用户能复制给助手定位。
+    class SettingsErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error };
+      }
+
+      componentDidCatch(error, info) {
+        try { console.error("[surfcore] 设置页渲染失败", error, info); } catch {}
+      }
+
+      render() {
+        const error = this.state?.error;
+        if (!error) return this.props.children;
+        const stack = String(error?.stack || error?.message || error).split("\n").slice(0, 8).join("\n");
+        return h("div", { className: "qbw-app" },
+          h("header", { className: "qbw-head" },
+            h("div", null,
+              h("p", { className: "qbw-kicker" }, "DEEPSEEK HARNESS · SURFCORE-X"),
+              h("h2", { className: "qbw-title" }, "设置页渲染失败"))),
+          h("div", { className: "qbw-body" },
+            h("div", { className: "qbw-dangerbox", role: "alert" },
+              h("strong", null, String(error?.message || error)),
+              h("pre", { style: { whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "11px", lineHeight: "16px", margin: "8px 0 0" } }, stack)),
+            h("p", { style: { marginTop: "10px", color: "var(--dsw-alias-label-tertiary)" } },
+              "把上面的报错发给助手即可定位；按 Ctrl+R 刷新页面可重试。")));
+      }
+    }
+
+    function SurfCoreSection(props) {
+      return h(SettingsErrorBoundary, null, h(QQBIliWhaleSection, props));
+    }
+
     const inject = ["slots"];
     const NS = "surfcore";
 
@@ -6733,7 +6783,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           ctx.slots.inject("settings.section", () =>
             ctx.slots.register(
               { name: "settings.section", id: NS, order: 7, label: () => NAMES.nav },
-              QQBIliWhaleSection,
+              SurfCoreSection,
             ),
             "surfcore: settings section",
           ),

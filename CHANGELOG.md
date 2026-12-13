@@ -11,6 +11,29 @@
 
 （暂无）
 
+## [2.2.1] - 2026-12-13
+
+### 改变
+
+- **设置页改整页布局**：去掉 `.qbw-app` 的卡片边框与限宽，插件设置直接铺满内容区；标题区左侧是名称 + 副标题 + 三个状态点，右侧是保存状态小字与 `保存 / 保存并重启 QQ 桥接 / 撤销改动 / 重新读取` 四个按钮。
+- **导航改成横向 tab**：`SettingsNavigation` 从左侧竖排改成横向 tablist（`role=tablist` / `aria-selected`），概览排第一，其余按 `SETTINGS_GROUPS` 摊平。
+- **标题与 tab 合成一条吸顶栏**：`.qbw-topbar` 用 `position:sticky` + `backdrop-filter:blur` 一起吸顶，下沿只有 1px 细线，滚动时标题不会和导航「解体」。
+- **删掉页脚**：`SettingsFooter` 与 `.qbw-foot` 移除，保存状态与 toast 文案并入标题区，内容区底部留白从 76px 收到 28px。
+
+### 修复
+
+- **吸顶栏整块黑底**：之前给 `.qbw-topbar` 配了主题实心背景（深色下近似纯黑），改透明 + 模糊，只保留 1px 分隔线。
+- **`Cannot access 'save' before initialization`**：`headerActions` 曾在 `save` / `reset` 定义之前构造，触发 TDZ；已挪到三者定义之后（`client.js` 6661 → 6694 → 6699 → 6729）。
+- **改布局时误删 `settingsIssue` / `SettingsFeedback`** 导致 `settingsIssue is not defined`，已补回并删净旧 `SettingsFooter`。
+
+### 测试
+
+- `test-client-contract.mjs` 跟随新语义：断言 `.qbw-topbar` 吸顶、`.qbw-head-actions` 存在、`.qbw-head-state` 存在、禁止再渲染 `h(SettingsFooter`、`.qbw-app` 不再有圆角。
+- 门禁：manifest 22 段 / 6886 行、`node --check lib/client.js` OK、`test-client-parts` ✓、`test-client-contract` ✓。
+
+
+（暂无）
+
 ## [2.2.0] - 2026-12-13
 
 ### 修复

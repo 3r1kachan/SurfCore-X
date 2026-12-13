@@ -227,12 +227,23 @@
         try { await api("/memory-card", { method: "POST", body: { action: "ack", level } }); } catch {}
       };
 
+// 顶部操作条：保存/重启/撤销/重读都收进标题右侧（用户 2026-12-13 要求，别再占底部一条）。
+      const headerActions = {
+        overview, dirty, busy,
+        loadFailed: Boolean(issues.config),
+        qqEnabled: unified?.platforms?.start?.qq !== false,
+        save, reset, reload: reloadFromFooter, toastText,
+      };
+
       if (!qq || !bili || !unified) {
         return h("div", { className: "qbw-app" },
-          h(SettingsHeader, { overview }),
-          h("div", { className: "qbw-body" },
-            issues.config ? h(SettingsFeedback, { issue: issues.config }) : h("div", { role: "status" }, "正在读取配置…")),
-          issues.config ? h("div", { className: "qbw-foot" }, h(Btn, { onClick: reloadFromFooter, disabled: !!busy }, "重试")) : null);
+          h("div", { className: "qbw-topbar" },
+            h(SettingsHeader, headerActions),
+            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
+          h("div", { className: "qbw-main" },
+            h("div", { className: "qbw-body" },
+              issues.config ? h(SettingsFeedback, { issue: issues.config }) : h("div", { role: "status" }, "正在读取配置…"),
+              issues.config ? h(Btn, { onClick: reloadFromFooter, disabled: !!busy }, "重试") : null)));
       }
 
       const renderTab = () => {
@@ -257,14 +268,14 @@
       const label = TABS.find(([id]) => id === tab)?.[1];
       return h(React.Fragment, null,
         h("div", { className: "qbw-app" },
-          h(SettingsHeader, { overview }),
+          h("div", { className: "qbw-topbar" },
+            h(SettingsHeader, headerActions),
+            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
           h("div", { className: "qbw-main" },
-            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS }),
             h("section", { className: "qbw-body", ref: bodyRef, "aria-labelledby": pageTitle },
               h("h3", { className: "qbw-page-title", id: pageTitle, ref: headingRef, tabIndex: -1 }, label),
               Object.entries(issues).map(([key, issue]) => h(SettingsFeedback, { key, issue })),
-              renderTab())),
-          h(SettingsFooter, { dirty, busy, loadFailed: Boolean(issues.config), qqEnabled: unified?.platforms?.start?.qq !== false, save, reset, reload: reloadFromFooter, toastText })),
+              renderTab()))),
         tokenAlert ? h("div", { className: "qbw-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) setTokenAlert(null); } },
           h("div", { className: "qbw-modal" },
             h("h3", null, "⚠️ 今日 token 额度已用到 80%"),
@@ -292,6 +303,45 @@
       );
     }
 
+    // ── 渲染护栏 ────────────────────────────────────────────────────────────
+    // 设置页任何一处抛错，原来整块面板会变成空白、且浏览器控制台谁也看不到。
+    // 这里把异常接住，直接画在面板里（红字 + 前几行栈），用户能复制给助手定位。
+    class SettingsErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+
+      static getDerivedStateFromError(error) {
+        return { error };
+      }
+
+      componentDidCatch(error, info) {
+        try { console.error("[surfcore] 设置页渲染失败", error, info); } catch {}
+      }
+
+      render() {
+        const error = this.state?.error;
+        if (!error) return this.props.children;
+        const stack = String(error?.stack || error?.message || error).split("\n").slice(0, 8).join("\n");
+        return h("div", { className: "qbw-app" },
+          h("header", { className: "qbw-head" },
+            h("div", null,
+              h("p", { className: "qbw-kicker" }, "DEEPSEEK HARNESS · SURFCORE-X"),
+              h("h2", { className: "qbw-title" }, "设置页渲染失败"))),
+          h("div", { className: "qbw-body" },
+            h("div", { className: "qbw-dangerbox", role: "alert" },
+              h("strong", null, String(error?.message || error)),
+              h("pre", { style: { whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "11px", lineHeight: "16px", margin: "8px 0 0" } }, stack)),
+            h("p", { style: { marginTop: "10px", color: "var(--dsw-alias-label-tertiary)" } },
+              "把上面的报错发给助手即可定位；按 Ctrl+R 刷新页面可重试。")));
+      }
+    }
+
+    function SurfCoreSection(props) {
+      return h(SettingsErrorBoundary, null, h(QQBIliWhaleSection, props));
+    }
+
     const inject = ["slots"];
     const NS = "surfcore";
 
@@ -301,7 +351,7 @@
           ctx.slots.inject("settings.section", () =>
             ctx.slots.register(
               { name: "settings.section", id: NS, order: 7, label: () => NAMES.nav },
-              QQBIliWhaleSection,
+              SurfCoreSection,
             ),
             "surfcore: settings section",
           ),
