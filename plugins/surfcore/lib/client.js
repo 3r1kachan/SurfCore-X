@@ -5936,10 +5936,12 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         field.hint ? h("div", { className: "qbw-hint" }, field.hint) : null);
     }
 
-    function ModulesTab({ toast, busy, setBusy, onConfigure }) {
+    function ModulesTab({ toast, busy, setBusy, subs, onConfigure }) {
       useStyleOnce();
       const [data, setData] = useState(null);
       const [open, setOpen] = useState({});
+      const [modView, setModView] = useState("");
+      const [modPage, setModPage] = useState("");
       const [showAdvanced, setShowAdvanced] = useState(false);
       const [draft, setDraft] = useState({});
       const [dirs, setDirs] = useState(null);
@@ -6080,7 +6082,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             m.autoDisabled ? Pill("上次自动停用", false, true) : null,
             h("span", { style: { flex: 1 } }),
             h(Btn, { kind: m.enabled ? "qbw-btn2" : "", onClick: () => toggle(m), disabled: !!busy }, busy === `mod-${m.id}` ? "…" : (m.enabled ? "停用" : "启用")),
-            schema.length ? h(Btn, { kind: "qbw-btn2", onClick: () => onConfigure?.(m.id) }, "去配置") : null,
+            schema.length ? h(Btn, { kind: "qbw-btn2", onClick: () => { setModView(m.id); setModPage(""); } }, "去配置") : null,
             h(Btn, { kind: "qbw-btn2", onClick: () => reloadModule(m), disabled: !!busy }, busy === `modreload-${m.id}` ? "…" : "重载"),
             m.origin === "user" ? h(Btn, { kind: "qbw-btn2", onClick: () => uninstall(m), disabled: !!busy }, busy === `mod-del-${m.id}` ? "…" : "卸载") : null),
           h("div", { className: "qbw-hint", style: { marginTop: "6px" } }, m.description ?? ""),
@@ -6149,15 +6151,34 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
               ].filter(Boolean).join("\n"))
             : null,
           err ? h("div", { className: "qbw-err", style: { marginTop: "6px" } }, err) : null),
-        modules.length ? modules.map(card) : h("div", { className: "qbw-hint" }, "还没发现模块。把模块目录放进 plugins/surfcore/modules/builtin/ 或 ~/.dsh/surfcore/modules.user/，然后点刷新。"),
+        h("div", { className: "qbw-card", style: { marginBottom: "10px" } },
+          h("h4", { style: { margin: "0 0 6px" } }, "模块设置"),
+          h("div", { className: "qbw-hint" }, "「（运行页）」是模块自带的界面（语音/B站/记忆/Minecraft）；裸名字是该模块的配置表单。"),
+          h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "6px" } },
+            h("button", { type: "button", className: `qbw-tab${modView || modPage ? "" : " on"}`, style: { borderBottom: 0, borderRadius: "6px" }, onClick: () => { setModView(""); setModPage(""); } }, "全部模块"),
+            Object.entries(subs).map(([key, render]) => h("button", {
+              key: `sp-${key}`, type: "button",
+              className: `qbw-tab${modPage === key ? " on" : ""}`,
+              style: { borderBottom: 0, borderRadius: "6px" },
+              onClick: () => { setModPage(key); setModView(""); },
+            }, ({ voice: "语音（运行页）", bili: "B站（运行页）", watch: "观看历史", memory: "记忆（运行页）", mc: "Minecraft（运行页）" })[key] ?? key)),
+            modules.map((m) => h("button", {
+              key: `mv-${m.id}`, type: "button",
+              className: `qbw-tab${modView === m.id ? " on" : ""}`,
+              style: { borderBottom: 0, borderRadius: "6px" },
+              onClick: () => { setModView(m.id); setModPage(""); },
+            }, m.name))),
+          modPage && subs[modPage] ? subs[modPage]() : null,
+          modView ? h(ModuleConfigTab, { toast, busy, setBusy, moduleId: modView, setModuleId: setModView, embedded: true }) : null),
+        (modView || modPage) ? null : (modules.length ? modules.map(card) : h("div", { className: "qbw-hint" }, "还没发现模块。把模块目录放进 plugins/surfcore/modules/builtin/ 或 ~/.dsh/surfcore/modules.user/，然后点刷新。")),
         h("div", { className: "qbw-card" },
           h("h4", { style: { margin: "0 0 6px" } }, "自定义一个模块"),
           h("div", { className: "qbw-hint", style: { whiteSpace: "pre-wrap" } },
             ["modules.user/<你的 id>/", "  manifest.json   ← id / name / permissions / config / panel / tools", "  index.js        ← export async function setup(ctx) { ctx.route(...) }", "", "ctx 上能用的：config.get/set、route、on/emit、every、log、core.qq/bili/fs/shell、dataDir。", "完整字段与示例见 docs/guides/MODULES.md。"].join("\n"))));
     }
 
-    /** 模块配置：一个页面装所有模块的配置，左侧选模块、右侧渲染它的 schema 表单。 */
-    function ModuleConfigTab({ toast, busy, setBusy, moduleId, setModuleId }) {
+    /** 模块配置：选中一个模块，渲染它的 schema 表单；embedded=true 时嵌在「模块」页里。 */
+    function ModuleConfigTab({ toast, busy, setBusy, moduleId, setModuleId, embedded = false }) {
       useStyleOnce();
       const [data, setData] = useState(null);
       const [draft, setDraft] = useState({});
@@ -6179,46 +6200,37 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const modules = data?.modules ?? [];
       const selected = modules.find((m) => m.id === moduleId) ?? modules[0];
       const shown = selected ? (showAdvanced ? selected.schema?.fields ?? [] : (selected.schema?.fields ?? []).filter((x) => !x.advanced)) : [];
+      const setField = (id, name, value) => setDraft((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [name]: value } }));
 
-      const groupedFields = (m, shownFields) => {
+      const groups = (m, list) => {
         const sections = Array.isArray(m.panel?.sections) ? m.panel.sections : [];
-        const byName = new Map(shownFields.map((x) => [x.name, x]));
+        const byName = new Map(list.map((x) => [x.name, x]));
         const used = new Set();
-        const groups = [];
+        const out = [];
         for (const sec of sections) {
           const fields = (Array.isArray(sec?.fields) ? sec.fields : []).map((n) => byName.get(n)).filter(Boolean);
           if (!fields.length) continue;
           for (const x of fields) used.add(x.name);
-          groups.push({ key: String(sec.id ?? sec.label ?? groups.length), label: String(sec.label ?? sec.id ?? ""), fields });
+          out.push({ key: String(sec.id ?? sec.label ?? out.length), label: String(sec.label ?? sec.id ?? ""), fields });
         }
-        const rest = shownFields.filter((x) => !used.has(x.name));
-        if (rest.length) groups.push({ key: "__rest", label: groups.length ? "其他" : "", fields: rest });
-        return groups;
-      };
-
-      const setField = (id, name, value) => setDraft((prev) => ({ ...prev, [id]: { ...(prev[id] ?? {}), [name]: value } }));
-
-      const preparePayload = (m) => {
-        const raw = { ...(draft[m.id] ?? {}) };
-        for (const field of m.schema?.fields ?? []) {
-          if ((field.type === "json" || field.type === "list") && typeof raw[field.name] === "string") {
-            const text = raw[field.name].trim();
-            if (!text) { raw[field.name] = field.type === "list" ? [] : {}; continue; }
-            if (field.type === "list" && !text.startsWith("[")) {
-              raw[field.name] = text.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
-            } else {
-              raw[field.name] = JSON.parse(text);
-            }
-          }
-        }
-        return raw;
+        const rest = list.filter((x) => !used.has(x.name));
+        if (rest.length) out.push({ key: "__rest", label: out.length ? "其他" : "", fields: rest });
+        return out;
       };
 
       const saveConfig = async (m) => {
         setBusy(`modcfg-${m.id}`);
         try {
-          const payload = preparePayload(m);
-          await api(`/modules/${m.id}/config`, { method: "POST", body: { config: payload } });
+          const raw = { ...(draft[m.id] ?? {}) };
+          for (const field of m.schema?.fields ?? []) {
+            if ((field.type === "json" || field.type === "list") && typeof raw[field.name] === "string") {
+              const text = raw[field.name].trim();
+              if (!text) { raw[field.name] = field.type === "list" ? [] : {}; continue; }
+              if (field.type === "list" && !text.startsWith("[")) raw[field.name] = text.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+              else raw[field.name] = JSON.parse(text);
+            }
+          }
+          await api(`/modules/${m.id}/config`, { method: "POST", body: { config: raw } });
           toast(`✓ ${m.name} 配置已保存`);
           await load();
         } catch (e) { toast(`✗ ${e.message}${e.hint ? `：${e.hint}` : ""}`); }
@@ -6229,25 +6241,16 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       if (!data) return h("div", { className: "qbw-hint" }, "正在读取模块…");
       if (!modules.length) return h("div", { className: "qbw-hint" }, "还没发现模块。");
 
-      return h("div", { className: "qbw-modcfg" },
-        h("div", { className: "qbw-card", style: { marginBottom: "10px" } },
-          h("h4", { style: { margin: "0 0 6px" } }, "模块配置"),
-          h("div", { className: "qbw-hint" }, "所有模块的配置都在这一页，按左上选模块切换；「模块」页只保留开关、状态和工具。"),
-          h("div", { style: { marginTop: "6px" } },
-            Pill(`共 ${modules.length} 个模块`, false),
-            Pill(`启用 ${modules.filter((m) => m.enabled).length}`, true))),
+      return h("div", { className: "qbw-modcfg", style: embedded ? { marginTop: "8px" } : undefined },
         h("div", { className: "qbw-modcfg-cols", style: { display: "flex", gap: "12px", alignItems: "flex-start" } },
-          h("div", { className: "qbw-card", style: { width: "220px", flex: "0 0 220px" } },
+          embedded ? null : h("div", { className: "qbw-card", style: { width: "220px", flex: "0 0 220px" } },
             h("div", { className: "qbw-nav-caption" }, "模块"),
             modules.map((m) => {
               const isSel = m.id === selected?.id;
               return h("button", {
-                key: m.id,
-                type: "button",
+                key: m.id, type: "button", role: "tab", "aria-selected": isSel,
                 className: `qbw-tab${isSel ? " on" : ""}`,
                 style: { display: "block", width: "100%", textAlign: "left", borderBottom: 0, borderRadius: "6px" },
-                "aria-selected": isSel,
-                role: "tab",
                 onClick: () => setModuleId(m.id),
               }, `${m.name}${m.enabled ? "" : "（已停用）"}`);
             })),
@@ -6263,7 +6266,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
                 h("span", { style: { flex: 1 } })),
               !(selected.schema?.fields ?? []).length
                 ? h("div", { className: "qbw-hint" }, "这个模块没有可配置项。")
-                : groupedFields(selected, shown).map((group) => h("div", { key: `${selected.id}-g-${group.key}`, style: { marginTop: group.label ? "10px" : "6px" } },
+                : groups(selected, shown).map((group) => h("div", { key: `${selected.id}-g-${group.key}`, style: { marginTop: group.label ? "10px" : "6px" } },
                   group.label ? h("div", { className: "qbw-hint", style: { fontWeight: 600, marginBottom: "2px" } }, group.label) : null,
                   group.fields.map((field) => h(ModuleField, {
                     key: `${selected.id}-${field.name}`,
@@ -6511,7 +6514,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const stateText = busy === "save" ? "正在保存…" : dirty ? "有未保存的改动" : loadFailed ? "配置读取失败" : "无未保存改动";
       return h("header", { className: "qbw-head" },
         h("div", null, h("h2", { className: "qbw-title" }, "SurfCore-X"),
-          h("p", { className: "qbw-sub" }, "插件设置")),
+          h("p", { className: "qbw-sub" }, "基于SurfCore开发的模块化QQ养鱼插件")),
         h("div", { className: "qbw-head-right" },
           h("div", { className: "qbw-dots", "aria-label": "运行状态" }, states.map(([name, state]) =>
             h("span", { key: name, className: `qbw-dot ${state === "运行中" || state === "可用" ? "ok" : state === "待检查" || state === "不可用" ? "warn" : ""}` },
@@ -6541,14 +6544,8 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       ["qq", "QQ"],
       ["companion", "陪伴"],
       ["wake", "唤醒"],
-      ["voice", "语音"],
-      ["bili", "B站"],
-      ["watch", "观看历史"],
-
-      ["modules", "模块"],
-      ["module-config", "模块配置"],
+      ["modules", "模块配置"],
       ["tools", "能力总览"],
-      ["memory", "记忆"],
       ["tokens", "Token 额度"],
       ["advanced", "全部参数"],
       ["diag", "诊断"],
@@ -6795,8 +6792,16 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         if (tab === "wake") return h(WakeTab, { toast: notify });
         if (tab === "voice") return h(VoiceTab, { toast: notify });
         if (tab === "tools") return h(ToolsTab, {});
-        if (tab === "modules") return h(ModulesTab, { toast: notify, busy, setBusy, onConfigure: (id) => { setCfgModule(id); goTab("module-config"); } });
-      if (tab === "module-config") return h(ModuleConfigTab, { toast: notify, busy, setBusy, moduleId: cfgModule, setModuleId: setCfgModule });
+        if (tab === "modules") return h(ModulesTab, {
+        toast: notify, busy, setBusy,
+        subs: {
+          voice: () => h(VoiceTab, { toast: notify }),
+          bili: () => h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload }),
+          watch: () => h(WatchTab, { busy, setBusy, toast: notify, goTab }),
+          memory: () => h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload }),
+          mc: () => h(McTab, { toast: notify }),
+        },
+      });
         if (tab === "memory") return h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload });
         if (tab === "advanced") return h(AdvancedTab, { qq: normalizedQq, bili, unified: normalizedUnified, setQqPath, setBiliPath, setUnifiedPath, busy });
         if (tab === "diag") return h(DiagnosticsTab, { busy, setBusy, toast: notify, reload });

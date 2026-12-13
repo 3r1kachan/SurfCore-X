@@ -256,7 +256,7 @@ assert.ok(source.includes('act("create"'), '角色页缺少创建动作');
 
 // 观看历史 + 鱼群运行状态：用户明确要求「设置里能看到她看过什么 / 到底点没点赞」。
 assert.ok(source.includes('function WatchTab'), '设置页缺少观看历史页');
-assert.ok(source.includes('["watch", "观看历史"]'), '缺少「观看历史」标签');
+assert.ok(source.includes('模块配置') && source.includes('"观看历史"'), '模块配置页缺少「观看历史」入口');
 assert.ok(source.includes('"/watch-history'), '观看历史页没有调用 /watch-history');
 assert.ok(source.includes('"操作"'), '观看历史缺少「操作」列');
 assert.ok(source.includes('仅看了'), '观看历史缺少「仅看了」状态');

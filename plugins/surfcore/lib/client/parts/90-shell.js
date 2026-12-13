@@ -6,14 +6,8 @@
       ["qq", "QQ"],
       ["companion", "陪伴"],
       ["wake", "唤醒"],
-      ["voice", "语音"],
-      ["bili", "B站"],
-      ["watch", "观看历史"],
-
-      ["modules", "模块"],
-      ["module-config", "模块配置"],
+      ["modules", "模块配置"],
       ["tools", "能力总览"],
-      ["memory", "记忆"],
       ["tokens", "Token 额度"],
       ["advanced", "全部参数"],
       ["diag", "诊断"],
@@ -260,8 +254,16 @@
         if (tab === "wake") return h(WakeTab, { toast: notify });
         if (tab === "voice") return h(VoiceTab, { toast: notify });
         if (tab === "tools") return h(ToolsTab, {});
-        if (tab === "modules") return h(ModulesTab, { toast: notify, busy, setBusy, onConfigure: (id) => { setCfgModule(id); goTab("module-config"); } });
-      if (tab === "module-config") return h(ModuleConfigTab, { toast: notify, busy, setBusy, moduleId: cfgModule, setModuleId: setCfgModule });
+        if (tab === "modules") return h(ModulesTab, {
+        toast: notify, busy, setBusy,
+        subs: {
+          voice: () => h(VoiceTab, { toast: notify }),
+          bili: () => h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload }),
+          watch: () => h(WatchTab, { busy, setBusy, toast: notify, goTab }),
+          memory: () => h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload }),
+          mc: () => h(McTab, { toast: notify }),
+        },
+      });
         if (tab === "memory") return h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload });
         if (tab === "advanced") return h(AdvancedTab, { qq: normalizedQq, bili, unified: normalizedUnified, setQqPath, setBiliPath, setUnifiedPath, busy });
         if (tab === "diag") return h(DiagnosticsTab, { busy, setBusy, toast: notify, reload });

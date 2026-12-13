@@ -113,26 +113,26 @@
     {
       "file": "18-ui-modules.js",
       "from": 5900,
-      "to": 6279,
-      "lines": 380
+      "to": 6282,
+      "lines": 383
     },
     {
       "file": "19-ui-statusbar.js",
-      "from": 6280,
-      "to": 6478,
+      "from": 6283,
+      "to": 6481,
       "lines": 199
     },
     {
       "file": "89-settings-layout.js",
       "lines": 57,
-      "from": 6479,
-      "to": 6535
+      "from": 6482,
+      "to": 6538
     },
     {
       "file": "90-shell.js",
-      "from": 6536,
-      "to": 6924,
-      "lines": 389
+      "from": 6539,
+      "to": 6929,
+      "lines": 391
     }
   ],
   "lines": 6992

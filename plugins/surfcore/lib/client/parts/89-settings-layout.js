@@ -33,7 +33,7 @@
       const stateText = busy === "save" ? "正在保存…" : dirty ? "有未保存的改动" : loadFailed ? "配置读取失败" : "无未保存改动";
       return h("header", { className: "qbw-head" },
         h("div", null, h("h2", { className: "qbw-title" }, "SurfCore-X"),
-          h("p", { className: "qbw-sub" }, "插件设置")),
+          h("p", { className: "qbw-sub" }, "基于SurfCore开发的模块化QQ养鱼插件")),
         h("div", { className: "qbw-head-right" },
           h("div", { className: "qbw-dots", "aria-label": "运行状态" }, states.map(([name, state]) =>
             h("span", { key: name, className: `qbw-dot ${state === "运行中" || state === "可用" ? "ok" : state === "待检查" || state === "不可用" ? "warn" : ""}` },

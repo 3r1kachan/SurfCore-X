@@ -612,3 +612,11 @@ B站/桌宠各用各的场景；全部手动编辑；角色页醒目说明本次
 ## 已发布
 
 （空）
+
+## 发布记录：v2.2.1（2026-12-13）
+
+- 版本：2.2.1（root + plugins/SurfCore-X）
+- 提交：E 仓库 `28a2b16`；发布树 `e52f6f6`（远端 main 与 tag 同一提交）
+- 门禁：`release-manifest --verify-ref HEAD` 0 问题；制品 `verify-dir` 733 个 / ok 715 / 换行归一 18 / 不符 0 / 缺失 0
+- 制品：https://github.com/3r1kachan/SurfCore-X/releases/tag/v2.2.1
+- 内容：设置页整页布局（吸顶标题 + 横向 tab、操作按钮进标题右侧、去掉黑底）、新增「模块配置」页、移除桌宠模块

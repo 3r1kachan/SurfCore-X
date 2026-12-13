@@ -17,6 +17,8 @@ const PLUGIN = path.resolve(HERE, '..');
 const PARTS = path.join(PLUGIN, 'lib', 'client', 'parts');
 const CLIENT = path.join(PLUGIN, 'lib', 'client.js');
 const MAX_LINES = 400;
+// 模块自有页：顶部不再单独占 tab，入口在「模块配置」页内（见 18-ui-modules.js 的 subs）。
+const HIDDEN_TABS = new Set(['voice', 'bili', 'watch', 'memory', 'mc']);
 
 const fails = [];
 const fail = (code, error, hint) => fails.push({ code, error, hint });
@@ -109,7 +111,7 @@ if (!fs.existsSync(shellPath)) {
     }
     for (const id of branches) {
       if (!ids.includes(id)) {
-        fail('tabs.no-entry', `renderTab 有 tab === "${id}" 分支，但 TABS 里没有这一项`, '补 TABS 条目或删掉死分支');
+        if (!HIDDEN_TABS.has(id)) fail('tabs.no-entry', `renderTab 有 tab === "${id}" 分支，但 TABS 里没有这一项`, '补 TABS 条目、加进 HIDDEN_TABS（模块自有页），或删掉死分支');
       }
     }
   }
