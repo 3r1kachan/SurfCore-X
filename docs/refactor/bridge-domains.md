@@ -1,6 +1,6 @@
 # bridge 域拆分清单（阶段 3 施工图）
 
-> 真源：`E:\项目（DeepSeek Harness）\001\_dev\surfcore`。开工前先读本文件 + `docs/contracts/kernel.md`。
+> 真源：`<本机>\_dev\surfcore`。开工前先读本文件 + `docs/contracts/kernel.md`。
 > 现状：`src/bridge.js` **16628 行**，`main()` 仍包住绝大部分；已完成搬迁：`src/bridge/voice.js`（468 行）、`src/bridge/telemetry.js`（102 行）、`src/bridge/greeting.js`（166 行）。
 
 ## 0. 三条硬规矩（踩过坑、写死）

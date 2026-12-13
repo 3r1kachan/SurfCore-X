@@ -32,7 +32,7 @@
 ```
 批次：2026-12-12 10:50 · 大改十阶段（0–8）
 建议版本：2.0.0
-git（发布树 E:\项目（DeepSeek Harness）\001\_publish\surfcore-x）：HEAD a017a9e
+git（发布树 <本机>\_publish\surfcore-x）：HEAD a017a9e
 验证：npm run verify ✓ / npm test ✓（unit 3 · contract 21 · e2e 1）
 必须先复核的点：
   1) src/bridge.js 只剩 22 行入口，main() 在 src/runtime/main.js（8604 行），改动都在 src/bridge/*.js
@@ -75,7 +75,7 @@ git（发布树 E:\项目（DeepSeek Harness）\001\_publish\surfcore-x）：HEA
 
 **验证**：
 ```powershell
-cd D:\SurfCore-X\surfcore
+cd <仓库根>\surfcore
 # 14 条上游测试（副本与原仓库各跑一遍）
 node scripts\test-group-policy.mjs; node scripts\test-command-spam.mjs; node scripts\test-wake-policy.mjs
 node scripts\test-outbox.mjs; node scripts\test-model-options.mjs; node scripts\test-dsh-model-follow.mjs

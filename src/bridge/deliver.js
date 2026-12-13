@@ -21,7 +21,7 @@ export function createDeliverer(deps = {}) {
     enqueueForRetry, buildWakePrompt, consumeHandoff, buildWakeSnapshot, wakeFoldedNotice,
     pickAutoEffort, ensureChatModel, resolveMediaList, shouldAuditKey, noteModelMessages,
     withAlignmentContext, withSlangContext, saveSocialV2State, auditAndSend, mdToPlain,
-    canonicalKey, log, getSocialV2State, isCurrentSession,
+    canonicalKey, log, getSocialV2State, isCurrentSession, groupWakeAllowed,
   } = deps;
   for (const [name, value] of Object.entries({
     getCfg, getSocial, getSocialV2, getCurrentMode, isDshReady, getQueued, getSessionEffort,
@@ -30,7 +30,7 @@ export function createDeliverer(deps = {}) {
     maybeRollSessionV2, ensureSession, enqueueForRetry, buildWakePrompt, consumeHandoff, buildWakeSnapshot,
     wakeFoldedNotice, pickAutoEffort, ensureChatModel, resolveMediaList, shouldAuditKey, noteModelMessages,
     withAlignmentContext, withSlangContext, saveSocialV2State, auditAndSend, mdToPlain, canonicalKey,
-    log, getSocialV2State, isCurrentSession,
+    log, getSocialV2State, isCurrentSession, groupWakeAllowed,
   })) {
     if (typeof value === 'undefined') throw new Error(`投递缺少依赖：${name}`);
   }
@@ -43,7 +43,8 @@ export function createDeliverer(deps = {}) {
     // Recheck queued wakes at dispatch time: no model call while paused/disabled
     // and no reserved2 prompt leaking into an ordinary chat after a mode switch.
     const wakeBlocked = () => opts.wakeReason
-      && (getCurrentMode() !== 'reserved2' || socialV2.paused || cfg.socialV2?.enabled === false);
+      && (getCurrentMode() !== 'reserved2' || socialV2.paused || getCfg().socialV2?.enabled === false
+        || !groupWakeAllowed(key, getSocialV2State(key), opts.wakeReason));
     const skipWake = () => {
       getPendingWakeKeys().delete(key);
       disarmPendingWakeLease(key);
@@ -66,8 +67,6 @@ export function createDeliverer(deps = {}) {
       // 上一轮标记的滚动在这里落地：此时提示词还没构建，token 一定是最新的。
       if (getSocialV2State(key)?.rolloverPending === true) maybeRollSessionV2(key);
       sessionId = await ensureSession(key);
-      // 共享会话：记住这一轮属于哪个 QQ 会话，事件回流时按它归属
-      getActiveKeyBySession().set(sessionId, key);
       // 新会话的 token 基线：滚动判定看「本会话涨了多少」，不是历史累计。
       const stBase = getSocialV2State(key);
       if (stBase && !Number(stBase.sessionBaseTokens)) {
@@ -90,7 +89,7 @@ export function createDeliverer(deps = {}) {
       // offline queue may have received more messages since this wake was queued.
       wakeState = getSocialV2State(key);
       wakeToken = wakeState.agentToken;
-      promptText = buildWakePrompt(key, opts.wakeReason);
+      promptText = buildWakePrompt(key, opts.wakeReason, { firstWake: !wakeState.bootstrapSent });
       // 换会话留下的交接块贴在这里：必须在「正文已构建」之后，否则会被重建覆盖掉。
       {
         const handoffBlock = consumeHandoff(key);
@@ -151,6 +150,9 @@ export function createDeliverer(deps = {}) {
     }
     // 媒体解析成功后再标记退场，避免解析异常时残留退场标记。
     if (!isCurrentSession(key, sessionId)) throw new Error('投递前会话已重置或权限已变化');
+    if (wakeBlocked()) return skipWake();
+    // 到真正提交才绑定，避免被拦截或仍在准备的候选覆盖正在执行的归属。
+    getActiveKeyBySession().set(sessionId, key);
     if (opts.farewell) social.exitingSessions.add(sessionId);
     let accepted;
     try {
@@ -166,12 +168,16 @@ export function createDeliverer(deps = {}) {
       if (!opts.silent) log(`⚠️ 消息未被接受 (${key})：${safeErrText}`);
       return { ok: false, error: safeErrText };
     }
-    if (wakeSnapshot && isCurrentSession(key, sessionId)
+    if (wakeState && isCurrentSession(key, sessionId)
         && socialV2.conversations.get(canonicalKey(key)) === wakeState
         && wakeState.agentToken === wakeToken) {
       // Acceptance grants visibility, never acknowledgement. New arrivals and
       // rejected/stale deliveries must not be cleared by an old cursor.
-      noteModelMessages(wakeState, [...wakeSnapshot.messages, ...wakeSnapshot.recent]);
+      if (wakeSnapshot) noteModelMessages(wakeState, [...wakeSnapshot.messages, ...wakeSnapshot.recent]);
+      if (!wakeState.bootstrapSent) {
+        wakeState.bootstrapSent = true;
+        saveSocialV2State();
+      }
     }
     if (accepted.result.value.command?.text && !opts.silent && getCurrentMode() !== 'reserved2') {
       if (opts.farewell) social.exitingSessions.delete(sessionId);

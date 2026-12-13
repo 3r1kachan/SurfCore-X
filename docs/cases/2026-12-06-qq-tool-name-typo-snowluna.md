@@ -46,8 +46,8 @@
 
 ```bash
 node --check plugins/surfcore/qq-tool-restrict.mjs            # 通过
-node E:\项目（DeepSeek Harness）\001\_dev\_restrict-repro.mjs  # 三种错拼都给正确全名；四类正常工具仍放行
-node E:\项目（DeepSeek Harness）\001\_dev\_snowluma-tools.mjs  # MCP 侧 44 个工具，与守卫白名单无冲突
+node <本机>\_dev\_restrict-repro.mjs  # 三种错拼都给正确全名；四类正常工具仍放行
+node <本机>\_dev\_snowluma-tools.mjs  # MCP 侧 44 个工具，与守卫白名单无冲突
 ```
 
 ## 残余
@@ -55,4 +55,4 @@ node E:\项目（DeepSeek Harness）\001\_dev\_snowluma-tools.mjs  # MCP 侧 44 
 - 需要重启 DSH 才生效（插件进程启动时加载代码与 preset patch）。
 - 旧会话 `session-ee3187ae` 的 system prompt 不会变；但守卫文案是运行时代码，重启后立刻生效。
 - 若重启后仍出现 `snowluna` 调用，说明是模型自身习惯而非环境问题，下一步考虑在桥接的唤醒提示里带一句正确工具名。
-- 仓库里的 `E:\项目（DeepSeek Harness）\001\_dev\surfcore` 副本已落后（不含另一会话加的 `restrict-apply.log` 等），本轮直接在原仓库改，未同步副本。
+- 仓库里的 `<本机>\_dev\surfcore` 副本已落后（不含另一会话加的 `restrict-apply.log` 等），本轮直接在原仓库改，未同步副本。

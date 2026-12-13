@@ -22,6 +22,7 @@ export function createWakeScheduler(deps = {}) {
     cancelReplyCheckV2,
     batchWindowFor,
     groupProfile,
+    groupWakeAllowed,
     isHardDirectWakeReason,
     isSmallGroupDirectWake,
     fishGuardDirectUnread,
@@ -34,7 +35,7 @@ export function createWakeScheduler(deps = {}) {
   const need = {
     getCfg, getSocialV2, getSelfNickname, log, mcFocusActive, isSessionAllowedInCurrentMode,
     getSocialV2State, wakePriorityV2, isConversationBusyV2, busyReasonV2, cancelReplyCheckV2,
-    batchWindowFor, groupProfile, isHardDirectWakeReason, isSmallGroupDirectWake,
+    batchWindowFor, groupProfile, groupWakeAllowed, isHardDirectWakeReason, isSmallGroupDirectWake,
     fishGuardDirectUnread, fishGuardOwnerUnread, hasStrictDirectUnread, gateShouldWake, sendWakePromptV2,
   };
   for (const [name, value] of Object.entries(need)) {
@@ -55,6 +56,7 @@ export function createWakeScheduler(deps = {}) {
       return;
     }
     const st = getSocialV2State(key);
+    if (!groupWakeAllowed(key, st, reason)) return;
     if (st.pendingWakeTimer) {
       // 合并窗口内已有待发送唤醒：按优先级升级最终原因，避免先概率后 @ 却仍按概率唤醒。
       const cur = st.pendingWakeReason || reason;
@@ -96,6 +98,7 @@ export function createWakeScheduler(deps = {}) {
       st.pendingWakeTimer = null;
       const finalReason = st.pendingWakeReason || reason;
       st.pendingWakeReason = null;
+      if (!groupWakeAllowed(key, st, finalReason)) return;
       // 唤醒原因已由 evaluateWakeTriggerV2 / 优先级合并定妥，这里只做最后一道复核：
       // 仅 anyMessage / 概率这类「没点名的普通消息」交判定器；点名、关键词、私聊、
       // 定时器（timeout/replyCheck/proactiveCheck/bootstrap/history/backlog）一律放行。

@@ -16,6 +16,7 @@ export function createWakePrompter(deps = {}) {
     qqSendChannelStatus,
     log,
     logThrottled,
+    groupWakeAllowed,
     isSessionAllowedInCurrentMode,
     evaluateConversationFishGuard,
     fishGuardReasonText,
@@ -39,7 +40,7 @@ export function createWakePrompter(deps = {}) {
   } = deps;
 
   const need = {
-    getCfg, getCurrentMode, getSocialV2, getSocialV2State, qqSendChannelStatus,
+    getCfg, getCurrentMode, getSocialV2, getSocialV2State, qqSendChannelStatus, groupWakeAllowed,
     log, logThrottled, isSessionAllowedInCurrentMode, evaluateConversationFishGuard, fishGuardReasonText,
     isDirectFishGuardWake, fishGuardDirectUnread, fishGuardOwnerUnread, tokenGuardWakeBlock, tokenGuardCfg,
     isTimerWakeReason, isConversationBusyV2, busyReasonV2, cancelReplyCheckV2, resetTokenTurn,
@@ -55,6 +56,10 @@ export function createWakePrompter(deps = {}) {
     if (cfg.socialV2?.enabled === false) return;
     if (getCurrentMode() !== 'reserved2' || getSocialV2().paused) return;
     const stForGuard = getSocialV2State(key);
+    if (!groupWakeAllowed(key, stForGuard, reason)) {
+      logThrottled(`group-wake-policy:${key}:${reason}`, 60_000, `[群分层] 跳过 ${key}（${reason}），未读保留。可在唤醒设置检查群分层。`);
+      return;
+    }
     const autoWake = ['proactiveCheck', 'timeout', 'replyCheck', 'history', 'bootstrap'].includes(String(reason));
     const channel = qqSendChannelStatus();
     if (!channel.ok) {
@@ -182,7 +187,7 @@ export function createWakePrompter(deps = {}) {
     st.wakeConfig.wakeCount = (st.wakeConfig.wakeCount || 0) + 1;
     st.lastWakeReason = reason;
     saveSocialV2State();
-    const promptText = buildWakePromptV2(key, reason);
+    const promptText = buildWakePromptV2(key, reason, { firstWake: !st.bootstrapSent });
     log(`[reserved2] 唤醒 ${key}（${reason}）`);
     const rollbackWakeTime = () => {
       const idx = st.wakeTimes.lastIndexOf(wakeTime);
@@ -201,7 +206,10 @@ export function createWakePrompter(deps = {}) {
           setupSleepTimerV2(key);
         }
       };
-      if (result && result.ok === false) {
+      if (result?.skipped) {
+        rollbackWakeTime();
+        restoreFiniteSleep();
+      } else if (result && result.ok === false) {
         pendingWakeKeys.delete(key);
         disarmPendingWakeLease(key);
         rollbackWakeTime();

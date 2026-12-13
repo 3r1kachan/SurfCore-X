@@ -13,7 +13,7 @@
 
 ## 2. 环境
 
-- 仓库：`D:\SurfCore-X\surfcore`，插件 `plugins/surfcore`，版本 0.7.23
+- 仓库：`<仓库根>\surfcore`，插件 `plugins/surfcore`，版本 0.7.23
 - 运行中的 DSH：`http://127.0.0.1:62836`（本轮验证时）
 - 运行时状态：`~/.dsh/surfcore/modules/{state.json,tools.json,logs/,data/}`
 

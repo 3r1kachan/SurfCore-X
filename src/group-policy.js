@@ -75,7 +75,8 @@ export function groupTier({ key = '', memberCount = 0, activityCount = 0, policy
 
 /** 大群只保留真正点名；小群不调用此函数（保留原策略）。 */
 export function shouldSkipTriggerForTier(reason, tier) {
-  if (tier !== 'large') return false;
+  // unknown 也按大群处理。成员数尚未取到时，不能让 scope=all 把普通消息重新放行。
+  if (tier !== 'large' && tier !== 'unknown') return false;
   const base = String(reason ?? '').split(':')[0];
   return ['question', 'keyword', 'probability', 'anyMessage'].includes(base);
 }

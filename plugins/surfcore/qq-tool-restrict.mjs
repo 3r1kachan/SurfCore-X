@@ -235,7 +235,7 @@ export const SAFE_TOOL_PREFIXES = Object.freeze([...SAFE_PREFIXES])
 // 这些工具会读整台电脑、改工作区目录、截桌面；只允许主人的私聊会话调用。
 const OWNER_ONLY_PREFIXES = ['mcp__fs__']
 const OWNER_ONLY_EXACT = new Set(['see_now'])
-const SURFCORE_ROOT = 'D:\\SurfCore-X\\surfcore'
+const SURFCORE_ROOT = '<仓库根>\\surfcore'
 const OWNER_GUARD_LOG = pathMod.join(SURFCORE_ROOT, 'state', 'fs-owner-guard.log')
 
 function readOwnerQQ() {

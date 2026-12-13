@@ -238,6 +238,11 @@ await test('手动唤醒在会话未 bootstrap 时必须走 bootstrap（否则�
       assert.equal(first.json.firstWake, true);
       assert.equal(first.json.requestedReason, 'admin', '仍回显操作者请求的原因');
 
+      for (let i = 0; i < 50 && !h.getSocialV2State('group:456').bootstrapSent; i += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      assert.equal(h.getSocialV2State('group:456').bootstrapSent, true);
+
       const second = await call(port, '/api/socialV2/wake', { method: 'POST', headers: ADMIN, body: { key: 'group:456', reason: 'admin' } });
       assert.equal(second.status, 200);
       assert.equal(second.json.reason, 'admin', '已 bootstrap 过则保持原原因');

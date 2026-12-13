@@ -4,7 +4,7 @@
 # 现在统一交给 tools\launch-services.mjs：它用 windowsHide+detached 拉起子进程，
 # 既不会带出控制台窗口，也不会被父 shell 退出带走。
 $ErrorActionPreference = 'Stop'
-$repo = 'D:\SurfCore-X\surfcore'
+$repo = '<仓库根>\surfcore'
 $node = 'C:\Program Files\nodejs\node.exe'
 $log = Join-Path $repo 'state\tts-watchdog.log'
 $launcher = Join-Path $repo 'tools\launch-services.mjs'

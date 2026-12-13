@@ -120,7 +120,9 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
   fs.writeFileSync(path.join(temp, 'config.json'), JSON.stringify(harnessConfig));
   if (savedState) fs.writeFileSync(path.join(temp, 'state/sessions.json'), JSON.stringify(savedState));
   // 额外状态文件（用于测试"启动时读到损坏/旧版文件"这类路径）。
-  for (const [rel, content] of Object.entries(files)) {
+  // The default fixture is a known small group. Tier-specific tests supply their own policy.
+  const fixtureFiles = { 'state/group-policy.json': { overrides: { 'group:456': 'small' } }, ...files };
+  for (const [rel, content] of Object.entries(fixtureFiles)) {
     const target = path.join(temp, rel);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, typeof content === 'string' ? content : JSON.stringify(content));

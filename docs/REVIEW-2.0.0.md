@@ -1,13 +1,13 @@
 # 2.0.0 外部复核材料（给复核者的一页纸）
 
 > 复核目标：判断这次大改**能不能发**。发布动作（tag / release）在复核通过前不会做。
-> 代码基线：发布树 `E:\项目（DeepSeek Harness）\001\_publish\surfcore-x`，HEAD `4c54511`；与开发副本 `_dev/surfcore`、主仓库 `D:\SurfCore-X\surfcore` 三处关键文件 SHA256 已对齐。
+> 代码基线：发布树 `<本机>\_publish\surfcore-x`，HEAD `4c54511`；与开发副本 `_dev/surfcore`、主仓库 `<仓库根>\surfcore` 三处关键文件 SHA256 已对齐。
 
 ## 1. 先跑这两条，30 秒
 
 ```bash
 # 一条命令跑完全流程（同步 → 重建 → verify → test → 三方一致），exit 0 = 可以发
-node "E:\项目（DeepSeek Harness）\001\_dev\_preflight.cjs"
+node "<本机>\_dev\_preflight.cjs"
 
 # 或者只跑结构门禁（不需要联网）
 npm run verify
@@ -18,7 +18,7 @@ npm test
 # 期望：unit 3/3   contract 21/21   e2e 1/1 → 25 个测试文件全绿
 ```
 
-发布树里跑需要临时依赖：`cmd /c mklink /J node_modules D:\SurfCore-X\surfcore\node_modules`（跑完 `rmdir node_modules`，别提交）。
+发布树里跑需要临时依赖：`cmd /c mklink /J node_modules <仓库根>\surfcore\node_modules`（跑完 `rmdir node_modules`，别提交）。
 
 ## 2. 重点看这五处（按风险从高到低）
 
@@ -46,10 +46,10 @@ npm test
 ## 5. 复核通过后要执行的（照抄即可）
 
 ```bash
-cd "E:\项目（DeepSeek Harness）\001"
+cd "<本机>"
 node _dev/_make-publish.mjs
 cd _publish/surfcore-x
-cmd /c mklink /J node_modules "D:\SurfCore-X\surfcore\node_modules"
+cmd /c mklink /J node_modules "<仓库根>\surfcore\node_modules"
 npm run verify && npm test
 cmd /c rmdir node_modules
 git add -A && git commit -m "v2.0.0"

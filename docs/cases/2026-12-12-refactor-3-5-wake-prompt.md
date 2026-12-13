@@ -7,9 +7,9 @@
 
 ## 2. 环境
 
-- 真源：`E:\项目（DeepSeek Harness）\001\_dev\surfcore`（git）
-- 发布副本：`D:\SurfCore-X\surfcore`（插件目录 `plugins/SurfCore-X` + 联接 `plugins/surfcore`）
-- 工具：`E:\项目（DeepSeek Harness）\001\_dev\_move-wake-prompt.cjs`、`_fix-wake-prompt.cjs`、`_drop-dup-reminder.cjs`、`_feature-probe.mjs`
+- 真源：`<本机>\_dev\surfcore`（git）
+- 发布副本：`<仓库根>\surfcore`（插件目录 `plugins/SurfCore-X` + 联接 `plugins/surfcore`）
+- 工具：`<本机>\_dev\_move-wake-prompt.cjs`、`_fix-wake-prompt.cjs`、`_drop-dup-reminder.cjs`、`_feature-probe.mjs`
 
 ## 3. 根因/机制
 

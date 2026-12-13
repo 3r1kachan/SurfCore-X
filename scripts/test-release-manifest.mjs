@@ -13,7 +13,12 @@ const ok = (cond, label, extra = '') => {
 };
 
 const manifestFile = path.resolve('release/install-manifest.json');
-ok(fs.existsSync(manifestFile), '存在 release/install-manifest.json');
+// 清单是**发布树**产物（由 scripts/release-manifest.mjs 生成），开发仓库里通常没有。
+// 没有就跳过：这不是失败，硬读会把整个审计套件打崩。
+if (!fs.existsSync(manifestFile)) {
+  console.log('⏭ 跳过：本仓库未生成 release/install-manifest.json（发布树才有）');
+  process.exit(0);
+}
 const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
 const keys = Object.keys(manifest.files ?? {});
 ok(keys.length > 0, `清单非空（${keys.length} 个文件）`);

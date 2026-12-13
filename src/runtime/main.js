@@ -63,7 +63,7 @@ import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from '../md-to-
 import { SENSITIVE_RE } from '../sensitive.js';
 import { looksLikeUnfinished } from '../v2-wait.js';
 import { assertJudgePreset, createWakeGate, normalizeGateConfig } from '../wake-gate.js';
-import { DEFAULT_GROUP_POLICY, allowsProactiveBubble, groupTier, normalizeGroupPolicy } from '../group-policy.js';
+import { DEFAULT_GROUP_POLICY, allowsProactiveBubble, groupTier, normalizeGroupPolicy, shouldSkipTriggerForTier } from '../group-policy.js';
 import { isSpamCommandText } from '../command-spam.js';
 import { hasStrictDirectUnread, isHardDirectWakeReason } from '../wake-policy.js';
 import { isJunkMessage } from '../wake-filter.js';
@@ -272,11 +272,12 @@ export async function main() {
     getLastWakePromptMeta: () => lastWakePromptMeta,
     bumpTelemetryWakeSeq: () => { telemetryWakeSeq += 1; return telemetryWakeSeq; },
     isSessionAllowedInCurrentMode: (k) => isSessionAllowedInCurrentMode(k),
+    groupWakeAllowed,
     disarmPendingWakeLease: (k) => disarmPendingWakeLease(k),
     maybeRollSessionV2: (k) => maybeRollSessionV2(k),
     ensureSession: (k) => ensureSession(k),
     enqueueForRetry: (k, p, o) => enqueueForRetry(k, p, o),
-    buildWakePrompt: (k, r) => buildWakePromptV2(k, r),
+    buildWakePrompt: (k, r, options) => buildWakePromptV2(k, r, options),
     consumeHandoff: (k) => consumeHandoffV2(k),
     buildWakeSnapshot: (k) => buildWakeSnapshotV2(k),
     wakeFoldedNotice: (f) => wakeFoldedNoticeV2(f),
@@ -421,6 +422,7 @@ export async function main() {
     get noteClosureReopenV2() { return noteClosureReopenV2; },
     get scheduleWakeV2() { return scheduleWakeV2; },
     get gateScope() { return gateScope; },
+    get groupWakeAllowed() { return groupWakeAllowed; },
     get gateShouldWake() { return gateShouldWake; },
     get deliverPrompt() { return deliverPrompt; },
   };
@@ -841,6 +843,7 @@ export async function main() {
     qqSendChannelStatus,
     log,
     logThrottled,
+    groupWakeAllowed,
     isSessionAllowedInCurrentMode,
     evaluateConversationFishGuard,
     fishGuardReasonText,
@@ -887,6 +890,7 @@ export async function main() {
     cancelReplyCheckV2,
     batchWindowFor,
     groupProfile,
+    groupWakeAllowed,
     isHardDirectWakeReason,
     isSmallGroupDirectWake,
     fishGuardDirectUnread,
@@ -2269,19 +2273,22 @@ export async function main() {
    */
   function wakeBacklogConversations(trigger = 'boot') {
     if (currentMode !== 'reserved2' || cfg.socialV2?.enabled === false) return;
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       try {
         const all = pickBacklogSessions(socialV2.conversations.entries(), {
           isAllowed: (key) => isSessionAllowedInCurrentMode(key),
         });
-        // 限量：一次补唤醒最多 5 个会话（按未读条数降序），避免重启后一次性叫醒几十个群、白烧 token。
-        const backlog = all.sort((a, b) => b.unread - a.unread).slice(0, 5);
-        if (all.length > backlog.length) log(`[reserved2] 启动补唤醒：共 ${all.length} 个会话有积压，本次只补前 ${backlog.length} 个`);
-        for (const item of backlog) {
+        // 按未读量排序，最多补五次。先刷新候选群画像，再决定是否占用名额。
+        let dispatched = 0;
+        for (const item of all.sort((a, b) => b.unread - a.unread)) {
+          if (dispatched === 5) break;
+          if (item.key.startsWith('group:')) await ensureGroupMeta(item.key.slice('group:'.length));
+          if (!groupWakeAllowed(item.key, getSocialV2State(item.key), 'backlog')) continue;
           log(`[reserved2] 启动补唤醒 ${item.key}（${trigger}）：积压 ${item.unread} 条未读`);
           void sendWakePromptV2(item.key, 'backlog').catch((error) => log(`[reserved2] 补唤醒异常 ${item.key}：${error?.message ?? error}`));
+          dispatched++;
         }
-        if (backlog.length) log(`[reserved2] 启动补唤醒完成（${trigger}）：${backlog.length} 个会话`);
+        if (dispatched) log(`[reserved2] 启动补唤醒已调度（${trigger}）：${dispatched} 个会话`);
       } catch (error) {
         log(`[reserved2] 启动补唤醒失败：${error?.message ?? error}`);
       }
@@ -6338,7 +6345,7 @@ export async function main() {
     return text;
   }
 
-  // 群元信息：人数/群名。只在群消息、群策略接口里用，失败不抛、按 0 人处理（视为小群，不误伤）。
+  // 群元信息：人数/群名。取不到人数时由群策略按未知处理。
   async function ensureGroupMeta(groupId) {
     const gid = String(groupId ?? '');
     if (!gid) return null;
@@ -6362,7 +6369,7 @@ export async function main() {
     }
   }
 
-  // 群画像：override → 人数 → 近 10 分钟活跃度 → 默认小群。
+  // 群画像：override → 人数 → 近 10 分钟活跃度 → 人数未知时保守处理。
   function groupProfile(key, st) {
     const m = /^group:(\d+)$/.exec(String(key ?? ''));
     if (!m) return { tier: 'small', large: false, source: 'not-group', memberCount: 0, activityCount: 0 };
@@ -6373,6 +6380,18 @@ export async function main() {
       : 0;
     const tier = groupTier({ key, memberCount: meta?.memberCount || 0, activityCount, policy });
     return { ...tier, name: meta?.name || '', memberCount: meta?.memberCount || 0, activityCount };
+  }
+
+  function groupWakeAllowed(key, st, reason) {
+    if (!/^group:\d+$/.test(key)) return true;
+    if (reason === 'bootstrap:admin' || isHardDirectWakeReason(reason)) return true;
+    if (st.wakeConfig?.passiveOnly === true) return false;
+    const profile = groupProfile(key, st);
+    if (reason === 'proactiveCheck' && cfg.socialV2?.proactive?.allowLargeGroups === true) return true;
+    // 管理员首次接入是显式操作，允许它建立 bootstrap 上下文；普通进线 bootstrap
+    // 仍需等群画像完成后再决定，避免未知大群因初始化顺序误放行。
+    if (shouldSkipTriggerForTier(reason, profile.tier)) return false;
+    return !profile.large || String(reason).startsWith('speaker:');
   }
 
   function evaluateWakeTriggerV2(key, st, event, kind, textContent, plainContent, quoteTargetIsSelf) {
@@ -6618,7 +6637,7 @@ function personaWakeBlockV2(key) {
 // 「你还没收尾」提醒也要带上人格卡：否则这条提醒会以「系统通知」的口吻把角色顶掉，
 // 收尾时的语气变成客服腔。身份 + 令牌 + 提醒三件，缺一样都会让她在这一步出戏。
 
-function buildWakePromptV2(key, reason) {
+function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     const roleState = readRoleState();
     const roleLine = personaWakeBlockV2(key);
     // B站 记忆简报关掉时（biliBridge.memory.enabled=false），B站 侧的自我锚点会整段消失；
@@ -6707,7 +6726,7 @@ function buildWakePromptV2(key, reason) {
     // 操作者预写的「初始提示词」（圈子主题/群内氛围等）：**只在首次唤醒**注入。
     // 放在最前面几段（角色/令牌之后）而不是末尾，是为了让它在长 prompt 里足够显眼；
     // 后续唤醒不再带它 —— 那时它已经在这条 DSH 会话的上下文里了。
-    const initialPromptText = reason === 'bootstrap' ? formatInitialPromptV2(key) : '';
+    const initialPromptText = firstWake || reason === 'bootstrap' || reason === 'bootstrap:admin' ? formatInitialPromptV2(key) : '';
     const initialPromptLine = initialPromptText ? `${initialPromptText}\n\n` : '';
     // 二代模式不自动注入完整角色卡（让 AI 调 qq_get_prompt），但 B 站记忆必须每轮都在：
     // 否则群友问起「B站那个号」时，它会把自己当成另一个人。
@@ -6762,7 +6781,7 @@ function buildWakePromptV2(key, reason) {
       preSleep: preSleepLine.length,
       base: base.length,
     };
-    if (reason === 'bootstrap') {
+    if (reason === 'bootstrap' || reason === 'bootstrap:admin') {
       return `${base}【引导唤醒】你已接入 QQ 会话 ${key}。\n当前是二代仿真模式：你的文本输出不会自动发送到 QQ，所有发言必须通过工具完成。\n请先调用 qq_get_prompt 查看角色、推荐值、可用工具和状态；有待回应的消息先按首回复节奏处理，最后才用 qq_set_wake_config 设置你希望如何被唤醒。`;
     }
     if (reason === 'timeout') {
@@ -7704,11 +7723,9 @@ function buildWakePromptV2(key, reason) {
     if (currentMode !== 'reserved2') return;
     if (socialV2.paused) return;
     const st = getSocialV2State(key);
-    if (!st.bootstrapSent) {
-      st.bootstrapSent = true;
-      saveSocialV2State();
+    if (!st.bootstrapSent && groupWakeAllowed(key, st, 'bootstrap')) {
       scheduleWakeV2(key, 'bootstrap');
-    } else if (st.wakeConfig?.triggers?.poke) {
+    } else if (st.wakeConfig?.triggers?.poke && (targetIsSelf || groupWakeAllowed(key, st, 'anyMessage'))) {
       // 冒泡后深潜中的会话被拍一拍：恢复原来的唤醒配置再唤醒。
       if (st.proactiveDive) restoreProactiveWake(key, st, 'poke');
       scheduleWakeV2(key, 'poke');
@@ -8762,4 +8779,3 @@ process.on('uncaughtException', (error) => {
   process.exit(1);
 });
 process.on('exit', () => releaseLock());
-

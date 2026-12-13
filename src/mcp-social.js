@@ -10,7 +10,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
-const REPO = 'D:/SurfCore-X/surfcore';
+const REPO = '<仓库根>/surfcore';
 const CONFIG = path.join(REPO, 'config.json');
 const AUDIT = path.join(REPO, 'state', 'social-audit.jsonl');
 

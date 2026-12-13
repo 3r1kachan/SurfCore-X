@@ -141,11 +141,12 @@ export function createIncomingDomain(deps) {
       noteClosureReopenV2,
       scheduleWakeV2,
       gateScope,
+      groupWakeAllowed,
       gateShouldWake,
       deliverPrompt,
     } = deps;
     const key = convKey(kind, id);
-    // 群元信息（人数/群名）异步预热：拿不到就按 0 人算小群，不影响本条消息处理。
+    // 群元信息异步预热。人数未知时先限制普通唤醒，消息照常入库。
     if (kind === 'group') void ensureGroupMeta(id).catch(() => {});
     if (!modeAllowed(key, kind, id, cfg, currentMode)) {
       logThrottled(`unauth:${key}`, 10 * 60_000, `忽略未授权会话 ${key}（当前模式 ${currentMode}，来自 ${event.user_id}；同类日志 10 分钟内只记一次）`);
@@ -433,9 +434,7 @@ export function createIncomingDomain(deps) {
         plain: plainContent, text: textContent,
         quoteSelf: quoteTargetIsSelf, directAddress: directed, media: mediaList,
       });
-      if (!st.bootstrapSent) {
-        st.bootstrapSent = true;
-        saveSocialV2State();
+      if (!st.bootstrapSent && groupWakeAllowed(key, st, 'bootstrap')) {
         scheduleWakeV2(key, 'bootstrap');
       } else {
         let reason = evaluateWakeTriggerV2(key, st, event, kind, textContent, plainContent, quoteTargetIsSelf);
@@ -443,9 +442,9 @@ export function createIncomingDomain(deps) {
         if (st.proactiveDive && reason && (reason === 'atMention' || reason.startsWith('speaker:'))) {
           restoreProactiveWake(key, st, reason);
         }
-        // scope=all（2026-11-21 用户要求）：群里每一条消息都进判定器；
-        // 旧触发规则只当作标签，没命中就按 anyMessage 走，不再由它们决定醒不醒。
-        if (gateScope() === 'all' && kind === 'group' && (!reason || reason === 'probability')) reason = 'anyMessage';
+        // scope=all 可将群策略允许的普通消息交给判定器。
+        if (gateScope() === 'all' && kind === 'group' && (!reason || reason === 'probability')
+            && groupWakeAllowed(key, st, 'anyMessage')) reason = 'anyMessage';
         if (reason) {
           // 收尾后的软冷却只压普通概率唤醒；all 模式交给判定器决定，不受冷却压制。
           if (gateScope() !== 'all' && closureSuppressesWake(st.closure, reason, Date.now())) {

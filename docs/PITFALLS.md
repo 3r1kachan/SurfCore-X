@@ -5,6 +5,36 @@
 
 ---
 
+## 共享 DSH 会话不能等于共享群唤醒策略（2026-12-13）
+
+**现象**
+- 多个 QQ 群复用同一个 DSH 会话后，大群已经关闭随机/普通消息唤醒，仍会偶尔主动冒泡。
+- 单看 `group-policy` 的大群规则是对的，但启动补积压、离线补投、`gate.scope=all` 和首次 bootstrap 各自还能触发一次模型回合。
+
+**根因**
+- 「共享哪个 DSH session」和「这条消息来自哪个 QQ 群、该群是否允许唤醒」是两层不同所有权。
+- 入站先按来源群做完分层后，`gate.scope=all` 又把无 reason 的普通群消息升级成 `anyMessage`，等于绕回了群策略。
+- 启动 backlog 与排队补投也不是原入站调用栈，若只修一个入口，旧消息仍可从另一入口唤醒。
+- 人数未知的群若默认当小群，会在画像尚未取到时放宽策略；共享会话下这个窗口尤其容易表现成“另一个群的配置串过来了”。
+
+**处置**
+- 群策略始终按来源 QQ key 判断，不按共享 DSH sessionId 判断；`large` 与 `unknown` 默认都阻断普通/概率/问题/关键词类主动唤醒，只保留直接点名、拍一拍、私聊、管理员和显式 speaker 等硬触发。
+- 把同一个 `groupWakeAllowed(...)` 复核放到入站、调度、排队补投、启动 backlog 与真正 `sessions.prompt` 提交前，避免“检查时允许、发送时规则已变”。
+- 启动 backlog 先刷新群画像，只有真正允许的候选才占最多 5 个补唤醒名额。
+- 首次 bootstrap 只在 prompt 真正被 DSH 接受后写 `bootstrapSent`，不能在准备阶段提前消费首次提示词。
+
+**怎么验证**
+- `node scripts/test-group-policy.mjs`
+- `node scripts/test-v2-initial-prompt.mjs`
+- `node plugins/SurfCore-X/scripts/test-shared-session.mjs`
+- `npm.cmd run test:audit` → `Audit suite: 94/94 scripts passed.`
+- `npm.cmd run test:regressions` → 全部通过。
+
+**怎么预防**
+- 以后任何“所有 QQ 群共享一个 DSH 会话”的改动，都必须把 **session identity** 与 **source conversation policy** 分开审计。
+- 新增唤醒入口时必须回答：它是否重新按来源 key 复核了 allowlist、群分层、passiveOnly、当前 wake config，以及排队期间可能变化的状态。
+- 测试至少覆盖：大群、人数未知群、真实 @、启动积压、DSH 未就绪后补投、排队期间策略收紧、首次 bootstrap。
+
 ## 桥接拆分后，模块可导入但运行仍报错（2026-12-12）
 
 把函数从主流程移到独立模块后，原闭包里的状态和发送函数需要显式接线。控制台应通过访问器读取会变化的状态，通过回调交回状态所有者更新。仅验证 `import` 会漏掉请求、定时器和补发才执行的代码。用入口导入测试和本地桥接回归一起验证，详见[运行时接线案例](cases/2026-12-12-bridge-runtime-wiring.md)。

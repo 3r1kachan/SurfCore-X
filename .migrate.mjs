@@ -5,9 +5,9 @@ import zlib from 'node:zlib';
 const HOME = process.env.USERPROFILE;
 const DSH = path.join(HOME, '.dsh');
 
-const OLD_WS = 'E:\\项目（DeepSeek Harness）\\001';
+const OLD_WS = '<本机>';
 const OLD_REPO = path.join(OLD_WS, 'surfcore');
-const NEW_ROOT = 'D:\\SurfCore-X';
+const NEW_ROOT = '<仓库根>';
 const NEW_REPO = path.join(NEW_ROOT, 'surfcore');
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -90,8 +90,8 @@ log(`[3] 会话目录已改名（备份在 ${backupDir}）`);
 // ── 4. 会话文件里的 cwd 改写（zstd 解压→替换→压缩）─────────────────
 const OLD_JSON = 'E:\\\\项目（DeepSeek Harness）\\\\001';
 const NEW_JSON = 'D:\\\\SurfCore-X';
-const OLD_FWD = '<项目目录>';
-const NEW_FWD = 'D:/SurfCore-X';
+const OLD_FWD = '<本机>';
+const NEW_FWD = '<仓库根>';
 
 let files = 0, hits = 0, fails = 0;
 for (const [, newPath] of nameMap) {
