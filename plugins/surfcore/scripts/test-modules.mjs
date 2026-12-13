@@ -104,10 +104,10 @@ const host = createModuleHost({
   getConfig: () => ({}),
 });
 
-await test('发现内置模块：至少 voice/bili/pet/memory', () => {
+await test('发现内置模块：至少 voice/bili/memory/minecraft/qq-extra', () => {
   assert.ok(fs.existsSync(STATE_DIR), 'STATE_DIR 应被创建');
   const ids = host.describe().modules.map((m) => m.id);
-  for (const id of ['voice', 'bili', 'pet', 'memory']) {
+  for (const id of ['voice', 'bili', 'memory', 'minecraft', 'qq-extra']) {
     assert.ok(ids.includes(id), `缺少内置模块 ${id}，实际：${ids.join(',')}`);
   }
 });

@@ -219,7 +219,6 @@ export async function onConfigChange(ctx, next) {}   // 配置保存后触发，
 | `module.<id>.config` | 内核 | 某模块配置变了；`module.*` 是内置事件 |
 | `voice.health` | voice 模块 | 语音引擎健康 |
 | `bili.daily-share` | bili 模块 | 每日分享前后 |
-| `pet.before-proactive` | pet 模块 | 拦截主动搭话（返回 `{stop:true}`） |
 
 订阅时拿不到想要的东西就 `ctx.log` 打出来，别猜。
 
@@ -304,7 +303,7 @@ $env:SURFCORE_MODULE_VOICE_DISABLED = "1"   # 变量名 = SURFCORE_MODULE_<大�
 | `plugins/surfcore/extensions/bili-live` / `sts2` | 已迁成 `modules/examples/bili-live` / `modules/examples/sts2`（模块格式） |
 | `lib/index.js` 里的 `handleVoice` + `handleVoiceSettings` + `handleVoicePreview` | 已物理搬到 `modules/builtin/voice/feature.js`，由模块 `ctx.routeTop('ANY','/voice',…)` 接回原路径 |
 | `handleBili`（含 QR 登录、会话权限、自动化、鱼群、观看历史分支） | 已搬到 `modules/builtin/bili/feature.js` |
-| `handlePet`（桌宠/Electron） | 已搬到 `modules/builtin/pet/feature.js` |
+| `handlePet`（桌宠/Electron） | 已删除（2.2.1 起不再随包分发） |
 | `handleMemory` | 已搬到 `modules/builtin/memory/feature.js` |
 
 判断标准：**内核 `lib/index.js` 只留"路由分发 + 跨模块共享能力"**；一个功能在停用后仍能从内核访问到，就算没搬干净。

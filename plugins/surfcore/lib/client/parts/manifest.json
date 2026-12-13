@@ -35,105 +35,105 @@
     {
       "file": "05-ui-updater.js",
       "from": 1592,
-      "to": 1991,
-      "lines": 400
+      "to": 1988,
+      "lines": 397
     },
     {
       "file": "06-ui-fishguard.js",
-      "from": 1992,
-      "to": 2378,
+      "from": 1989,
+      "to": 2375,
       "lines": 387
     },
     {
       "file": "07-ui-purpose.js",
-      "from": 2379,
-      "to": 2696,
+      "from": 2376,
+      "to": 2693,
       "lines": 318
     },
     {
       "file": "08-ui-fishguard-status.js",
-      "from": 2697,
-      "to": 3037,
+      "from": 2694,
+      "to": 3034,
       "lines": 341
     },
     {
       "file": "09-ui-pref-weights.js",
-      "from": 3038,
-      "to": 3373,
+      "from": 3035,
+      "to": 3370,
       "lines": 336
     },
     {
       "file": "10-ui-persona.js",
-      "from": 3374,
-      "to": 3770,
+      "from": 3371,
+      "to": 3767,
       "lines": 397
     },
     {
       "file": "11-ui-voice.js",
-      "from": 3771,
-      "to": 4168,
+      "from": 3768,
+      "to": 4165,
       "lines": 398
     },
     {
       "file": "12-ui-voice-2.js",
-      "from": 4169,
-      "to": 4531,
+      "from": 4166,
+      "to": 4528,
       "lines": 363
     },
     {
       "file": "13-ui-memory.js",
-      "from": 4532,
-      "to": 4861,
+      "from": 4529,
+      "to": 4858,
       "lines": 330
     },
     {
       "file": "14-ui-align.js",
-      "from": 4862,
-      "to": 5128,
+      "from": 4859,
+      "to": 5125,
       "lines": 267
     },
     {
       "file": "15-ui-diagnostics.js",
-      "from": 5129,
-      "to": 5470,
+      "from": 5126,
+      "to": 5467,
       "lines": 342
     },
     {
       "file": "16-ui-tokens.js",
-      "from": 5471,
-      "to": 5749,
+      "from": 5468,
+      "to": 5746,
       "lines": 279
     },
     {
       "file": "17-ui-voice-3.js",
-      "from": 5750,
-      "to": 5902,
+      "from": 5747,
+      "to": 5899,
       "lines": 153
     },
     {
       "file": "18-ui-modules.js",
-      "from": 5903,
-      "to": 6176,
-      "lines": 274
+      "from": 5900,
+      "to": 6279,
+      "lines": 380
     },
     {
       "file": "19-ui-statusbar.js",
-      "from": 6177,
-      "to": 6375,
+      "from": 6280,
+      "to": 6478,
       "lines": 199
     },
     {
       "file": "89-settings-layout.js",
       "lines": 57,
-      "from": 6376,
-      "to": 6432
+      "from": 6479,
+      "to": 6535
     },
     {
       "file": "90-shell.js",
-      "from": 6433,
-      "to": 6818,
-      "lines": 386
+      "from": 6536,
+      "to": 6924,
+      "lines": 389
     }
   ],
-  "lines": 6886
+  "lines": 6992
 }

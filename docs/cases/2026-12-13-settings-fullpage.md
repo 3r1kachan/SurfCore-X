@@ -45,3 +45,10 @@ D 与 E 的 `client.js` 指纹一致 `17AFD2C2DC552646`。
 - 过程事故：改布局时把 `settingsIssue` / `SettingsFeedback` 一起切掉了，导致 `settingsIssue is not defined`（`client.js:6883`），已补回并删净旧 `SettingsFooter`。
 - 门禁：manifest 22 段 / 6884 行；`build-client` sha=`e1b9b37d24f5`；`node --check lib/client.js` OK；`test-client-parts` ✓；`test-client-contract` ✓ OK；D/E 指纹 `E1B9B37D24F59F85`。
 - 结构落地校验：`qbw-topbar` 3 处、`qbw-head-actions` 2 处、`SettingsFooter` 0 处。
+
+## 追加二（用户 2026-12-13 15:31）
+- 需求：「设置页新建一个『模块配置』，把所有模块的设置全部放到那里面，页面里也有选择器，选到哪个是哪个的设置，不然模块一多设置页很拥挤」。
+- 做法：新增 tab `module-config`（排在「模块」后面），组件 `ModuleConfigTab`：左侧 220px 模块列表（`role=tab` + `aria-selected`），右侧渲染选中模块的 schema 表单（沿用 manifest `panel.sections` 分组与「显示高级项」开关），保存/撤销只作用于当前模块。
+- 「模块」页瘦身：卡片里的内嵌配置表单整段删除，只留「去配置」按钮（跳到模块配置并带上该模块 id）；「显示高级项」也随表单一并移到配置页。
+- 同时按用户要求删掉内置模块 `pet`（桌宠）：目录删除、README/MODULES.md/config.example 清理、示例代码里 launch 列表去掉桌宠项、`test-modules` 期望列表改成 voice/bili/memory/minecraft/qq-extra。
+- 门禁：22 段 / 6992 行；`node --check` OK；`test-client-parts` ✓；`test-client-contract` ✓；`test-modules` ✓ 22 项；`test-audit` 94/94。

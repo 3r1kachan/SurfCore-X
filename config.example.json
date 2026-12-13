@@ -412,7 +412,6 @@
     "enabled": {
       "voice": true,
       "bili": true,
-      "pet": true,
       "memory": true
     },
     "config": {}

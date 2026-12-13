@@ -12,7 +12,7 @@
 
 > **2.1.0 摘要**：设置页重排为「分组侧栏 + 窄屏下拉」，底栏不再被宿主裁掉；新增 `qq-extra` 模块（26 个工具：动态 / 群管理 / 资料与好友）。完整条目见 [CHANGELOG](CHANGELOG.md)。
 
-> 给 DSH agent 一个真实的身份：QQ × B站 × 桌宠 × 语音。
+> 给 DSH agent 一个真实的身份：QQ × B站 × 语音。
 >
 > **SurfCore-X 是基于 [SurfCore](https://github.com/Mieksido/surfcore) 开发的非官方分支**（upstream MIT，作者 `Derpyu520 and qq-bridge / QSH contributors`）。
 > 完整来源与改动声明见 [NOTICE.md](NOTICE.md)；许可仍是 [MIT](LICENSE)。
@@ -27,7 +27,7 @@
 
 | 方向 | 上游 SurfCore | SurfCore-X |
 | --- | --- | --- |
-| 架构 | **上游**：语音 / B站 / 陪伴 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（约 200 KB / 4000 行） | **本分支：全部拆成可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`），内核降到 3592 行，`handleVoice`/`handleBili`/`handlePet`/`handleMc` 定义数 = 0，只剩 QQ 收发、身份、会话、配置 |
+| 架构 | **上游**：语音 / B站 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（约 200 KB / 4000 行） | **本分支：全部拆成可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`），内核降到 3592 行，`handleVoice`/`handleBili`/`handlePet`/`handleMc` 定义数 = 0，只剩 QQ 收发、身份、会话、配置 |
 | 模块能力 | 无 | 自带开关、配置表单、状态路由、工具声明、`registerTool`、超时与熔断、目录内安装/卸载 |
 | 设置页 | 固定标签 | 多一个「模块」标签，卡片式管理每个模块 |
 | 工具暴露 | 只能用手写死的工具 | 模块可自带 MCP 工具（经 `mcp-modules` 暴露给模型），工具表热刷新 |
@@ -40,7 +40,7 @@
 ## 模块化：本分支第一优先级
 
 > 一句承诺：**核心永远在，其余全部可装卸。**
-> 核心只有 QQ 收发、身份校验、会话、配置读写；语音 / B站 / 桌宠 / 记忆 全都是模块，各自住一个目录，装、卸、替换都不动核心一行代码。
+> 核心只有 QQ 收发、身份校验、会话、配置读写；语音 / B站 / 记忆 全都是模块，各自住一个目录，装、卸、替换都不动核心一行代码。
 
 ### 分层
 
@@ -50,7 +50,7 @@
 └──────────────────┬────────────────────────────────────────┘
                    │  ctx（按权限裁剪的能力）  事件（唯一横向通道）
      ┌─────────────┼──────────────┬──────────────┬────────────┐
-   voice          bili           pet          memory      你的模块
+   voice          bili         memory        你的模块
      └── modules/builtin/<id>/  或  ~/.dsh/surfcore/modules.user/<id>/ ──┘
 ```
 
@@ -62,7 +62,6 @@
 | --- | --- | --- | --- |
 | `voice` | 开 | 语音合成、语音库、字数与频率上限 | `/api/voice*` 返回 `409 module.disabled`，`qq_send_voice` / `qq_list_voices` 被工具守卫拒绝 |
 | `bili` | 开 | B站记忆同步、动态、评论、直播、观看历史 | 同上 |
-| `pet` | 开 | 桌宠对话、Electron 运行时 | 同上 |
 | `memory` | 开 | 记忆卡、身份对齐、隐私复检 | 同上 |
 | `qq-extra` | 开 | QQ 动态、群管理（禁言 / 踢人 / 群名片 / 入群申请）、资料与好友 | 同上，且这些工具标 `ownerOnly` |
 
@@ -128,12 +127,12 @@ export async function setup(ctx) {
 
 ## 它能干什么
 
-> **这一节只列「能力清单」，不复述上游文档。** 上游 SurfCore 已有的功能（QQ 桥接、B站同步、语音、桌宠、记忆卡…）说明请看上游仓库；本分支的改造集中在一件事上——**把除 QQ 之外的东西都变成模块**。
+> **这一节只列「能力清单」，不复述上游文档。** 上游 SurfCore 已有的功能（QQ 桥接、B站同步、语音、记忆卡…）说明请看上游仓库；本分支的改造集中在一件事上——**把除 QQ 之外的东西都变成模块**。
 
 | 功能 | 本分支里是什么 | 想细看 |
 | --- | --- | --- |
 | QQ 桥接 | **核心**（不在模块里）：收发、白名单、四种运行模式（`chat` / `closed-agent` / `reserved` / `reserved2`）、主动搭话、早晚问候、潜水与唤醒 | 上游 README + `docs/guides/` |
-| B站 / 记忆 / 语音 / 桌宠 | **四个内置模块**：可停用、可单独配置 schema、可整块替换 | 上面「模块化」+ [MODULES.md](docs/guides/MODULES.md) |
+| B站 / 记忆 / 语音 | **三个内置模块**：可停用、可单独配置 schema、可整块替换 | 上面「模块化」+ [MODULES.md](docs/guides/MODULES.md) |
 | 模块系统本身 | **本分支新增**：装箱、开关、配置表单、自带 MCP 工具、超时熔断、目录内安装/卸载 | [MODULES.md](docs/guides/MODULES.md) |
 
 一句话：功能还是那些功能，区别是**它们现在能单独关掉了**。停用一个模块，对应的页签、接口和 MCP 工具会一起消失，而不是留一堆报错。
@@ -150,7 +149,7 @@ export async function setup(ctx) {
 | Node.js | **≥ 22.13**（`node -v` 确认） | ✅ |
 | DeepSeek Harness（DSH） | **`0.2.1-rc.2` 或更新**，能正常打开 Web GUI | ✅ |
 | SnowLuma2 | 第三方 QQ 运行时，**自己去官方 Releases 下载**并扫码登录 | ✅（只收 QQ 才需要） |
-| 语音引擎 / 桌宠 | 配套仓库（本地/云端 TTS、surfpet） | ⭕ 可选 |
+| 语音引擎 | 配套仓库（本地/云端 TTS） | ⭕ 可选 |
 
 > ⚠️ **SurfCore-X 不下载、不安装、不打包 SnowLuma**（其 EULA §5.4）。它只做「检测已安装 + 一键打开 + 连接状态」，扫码登录始终由你自己完成。
 
@@ -223,7 +222,7 @@ SurfCore-X/                     ← 仓库根（QQ 桥接进程 + 共享 src/）
 ├── src/                        # bridge.js（QQ 收发主进程）、persona、memory、各 MCP server
 ├── plugins/SurfCore-X/         # DSH 插件本体（package name: surfcore）
 │   ├── lib/                    # index.js（路由分发）、client.js（设置页）、modules/（内核）
-│   ├── modules/builtin/        # 内置模块：voice / bili / pet / memory
+│   ├── modules/builtin/        # 内置模块：voice / bili / memory / qq-extra
 │   ├── modules/examples/       # 两个可抄的模块模板
 │   ├── presets/                # agent preset 补丁（由 scripts 生成）
 │   └── tools/                  # bili CLI 等

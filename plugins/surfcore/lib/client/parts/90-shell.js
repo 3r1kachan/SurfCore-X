@@ -11,6 +11,7 @@
       ["watch", "观看历史"],
 
       ["modules", "模块"],
+      ["module-config", "模块配置"],
       ["tools", "能力总览"],
       ["memory", "记忆"],
       ["tokens", "Token 额度"],
@@ -26,6 +27,7 @@
       const headingRef = useRef(null);
       const focusPage = useRef(false);
       const [tab, setTab] = useState("overview");
+      const [cfgModule, setCfgModule] = useState("");
       const goTab = (id) => {
         if (id === tab) return;
         focusPage.current = true;
@@ -258,7 +260,8 @@
         if (tab === "wake") return h(WakeTab, { toast: notify });
         if (tab === "voice") return h(VoiceTab, { toast: notify });
         if (tab === "tools") return h(ToolsTab, {});
-        if (tab === "modules") return h(ModulesTab, { toast: notify, busy, setBusy });
+        if (tab === "modules") return h(ModulesTab, { toast: notify, busy, setBusy, onConfigure: (id) => { setCfgModule(id); goTab("module-config"); } });
+      if (tab === "module-config") return h(ModuleConfigTab, { toast: notify, busy, setBusy, moduleId: cfgModule, setModuleId: setCfgModule });
         if (tab === "memory") return h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload });
         if (tab === "advanced") return h(AdvancedTab, { qq: normalizedQq, bili, unified: normalizedUnified, setQqPath, setBiliPath, setUnifiedPath, busy });
         if (tab === "diag") return h(DiagnosticsTab, { busy, setBusy, toast: notify, reload });

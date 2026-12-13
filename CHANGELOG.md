@@ -18,6 +18,7 @@
 - **设置页改整页布局**：去掉 `.qbw-app` 的卡片边框与限宽，插件设置直接铺满内容区；标题区左侧是名称 + 副标题 + 三个状态点，右侧是保存状态小字与 `保存 / 保存并重启 QQ 桥接 / 撤销改动 / 重新读取` 四个按钮。
 - **导航改成横向 tab**：`SettingsNavigation` 从左侧竖排改成横向 tablist（`role=tablist` / `aria-selected`），概览排第一，其余按 `SETTINGS_GROUPS` 摊平。
 - **标题与 tab 合成一条吸顶栏**：`.qbw-topbar` 用 `position:sticky` + `backdrop-filter:blur` 一起吸顶，下沿只有 1px 细线，滚动时标题不会和导航「解体」。
+- **新增「模块配置」页**：所有模块的配置集中到一个页面，左侧选模块、右侧只渲染该模块的 schema 表单；「模块」页只保留开关、状态、路由与工具。内置模块删掉桌宠（`pet`），模块间不再挤在一页。
 - **删掉页脚**：`SettingsFooter` 与 `.qbw-foot` 移除，保存状态与 toast 文案并入标题区，内容区底部留白从 76px 收到 28px。
 
 ### 修复
