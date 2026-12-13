@@ -48,7 +48,7 @@
 ```
 批次：2026-12-12 10:50 · 大改十阶段（0–8）
 建议版本：2.0.0
-git（发布树 E:\项目（DeepSeek Harness）\001\_publish\surfcore-x）：HEAD a017a9e
+git（发布树 <本机>\_publish\surfcore-x）：HEAD a017a9e
 验证：npm run verify ✓ / npm test ✓（unit 3 · contract 21 · e2e 1）
 必须先复核的点：
   1) src/bridge.js 只剩 22 行入口，main() 在 src/runtime/main.js（8604 行），改动都在 src/bridge/*.js
@@ -91,7 +91,7 @@ git（发布树 E:\项目（DeepSeek Harness）\001\_publish\surfcore-x）：HEA
 
 **验证**：
 ```powershell
-cd D:\才不是大肥鱼\surfcore
+cd <仓库根>\surfcore
 # 14 条上游测试（副本与原仓库各跑一遍）
 node scripts\test-group-policy.mjs; node scripts\test-command-spam.mjs; node scripts\test-wake-policy.mjs
 node scripts\test-outbox.mjs; node scripts\test-model-options.mjs; node scripts\test-dsh-model-follow.mjs
@@ -352,8 +352,8 @@ B站/桌宠各用各的场景；全部手动编辑；角色页醒目说明本次
 **背景**：`v0.7.3`（212c2b0）只修了浏览中文路径；v0.7.3 不含本修复。
 **建议**：patch → **0.7.4**
 
-**问题**：v0.7.2 用户把称呼设为「弥叭」，QQ 提示词仍生成 `称呼「管理员」`，
-模型输出「弥叭管理员」。
+**问题**：v0.7.2 用户把称呼设成自己的昵称时，QQ 提示词仍生成 称呼「管理员」，
+模型输出拼成了「昵称+管理员」。
 
 **根因**：
 1. `projectAdminSave` 的 outQq 只写 `ownerQQ`，没投影 `displayName/biliName/gentle`；
@@ -368,10 +368,10 @@ B站/桌宠各用各的场景；全部手动编辑；角色页醒目说明本次
 **case**：[docs/cases/2026-10-29-admin-display-name-projection.md](cases/2026-10-29-admin-display-name-projection.md)
 
 **验证**：`test-admin-identity`、`test-admin-prompt-wiring`；`npm run test:audit` 83/83；
-本机 config 实测提示词含 `称呼「弥叭」`、不含 `称呼「管理员」`。
+本机 config 实测提示词用的是用户昵称、不含 称呼「管理员」。
 
 **发布交接**：同步 `src/admin-identity.js`、`plugins/surfcore/lib/index.js`、`scripts/test-admin-identity.mjs`、`docs/*`；
-重启 DSH 后确认插件启动自动补投影/重启桥接，QQ 提示词变为 `称呼「弥叭」`。
+重启 DSH 后确认插件启动自动补投影/重启桥接，QQ 提示词变为用户昵称。
 
 ---
 
