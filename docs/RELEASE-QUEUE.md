@@ -11,6 +11,22 @@
 
 ## 待发布
 
+### 已发布 v2.2.0 · 2026-12-13 12:41 · 共享会话里大群普通消息误唤醒（合并 6.2a）
+<!-- release-batch: start=2026-12-13T11:20+08:00 end=2026-12-13T12:41+08:00 commits=publish:d61e6e9,fa9695a -->
+
+- **建议版本**：`2.2.0`（patch 级修 bug，但沿用本分支的版本号策略）
+- **需求**：6.2astra 彻底修了「上游多会话与本分支合并会话」的冲突，要求同步进 D 主干、发一版、更新 md。
+- **覆盖内容**：
+  - 入站先按 QQ 会话 key 应用群分层，但 `social.gate.scope=all` 会把没有唤醒原因的群消息重标成 `anyMessage`，判定器因此收到本应只进未读的消息；首次接入与启动积压也有旁路入口。
+  - 修法：普通消息进判定器前按**消息来源的群**检查策略，唤醒调度与实际投递前再复核；大群与人数未知群只保留点名 / 显式指定发言者 / 管理员唤醒；`passiveOnly` 收紧到直接触发；确需冷场主动机会用 `groupPolicy.allowLargeGroups` 显式放开。
+  - 合并内容：`src/bridge/{incoming,deliver,wake-schedule,wake-prompt,console}.js`、`src/group-policy.js`、`src/runtime/main.js`、`scripts/{test-group-policy,test-v2-initial-prompt,audit-bridge-harness}.mjs`、`docs/PITFALLS.md`、`docs/cases/README.md`、新增 `docs/cases/2026-12-13-shared-group-wake.md`（13 个文件）。
+  - 文档：README 版本表 → `2.2.0`，加 2.2.0 摘要；上游基线由 `0.8.11` 改为 **`0.8.9`（最新稳定版；0.8.10 / 0.8.11 只有 pre-release / dev 标签）**；CHANGELOG 新增 `[2.2.0]` 段。
+- **门禁**：D 里 11 项全绿（node --check / test-group-policy / test-v2-initial-prompt / test-shared-session / test:regressions / verify / build-client --check / test-client-parts / test-client-contract / test-modules / test-modules-route）；`npm run test:audit` 93/94，唯一红的是 `test-release-manifest`（D 无 `.git`，属环境限制，发布树里为绿）。
+- **发布**：发布树提交 `d61e6e9`（代码）→ 清单 `fa9695a`；tag `v2.2.0`；release <https://github.com/3r1kachan/SurfCore-X/releases/tag/v2.2.0>；清单 728 文件，`--verify-ref HEAD` 0 问题，远端核对 `一致 728 / 不符 0 / 缺失 0`。
+- **回滚**：回退 `919c0d3`（E 仓库的修复提交）或发布树 `fa9695a` 之前的 `878454b`，重启 QQ 桥接；配置与共享会话映射不需要迁移。
+
+---
+
 ### 已发布 v2.0.0 · 2026-12-12 15:06 · 大改十阶段（阶段 0–9 完成）
 <!-- release-batch: start=2026-12-11T22:20+08:00 end=2026-12-12T10:50+08:00 commits=publish:a017a9e -->
 
@@ -32,7 +48,7 @@
 ```
 批次：2026-12-12 10:50 · 大改十阶段（0–8）
 建议版本：2.0.0
-git（发布树 <本机>\_publish\surfcore-x）：HEAD a017a9e
+git（发布树 E:\项目（DeepSeek Harness）\001\_publish\surfcore-x）：HEAD a017a9e
 验证：npm run verify ✓ / npm test ✓（unit 3 · contract 21 · e2e 1）
 必须先复核的点：
   1) src/bridge.js 只剩 22 行入口，main() 在 src/runtime/main.js（8604 行），改动都在 src/bridge/*.js
@@ -75,7 +91,7 @@ git（发布树 <本机>\_publish\surfcore-x）：HEAD a017a9e
 
 **验证**：
 ```powershell
-cd <仓库根>\surfcore
+cd D:\才不是大肥鱼\surfcore
 # 14 条上游测试（副本与原仓库各跑一遍）
 node scripts\test-group-policy.mjs; node scripts\test-command-spam.mjs; node scripts\test-wake-policy.mjs
 node scripts\test-outbox.mjs; node scripts\test-model-options.mjs; node scripts\test-dsh-model-follow.mjs
@@ -336,8 +352,8 @@ B站/桌宠各用各的场景；全部手动编辑；角色页醒目说明本次
 **背景**：`v0.7.3`（212c2b0）只修了浏览中文路径；v0.7.3 不含本修复。
 **建议**：patch → **0.7.4**
 
-**问题**：v0.7.2 用户把称呼设为「管理员」，QQ 提示词仍生成 `称呼「管理员」`，
-模型输出「管理员管理员」。
+**问题**：v0.7.2 用户把称呼设为「弥叭」，QQ 提示词仍生成 `称呼「管理员」`，
+模型输出「弥叭管理员」。
 
 **根因**：
 1. `projectAdminSave` 的 outQq 只写 `ownerQQ`，没投影 `displayName/biliName/gentle`；
@@ -352,10 +368,10 @@ B站/桌宠各用各的场景；全部手动编辑；角色页醒目说明本次
 **case**：[docs/cases/2026-10-29-admin-display-name-projection.md](cases/2026-10-29-admin-display-name-projection.md)
 
 **验证**：`test-admin-identity`、`test-admin-prompt-wiring`；`npm run test:audit` 83/83；
-本机 config 实测提示词含 `称呼「管理员」`、不含 `称呼「管理员」`。
+本机 config 实测提示词含 `称呼「弥叭」`、不含 `称呼「管理员」`。
 
 **发布交接**：同步 `src/admin-identity.js`、`plugins/surfcore/lib/index.js`、`scripts/test-admin-identity.mjs`、`docs/*`；
-重启 DSH 后确认插件启动自动补投影/重启桥接，QQ 提示词变为 `称呼「管理员」`。
+重启 DSH 后确认插件启动自动补投影/重启桥接，QQ 提示词变为 `称呼「弥叭」`。
 
 ---
 
