@@ -1,3 +1,8 @@
+# ⚠️ DSH 插件版本已停止更新与维护
+
+> [!WARNING]
+> **DSH 插件版本已停止更新与维护。本项目已从 DSH 插件转为独立应用程序，请前往 [`app` 分支](https://github.com/3r1kachan/SurfCore-X/tree/app) 查看并使用；详细说明请阅读 [app 分支 README](https://github.com/3r1kachan/SurfCore-X/blob/app/README.md)。**
+
 # SurfCore-X
 
 | 项 | 值 |
@@ -6,6 +11,7 @@
 | 许可 | MIT（见 [LICENSE](LICENSE)） |
 | 基线 | 上游 SurfCore `0.8.9`（最新稳定版；`0.8.10`/`0.8.11` 只有 pre-release / dev 标签）的目录约定 + 本分支模块化重构 |
 
+> **2.3.0 摘要**：顶部标签只保留核心项（概览 / 角色 / 目的 / QQ / 陪伴 / 唤醒 / 模块配置 / 能力总览 / Token 额度 / 全部参数 / 诊断）；语音、B站、观看历史、记忆、Minecraft 的界面全部收进「模块配置」页，用页内选择器切换，模块再多也不挤顶部。设置页仍是整页布局 + 吸顶栏。完整逻辑见 [case](docs/cases/2026-12-13-module-config-hub.md)。
 
 > 给 DSH agent 一个真实的身份：QQ × B站 × 语音。
 >
@@ -24,6 +30,7 @@
 | --- | --- | --- |
 | 架构 | **上游**：语音 / B站 / 记忆 的 handler 全塞在插件内核 `lib/index.js`（约 200 KB / 4000 行） | **本分支：全部拆成可装卸模块**（`plugins/SurfCore-X/modules/builtin/*`），内核降到 3592 行，`handleVoice`/`handleBili`/`handlePet`/`handleMc` 定义数 = 0，只剩 QQ 收发、身份、会话、配置 |
 | 模块能力 | 无 | 自带开关、配置表单、状态路由、工具声明、`registerTool`、超时与熔断、目录内安装/卸载 |
+| 设置页 | 固定标签，功能越多顶部越挤 | 顶部**只留核心标签**；模块自己的设置页（语音 / B站 / 观看历史 / 记忆 / Minecraft）收进一个「模块配置」标签，页内选择器切换 |
 | 工具暴露 | 只能用手写死的工具 | 模块可自带 MCP 工具（经 `mcp-modules` 暴露给模型），工具表热刷新 |
 | 文档 | — | 每个改动都有 `docs/cases/*.md`，坑记在 `docs/PITFALLS.md` |
 
@@ -193,8 +200,10 @@ DSH → 设置 → **SurfCore-X**，11 个核心标签：
 
 `概览` · `角色` · `目的` · `QQ` · `陪伴` · `唤醒` · **`模块配置`** · `能力总览` · `Token 额度` · `全部参数` · `诊断`
 
+（模块自己的界面不再占顶部标签，统一从「模块配置」进去；自用版安装 Minecraft 模块后同样在该页里切换。）
 
 - **概览**：QQ/B站/生物钟三个状态灯、一键启动、白名单数目、最近日志。
+- **模块配置**：页内一排选择器——「全部模块」看开关/状态/路由/自带工具/熔断/日志，「语音 / B站 / 观看历史 / 记忆 / Minecraft（运行页）」进模块自带界面，裸模块名进它的配置表单；顶部能「从目录安装」「重新扫描」。
 - **全部参数**：`config.json` 的可视化编辑器（密钥打码，`********` 表示保持原值）。
 - **诊断**：环境体检 + 一键修（只补缺失项，不覆盖已有值）。
 
@@ -232,6 +241,7 @@ SurfCore-X/                     ← 仓库根（QQ 桥接进程 + 共享 src/）
 
 - `config.json`、`state/`、`.dsh` 里的 token 是**密码**：不进代码、不进日志、不进 issue。
 - 工具守卫：QQ 模式只给白名单内的工具（`mcp__snowluma__` / `mcp__social__` / `mcp__fs__` / `mcp__web-search-safe__` / `mcp__windows__` / `mcp__modules__`），文件工具只给主人私聊。
+  自用版额外放行 `mcp__minecraft__`（跟随 mc 模块）。
 - 隐私复检：发给 B站 的内容先过 `src/privacy.js`，命中就拦截。
 - 详见 [SECURITY_BASELINE.md](docs/guides/SECURITY_BASELINE.md)。
 
@@ -257,3 +267,4 @@ node plugins/SurfCore-X/scripts/test-modules-route.mjs  # 模块路由接管（9
 - 基于 [SurfCore](https://github.com/Mieksido/surfcore)（MIT，`Copyright (c) 2026 Derpyu520 and qq-bridge / QSH contributors`）。
 - 与上游的关系、本分支的改动清单、第三方组件（含 `@snowluma/*` 为专有许可，不在本仓库分发）见 **[NOTICE.md](NOTICE.md)**。
 - 「SurfCore」「SurfCore-X」「DeepSeek」「bilibili」等名称归各自权利人；本分支不使用上游名义背书。
+- `Minecraft` 是 Mojang / Microsoft 的商标，本项目与之无关联。
