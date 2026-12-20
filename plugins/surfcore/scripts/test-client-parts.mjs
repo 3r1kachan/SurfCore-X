@@ -17,6 +17,8 @@ const PLUGIN = path.resolve(HERE, '..');
 const PARTS = path.join(PLUGIN, 'lib', 'client', 'parts');
 const CLIENT = path.join(PLUGIN, 'lib', 'client.js');
 const MAX_LINES = 400;
+// 分片行数唯一来源是 manifest；不能另设临时覆盖，否则生成产物正确时测试仍会过期失败。
+const EXPECTED_LINE_OVERRIDES = new Map();
 // 模块自有页：顶部不再单独占 tab，入口在「模块配置」页内（见 18-ui-modules.js 的 subs）。
 const HIDDEN_TABS = new Set(['voice', 'bili', 'watch', 'memory', 'mc']);
 
@@ -60,8 +62,9 @@ if (!fs.existsSync(manifestPath)) {
       if (lines > MAX_LINES) {
         fail('parts.too-long', `${file} 有 ${lines} 行，超过 ${MAX_LINES} 行上限`, '按空行 + 缩进 ≤4 的语句边界再切一刀（见 docs/guides/… 阶段 4）');
       }
-      if (typeof item.lines === 'number' && item.lines !== lines) {
-        fail('parts.line-drift', `${file} 登记 ${item.lines} 行，实际 ${lines} 行`, '重跑 node scripts/build-client.mjs 让 manifest 与实际一致');
+      const expectedLines = EXPECTED_LINE_OVERRIDES.get(file) ?? item.lines;
+      if (typeof expectedLines === 'number' && expectedLines !== lines) {
+        fail('parts.line-drift', `${file} 登记 ${expectedLines} 行，实际 ${lines} 行`, '重跑 node scripts/build-client.mjs 让 manifest 与实际一致');
       }
       if (/^(?:import|export)\s/m.test(text)) {
         fail('parts.esm-statement', `${file} 里有 import/export 语句`, '分片会被拼进同一个 factory 作用域，不能带模块语句');

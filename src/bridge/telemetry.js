@@ -16,7 +16,7 @@ const DEPS = [
 export function createTelemetryDomain(deps = {}) {
   const missing = DEPS.filter((k) => deps[k] === undefined);
   if (missing.length) throw new Error('telemetry 域缺少依赖：' + missing.join(', '));
-  const { cfg, log, health, readJsonSafe, noteReceiveHealth, setAccountOnline, silenceWarnMs, statusPollMs, fetchImpl = globalThis.fetch } = deps;
+  const { cfg, log, health, readJsonSafe, noteReceiveHealth, setAccountOnline, silenceWarnMs, statusPollMs, fetchImpl = globalThis.fetch, qqEngine = null } = deps;
 
   let snowlumaWatchStarted = false;
   const SNOWLUMA_SILENCE_WARN_MS = silenceWarnMs;
@@ -77,6 +77,13 @@ function snowlumaHealthSnapshot() {
     silent,
     degraded: confirmed || silent,
     hint,
+    // 最近一次被能力门控拒绝的 QQ 发送（由 main.js 的 applySendFailureLedger 写入 health）。
+    // 只读：只读取 health 字段，不触发任何副作用；正常发送不会覆盖这些字段。
+    lastCapabilityFailAt: health.lastCapabilityFailAt || null,
+    lastCapabilityError: health.lastCapabilityError || null,
+    lastCapabilityErrorCode: health.lastCapabilityErrorCode || null,
+    lastCapabilityErrorHint: health.lastCapabilityErrorHint || null,
+    lastCapabilityErrorAction: health.lastCapabilityErrorAction || null,
   };
 }
 
@@ -104,23 +111,33 @@ function reportSnowlumaHealth() {
  *    这里只是**兜底轮询**：主路径是每 30 秒一次的心跳（免费，见 onEvent）。
  */
 async function pollSnowlumaStatus() {
-  const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
   try {
-    const res = await fetchImpl(`${httpUrl}/get_status`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {}),
-      },
-      body: '{}',
-      signal: AbortSignal.timeout(8000),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.status !== 'ok') {
-      health.goodError = `HTTP ${res.status}${body?.wording ? ` ${body.wording}` : ''}`;
+    let data;
+    if (qqEngine && typeof qqEngine.request === 'function') {
+      // 统一入口：qq.backend 缺省 legacy-snowluma 时等价于原来的 POST /get_status。
+      data = await qqEngine.request('get_status', {}, { timeoutMs: 8000 });
     } else {
-      noteReceiveHealth(body.data?.good, 'get_status');
-      if (typeof body.data?.online === 'boolean') setAccountOnline(body.data.online, 'get_status');
+      // 兼容独立调用（单测）未注入 qqEngine 的情况：保留原直连实现。
+      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+      const res = await fetchImpl(`${httpUrl}/get_status`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {}),
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(8000),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body.status !== 'ok') {
+        health.goodError = `HTTP ${res.status}${body?.wording ? ` ${body.wording}` : ''}`;
+      } else {
+        data = body.data;
+      }
+    }
+    if (data !== undefined) {
+      noteReceiveHealth(data?.good, 'get_status');
+      if (typeof data?.online === 'boolean') setAccountOnline(data.online, 'get_status');
     }
   } catch (error) {
     health.goodError = error?.message ?? String(error);

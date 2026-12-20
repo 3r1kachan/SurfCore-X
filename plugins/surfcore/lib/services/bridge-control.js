@@ -1,14 +1,26 @@
 /**
  * handleBridge 的 HTTP 服务（阶段 2：从 lib/index.js 抽出）。
- * 依赖由内核注入：json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, getScheduler, getSchedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall
+ * 路由调用的控制、存储、记忆服务均由内核显式注入。
  *
  * 注意：`scheduler` 在内核里是 `let scheduler = null`（生物钟没启动时就是 null），
  * 直接按值注入会把「合法的 null」当成「缺依赖」，apply 在 2377 行抛错、路由一条都不注册 → 面板全 404。
  * 所以这两项必须传取值函数。
  */
 export function createBridgeControlService(deps) {
-  const { json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, getScheduler, getSchedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall } = deps;
-  const missing = ["json","callBridge","readBody","bridgeStatus","startBridge","restartBridge","normalizeSnowLumaInstall","snowLumaMissingReport","platformStartEnabled","currentDshUrl","launchSnowLuma","startSchedulerNow","runLaunchAction","getScheduler","getSchedulerStatus","platformStartState","bridgeStaleReason","watchStartupCompletion","findSnowLumaInstall"].filter((k) => deps[k] === undefined || deps[k] === null);
+  const {
+    json, callBridge, readBody, bridgeStatus, startBridge, stopBridge, restartBridge,
+    normalizeSnowLumaInstall, snowLumaMissingReport, findSnowLumaInstall, saveQqConfig,
+    platformStartEnabled, platformStartState, currentDshUrl, launchSnowLuma,
+    startSchedulerNow, runLaunchAction, getScheduler, getSchedulerStatus, idleSchedulerStatus,
+    bridgeStaleReason, watchStartupCompletion, refreshBiliToQq,
+  } = deps;
+  const missing = Object.entries({
+    json, callBridge, readBody, bridgeStatus, startBridge, stopBridge, restartBridge,
+    normalizeSnowLumaInstall, snowLumaMissingReport, findSnowLumaInstall, saveQqConfig,
+    platformStartEnabled, platformStartState, currentDshUrl, launchSnowLuma,
+    startSchedulerNow, runLaunchAction, getScheduler, getSchedulerStatus, idleSchedulerStatus,
+    bridgeStaleReason, watchStartupCompletion, refreshBiliToQq,
+  }).filter(([, value]) => typeof value !== 'function').map(([key]) => key);
   if (missing.length) throw new Error('handleBridge 缺少依赖：' + missing.join(', '));
 
 async function handleBridge(req, res) {
@@ -116,7 +128,14 @@ async function handleBridge(req, res) {
     json(res, 200, { ok: true, found: true, path: found.root, launcher: found.launcher, message: `已找到 SnowLuma：${found.root}` });
     return;
   }
-  if (action === 'stop') { json(res, 200, await stopBridge()); return; }
+  if (action === 'stop') {
+    const result = await stopBridge();
+    json(res, 200, result.ok ? result : {
+      ...result, code: 'QQ_STOP_FAILED', error: result.error || result.message || 'QQ 桥接停止失败',
+      hint: '查看桥接日志和服务状态，再重试停止',
+    });
+    return;
+  }
   if (action === 'restart') {
     if (!platformStartEnabled('qq')) {
       json(res, 409, { ok: false, error: 'QQ 启动开关已关闭：先在「QQ」页打开「启动 QQ」并保存' });
@@ -146,7 +165,13 @@ async function handleBridge(req, res) {
     json(res, result.status || 200, result.data ?? { ok: result.ok, error: result.error });
     return;
   }
-  if (action === 'refresh-bili') { json(res, 200, await refreshBiliToQq({ callBridge })); return; }
+  if (action === 'refresh-bili') {
+    const result = await refreshBiliToQq({ callBridge });
+    json(res, 200, result.ok ? result : {
+      ...result, code: 'BILI_MEMORY_REFRESH_FAILED', hint: '确认 QQ 桥接可用后重试刷新 B站记忆',
+    });
+    return;
+  }
   json(res, 400, { ok: false, error: '未知 action' });
 }
 

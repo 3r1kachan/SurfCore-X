@@ -271,7 +271,7 @@ assert(emptyWindow.buckets.every((b) => b.cost === 0), '窗口内无用量时全
 // ── 当日用量（额度闸门的桥接兜底）──────────────────────────────────────
 // dailyUsage 只按采样时间过滤，并按 key 粗分 QQ / 其他；
 // B站 用量由插件写每日快照，桥接不在这里重复算。
-ledger = freshLedger({ resolveKey: (sid) => (sid === 'qq-s' ? 'group:100' : sid === 'learn-s' ? 'internal:黑话学习' : undefined) });
+ledger = freshLedger({ resolveKey: (sid) => (sid === 'qq-s' ? 'group:100' : undefined) });
 const dayAt = Date.parse('2026-03-02T20:00:00+08:00');
 const daySince = dayAt - 60 * 60_000;
 const dayEmit = (sid, at, turn, u) => ledger.ingestEvent({
@@ -281,14 +281,12 @@ const dayEmit = (sid, at, turn, u) => ledger.ingestEvent({
 });
 dayEmit('qq-s', daySince - 30 * 60_000, 1, usage(1_000_000, 0)); // 窗口之前
 dayEmit('qq-s', daySince + 10 * 60_000, 2, usage(1_000_000, 100_000));
-dayEmit('learn-s', daySince + 20 * 60_000, 1, usage(500_000, 50_000));
 const daily = ledger.dailyUsage({ since: daySince });
 assert(near(daily.qq.cost, 1.4), `dailyUsage 只算窗口内 QQ（实得 ${daily.qq.cost}）`);
 assert(daily.qq.tokens === 1_100_000, 'dailyUsage QQ token 数正确');
-assert(near(daily.other.cost, 0.7), `dailyUsage 把学习会话归入其他（实得 ${daily.other.cost}）`);
-assert(daily.other.tokens === 550_000, 'dailyUsage 其他 token 数正确');
-assert(near(daily.total.cost, 2.1), 'dailyUsage 总额 = QQ + 其他');
-assert(daily.samples === 2, 'dailyUsage 不把窗口前的采样算进来');
+assert(near(daily.other.cost, 0), `dailyUsage 没有其他会话时其他为 0（实得 ${daily.other.cost}）`);
+assert(near(daily.total.cost, 1.4), 'dailyUsage 总额 = QQ + 其他');
+assert(daily.samples === 1, 'dailyUsage 不把窗口前的采样算进来');
 
 // ── reset ───────────────────────────────────────────────────────────────
 ledger.reset();

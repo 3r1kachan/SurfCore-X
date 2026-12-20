@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 import { z } from 'zod';
 import { EMOTION_LABELS } from '../src/sticker-semantics.js';
+import { createQQEngine as createRealQQEngine } from '../src/qq-runtime/engine.js';
 
 function loadWebTools({ safeFetch, webSearch }) {
   const tools = new Map();
@@ -103,6 +104,8 @@ function loadSnowlumaTools(fetchImpl, fixtureConfig = null, httpImpl = null) {
     URL,
     URLSearchParams,
     fetch: fetchImpl,
+    // mcp-snowluma-safe.js 经 QQEngine 发 OneBot action；测试里让 engine 复用注入的 fetchImpl。
+    createQQEngine: (options = {}) => createRealQQEngine({ ...options, fetchImpl }),
     AbortSignal,
     http: httpImpl ?? { request: () => { throw new Error('test did not inject http'); } },
     process,

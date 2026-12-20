@@ -24,7 +24,17 @@
         // 和 B站 owner.mid 一起保存，避免两个入口各改一边。
         F("agentPreset", "一代 preset", "默认 qq-chat"),
         F("workspaceTitle", "工作区名称", "QQ 会话在 DSH 里的归组名"),
-F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { browse: "dir" }),
+        F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { browse: "dir" }),
+      ]},
+      { group: "独立模式 · AI 模型", note: "不接 DSH 也能回消息：直连 OpenAI 兼容接口（DeepSeek 官方 / 自建网关都行）。桌面版强制走独立模式；DSH 插件模式打开「启用独立模式」也会改走这里。改完保存并重启 QQ 桥接生效", fields: [
+        F("agent.enabled", "启用独立模式", "不连 DSH，桥接自己调模型 API", "switch"),
+        F("agent.baseUrl", "API 地址", "例如 https://api.deepseek.com（没有 /chat/completions 时自动补）"),
+        F("agent.chatUrl", "Chat 完整地址（可选）", "留空按 baseUrl 推导；你的网关路径特殊时再填", "text", { wide: true }),
+        F("agent.apiKey", "API Key", "也可不填，用下面的环境变量", "password"),
+        F("agent.apiKeyEnv", "API Key 环境变量名", "默认 DEEPSEEK_API_KEY"),
+        F("agent.provider", "提供方（可选）", "仅记录 / 回落到 dsh.provider"),
+        F("agent.model", "模型", "留空 → dsh.model → deepseek-chat"),
+        F("agent.reasoningEffort", "思考强度（可选）", "留空不发送该参数；low / medium / high / max"),
       ]},
       { group: "SnowLuma", note: "OneBot 网关；「一键启动」只在你点击时打开本机已安装的 SnowLuma 窗口，不安装、不部署、不代扫码", fields: [
         F("snowluma.wsUrl", "OneBot WebSocket", "例如 ws://127.0.0.1:3001"),
@@ -36,6 +46,15 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
         F("snowluma.launcherPath", "SnowLuma 安装目录", "解压出来的根目录（里面有 app）；例如 D:/Tools/SnowLuma2", "text", { browse: "dir" }),
         F("snowluma.launchScript", "启动脚本（可选）", "留空自动找 安装目录\\app\\launcher.bat", "text", { wide: true }),
         F("snowluma.homeDir", "SnowLuma home（app 目录）", "内含 config 的那个目录，一般是 安装目录 下的 app；填错会导致「检测不到」", "text", { browse: "dir" }),
+      ]},
+      { group: "QQ 协议后端（QQEngine）", note: "不装 SnowLuma 也能接其它 OneBot v11 后端：legacy-snowluma = 沿用上面的 SnowLuma 直连（默认，行为不变）；external-onebot = 自动发现/拉起本机已安装的 OneBot 后端；mock = 测试用（不发真消息）。改完保存并重启 QQ 桥接生效", fields: [
+        F("qq.backend", "QQ 后端", "legacy-snowluma / external-onebot / mock", "select", { options: [["legacy-snowluma", "SnowLuma 直连（默认）"], ["external-onebot", "外部 OneBot 后端"], ["mock", "Mock（测试）"]] }),
+        F("qq.homeDir", "已安装后端目录（可选）", "例如 D:/SnowLuma；留空自动探测常见位置", "text", { browse: "dir" }),
+        F("qq.httpUrl", "后端 OneBot HTTP（可选）", "留空用发现到的端点；例如 http://127.0.0.1:3000"),
+        F("qq.wsUrl", "后端 OneBot WS（可选）", "留空用发现到的端点；例如 ws://127.0.0.1:3001"),
+        F("qq.accessToken", "后端 accessToken（可选）", "留空用发现到的 token", "password"),
+        F("qq.uin", "指定 QQ 账号（可选）", "多账号时指定 onebot_<QQ>.json", "text"),
+        F("qq.autoStart", "自动拉起已安装后端", "默认关；开启后桥接启动时会拉起本机已装的 OneBot 后端（不下载、不复制；仍需你登录/扫码）", "switch"),
       ]},
       { group: "控制台", note: "桥接本地控制台", fields: [
         F("consolePort", "控制台端口", "默认 3100", "number", { min: 1024, max: 65535 }),
@@ -123,7 +142,7 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
       { group: "二代 · 唤醒与潜水", note: "qq_set_wake_config 的边界", fields: [
         F("socialV2.wake.defaultMode", "默认状态", "diving / active", "select", { options: [["diving", "潜水"], ["active", "活跃"]] }),
         F("socialV2.wake.preSleepWaitEnabled", "沉睡前必须观察", "", "switch"),
-        F("socialV2.wake.preSleepWaitMs", "沉睡前观察时长（ms）", "默认 300000", "number", { min: 10000 }),
+        F("socialV2.wake.preSleepWaitMs", "沉睡前观察时长（ms）", "默认 12000（12 秒）", "number", { min: 10000 }),
         F("socialV2.wake.recommendedDefaultInfinite", "推荐无限期潜水", "", "switch"),
         F("socialV2.wake.sleepMinMs", "潜水最短（ms）", "", "number"),
         F("socialV2.wake.sleepMaxMs", "潜水最长（ms；0=无限）", "", "number"),
@@ -214,16 +233,6 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
         F("chat.proactive.minIntervalMs", "最小间隔（ms）", "", "number"),
         F("chat.proactive.minMessages", "最少消息数", "", "number", { min: 1 }),
       ]},
-      { group: "黑话学习", fields: [
-        F("slang.enabled", "启用黑话学习", "", "switch"),
-        F("slang.extractMinMessages", "触发提取的最少消息", "", "number", { min: 1 }),
-        F("slang.extractCooldownMs", "提取冷却（ms）", "", "number"),
-        F("slang.inferenceThresholds", "推断阈值", "逗号分隔，例如 2，4，8", "list"),
-        F("slang.injectMax", "每条注入上限", "", "number", { min: 0 }),
-        F("slang.learnerPreset", "学习用 preset", ""),
-        F("slang.workspaceTitle", "学习工作区名称", ""),
-        F("slang.autoResearch", "自动联网研究", "", "switch"),
-      ]},
       { group: "联网搜索", fields: [
         F("webSearch.provider", "搜索后端", "auto / deepseek / bing", "select", { options: [["auto", "auto"], ["deepseek", "deepseek"], ["bing", "bing"]] }),
         F("webSearch.apiKeyEnv", "凭据环境变量", "默认 DEEPSEEK_API_KEY"),
@@ -242,7 +251,7 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
       sendGroup: "发群消息", sendPrivate: "发私聊", reply: "引用回复", sendBurst: "分条发送",
       sendMessage: "统一发送", waitMessages: "等消息", feedback: "反馈", getMyRecent: "看我最近",
       getMessageDetail: "消息详情", getActiveMembers: "活跃成员", setWakeConfig: "设置唤醒",
-      markRead: "标记已读", closeConversation: "对话收尾", memory: "轻量记忆", slangQuery: "查黑话", slangSubmit: "提交黑话",      getImages: "看图", getForwardMsg: "看合并转发", sendPoke: "拍一拍", listStickers: "表情列表",
+      markRead: "标记已读", closeConversation: "对话收尾", memory: "轻量记忆", getImages: "看图", getForwardMsg: "看合并转发", sendPoke: "拍一拍", listStickers: "表情列表",
       getStickerImage: "表情图片", sendSticker: "发表情", setStickerRemark: "改表情备注",
       stickerNote: "表情笔记", collectSticker: "收藏表情", getSelfImage: "看自己形象", sendVoice: "发语音",
     };

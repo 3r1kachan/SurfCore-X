@@ -4,19 +4,30 @@
 // 走 SnowLuma 的 OneBot 扩展 API（HTTP），凭据由 SnowLuma 自己持有。
 // 写操作默认只预演，必须 confirm=true 才真的执行。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { createQQEngine } from './qq-runtime/engine.js';
 
-const REPO = '<仓库根>/surfcore';
+// 仓库根：优先环境变量（桌面版宿主会设 SURFCORE_ROOT），否则取本文件上一级目录（src/..）。
+const REPO = process.env.SURFCORE_ROOT
+  ? path.resolve(process.env.SURFCORE_ROOT)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.join(REPO, 'config.json');
 const AUDIT = path.join(REPO, 'state', 'social-audit.jsonl');
 
 const server = new McpServer({ name: 'social', version: '0.2.0' });
 const ok = (text) => ({ content: [{ type: 'text', text }] });
-const fail = (error) => ({ content: [{ type: 'text', text: `失败：${error?.message ?? error}` }], isError: true });
+const fail = (error) => {
+  const lines = [`失败：${error?.message ?? error}`];
+  if (error?.code) lines.push(`错误码：${error.code}`);
+  if (error?.hint) lines.push(`下一步：${error.hint}`);
+  return { content: [{ type: 'text', text: lines.join('\n') }], isError: true };
+};
 const json = (v) => JSON.stringify(v, null, 1);
 
 function onebotConfig() {
@@ -28,19 +39,14 @@ function onebotConfig() {
 }
 
 async function call(action, params = {}) {
-  const { httpUrl, token } = onebotConfig();
-  const res = await fetch(`${httpUrl}/${action}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify(params),
-    signal: AbortSignal.timeout(20000),
-  });
-  const body = await res.json().catch(() => null);
-  if (!body) throw new Error(`${action} 返回非 JSON（HTTP ${res.status}）`);
-  if (body.status !== 'ok' || body.retcode !== 0) {
-    throw new Error(`${action} 失败：retcode=${body.retcode} ${body.wording ?? ''}`);
+  // 每次调用都重新读 config.json：后台改了 qq.backend 无需重启 MCP 进程。
+  const cfg = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
+  const engine = createQQEngine({ cfg, log: () => {}, needEvents: false });
+  try {
+    return await engine.request(action, params, { timeoutMs: 20000 });
+  } finally {
+    try { await engine.stop(); } catch { /* 清理失败不能覆盖真正的请求结果 */ }
   }
-  return body.data;
 }
 
 function audit(action, payload) {
@@ -441,15 +447,19 @@ server.tool(
 
 // ── 记忆卡：一级记忆（对人的印象／感觉）────────────────────────────────────
 // 一级记忆每轮都会整块注入给她。这里只做「文件读写」：插件维护时会把文件同步进卡片。
-const DSH_SURFCORE = 'C:/Users/<用户>/.dsh/surfcore';
+const SURFCORE_DATA = process.env.SURFCORE_DATA_DIR
+  ? path.resolve(process.env.SURFCORE_DATA_DIR)
+  : (process.env.DSH_HOME
+    ? path.join(path.resolve(process.env.DSH_HOME), 'surfcore')
+    : path.join(os.homedir(), '.dsh', 'surfcore'));
 
 function impressionsFile() {
   try {
-    const cur = JSON.parse(fs.readFileSync(path.join(DSH_SURFCORE, 'characters', 'current.json'), 'utf8'));
-    const dir = String(cur.dir || path.join(DSH_SURFCORE, 'characters', String(cur.id || '')));
+    const cur = JSON.parse(fs.readFileSync(path.join(SURFCORE_DATA, 'characters', 'current.json'), 'utf8'));
+    const dir = String(cur.dir || path.join(SURFCORE_DATA, 'characters', String(cur.id || '')));
     return path.join(dir, 'memory', 'memory-impressions.json');
   } catch {
-    return path.join(DSH_SURFCORE, 'characters', 'char-mvw9187f', 'memory', 'memory-impressions.json');
+    return path.join(SURFCORE_DATA, 'characters', 'default', 'memory', 'memory-impressions.json');
   }
 }
 
@@ -535,7 +545,7 @@ server.tool(
 );
 
 // ── B站工具箱：plugins/surfcore/tools/bili.mjs 的统一入口 ─────────────────
-const BILI_CLI = path.join(REPO, 'plugins', 'surfcore', 'tools', 'bili.mjs');
+const BILI_CLI = path.join(REPO, 'plugins', 'SurfCore-X', 'tools', 'bili.mjs');
 // 只读命令：跑起来没有副作用，随时可用。
 const BILI_READ = new Set([
   'help', 'session', 'thread', 'check-comment', 'check-dynamic', 'check-mention', 'recon',

@@ -177,6 +177,7 @@ const SAFE_PREFIXES = [
   // 2026-11-01：MC 平台接入。她的会话要能操作「身体」（真客户端里的 mcctl），
   // 否则 MC 只能由外部会话驱动，记忆和人格都接不上。动作层本身有三法则拦截：
   // 禁止管理指令、禁止攻击玩家、危险动作要报备。
+  'mcp__minecraft__',
   // 2026-11-01：QQ空间 + 资料页 + 好友/群管理；写操作默认预演，confirm=true 才真的发。
   'mcp__social__',
   // 2026-11-06：文件工具。读全盘（凭据/私钥/Cookie 被拒），写只允许 MCP_FS_WORKDIR 指定的工作区（默认 ~/大肥鱼工作区）。
@@ -235,7 +236,13 @@ export const SAFE_TOOL_PREFIXES = Object.freeze([...SAFE_PREFIXES])
 // 这些工具会读整台电脑、改工作区目录、截桌面；只允许主人的私聊会话调用。
 const OWNER_ONLY_PREFIXES = ['mcp__fs__']
 const OWNER_ONLY_EXACT = new Set(['see_now'])
-const SURFCORE_ROOT = '<仓库根>\\surfcore'
+// 数据根不再写死本机路径：桌面版宿主会设 SURFCORE_ROOT / SURFCORE_DATA_DIR；
+// DSH 模式回落到 $DSH_HOME/surfcore（默认 ~/.dsh/surfcore）。
+const SURFCORE_ROOT = process.env.SURFCORE_ROOT
+  ? pathMod.resolve(process.env.SURFCORE_ROOT)
+  : (process.env.SURFCORE_DATA_DIR
+    ? pathMod.resolve(process.env.SURFCORE_DATA_DIR)
+    : pathMod.join(process.env.DSH_HOME || pathMod.join(process.env.USERPROFILE || process.env.HOME || '.', '.dsh'), 'surfcore'))
 const OWNER_GUARD_LOG = pathMod.join(SURFCORE_ROOT, 'state', 'fs-owner-guard.log')
 
 function readOwnerQQ() {
@@ -305,10 +312,7 @@ export function logOwnerDenial(name, exec, sid, owners) {
 // 模块停用后，它声明的工具必须真的调不动。宿主（surfcore 插件进程）把快照写在
 // <DSH_HOME>/surfcore/modules/tools.json 的 denied 里；这里 30 秒读一次（文件很小）。
 // 读不到/格式坏 → 当空集合处理：不能因为一个状态文件坏掉就把全部工具拒了。
-const MODULE_TOOLS_FILE = pathMod.join(
-  process.env.DSH_HOME || pathMod.join(process.env.USERPROFILE || process.env.HOME || '.', '.dsh'),
-  'surfcore', 'modules', 'tools.json',
-)
+const MODULE_TOOLS_FILE = pathMod.join(SURFCORE_ROOT, 'modules', 'tools.json')
 let moduleDeniedCache = { at: 0, denied: [] }
 function moduleDeniedTools() {
   const now = Date.now()
@@ -374,7 +378,7 @@ export function suggestToolName(name, prefixes) {
 }
 
 export function apply(ctx, config = {}) {
-  // preset 可以收窄白名单（例如只放行某一类工具）；不传就用默认集合。
+  // preset 可以收窄白名单（mc-chat 只放行 minecraft）；不传就用默认集合。
   const configPrefixes = Array.isArray(config?.allowedPrefixes)
     ? config.allowedPrefixes.map(String).filter(Boolean)
     : null;
@@ -383,7 +387,7 @@ export function apply(ctx, config = {}) {
   // 把每个实例实际生效的配置落一行，便于确认运行时到底拿到的是哪份白名单。
   try {
     fsSync.appendFileSync(
-      pathMod.join(process.env.DSH_HOME || pathMod.join(process.env.USERPROFILE || '', '.dsh'), 'surfcore', 'state', 'restrict-apply.log'),
+      pathMod.join(SURFCORE_ROOT, 'state', 'restrict-apply.log'),
       `${new Date().toISOString()} source=${configPrefixes ? 'config' : 'SAFE_PREFIXES'} allowed=${JSON.stringify(allowedPrefixes)} hideAll=${config?.hideAll === true} pid=${process.pid}\n`,
       'utf8',
     )
@@ -464,7 +468,7 @@ export function apply(ctx, config = {}) {
       const suggestion = suggestToolName(name, allowedPrefixes);
       try {
         fsSync.appendFileSync(
-          pathMod.join(process.env.DSH_HOME || pathMod.join(process.env.USERPROFILE || '', '.dsh'), 'surfcore', 'state', 'restrict-deny.log'),
+          pathMod.join(SURFCORE_ROOT, 'state', 'restrict-deny.log'),
           `${new Date().toISOString()} DENY ${JSON.stringify(name)}${suggestion ? ` suggest=${JSON.stringify(suggestion)}` : ''} allowed=${JSON.stringify(allowedPrefixes)} pid=${process.pid}\n`,
           'utf8',
         )

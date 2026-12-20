@@ -29,6 +29,15 @@
  *   tools         [{ name, prefix?, exact?, ownerOnly?, description }]
  *   routes        [{ method, path, description }]（真正注册在模块 index.js 里）
  *   panel         { title, icon?, order?, sections: [{ title, note?, fields: [name] | "*" }] }
+ *   app           { title?, icon?, order?, ui?, visible?, toggleLabel?, switches?, sections? }
+ *                 给独立应用/通用页面渲染用：ui 是页面类型（voice / mc / bili / form），
+ *                 visible:false 表示这个模块不单独出页；缺省=普通表单页。
+ *                 switches 是顶部快捷开关声明：{ id, label, kind: 'services'|'mc', services?, title? }；
+ *                 桌面端/宿主按它动态渲染开关，点击走 /services 或 /mc/*（模块停用时接口返回 409 + hint）。
+ *                 sections 是主页面分区声明：[{ id, title, order?, icon? }]；collectDashboardSections()
+ *                 把它输出成 kind:'status' 的分区（停用模块也显示，data.enabled=false）。
+ *   dashboard     ctx.dashboard.register({ id, title, order?, icon?, kind?, collect? }) → dispose；
+ *                 运行中模块注册的分区会与 manifest app.sections 合并（同 id 时运行时注册的优先）。
  *   config        schema（见 ./schema.js）
  *   defaultEnabled 布尔：没有显式开关时是否默认开（默认 false —— 代码执行权不默认给）
  *   requiresRestart 布尔：切换后是否需要重启 DSH（提示用）
@@ -81,6 +90,117 @@ function safeId(id) {
   return /^[a-z][a-z0-9_-]{0,31}$/.test(String(id ?? ''));
 }
 
+/**
+ * 模块在「应用程序」里的展示元数据。
+ * app 没写时回落到 panel / name，保证任何模块在通用页面里都能被渲染（ui='form'）。
+ */
+function normalizeAppMeta(raw, id, warnings = []) {
+  const app = raw.app && typeof raw.app === 'object' && !Array.isArray(raw.app) ? raw.app : {};
+  const panel = raw.panel && typeof raw.panel === 'object' ? raw.panel : {};
+  const order = (v, fb) => (Number.isFinite(Number(v)) ? Number(v) : fb);
+  return {
+    title: String(app.title ?? panel.title ?? raw.name ?? id).slice(0, 60),
+    icon: String(app.icon ?? panel.icon ?? '').slice(0, 40),
+    order: order(app.order, order(panel.order, 100)),
+    ui: String(app.ui ?? 'form').slice(0, 40),
+    visible: app.visible !== false,
+    toggleLabel: String(app.toggleLabel ?? '').slice(0, 40),
+    switches: normalizeSwitches(app),
+    sections: normalizeSections(app.sections, warnings),
+  };
+}
+
+const SWITCH_KINDS = new Set(['services', 'mc']);
+const SWITCH_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+const MAX_APP_SWITCHES = 6;
+
+const SECTION_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+const DEFAULT_SECTION_ORDER = 100;
+const MAX_APP_SECTIONS = 12;
+
+function sectionOrder(value) {
+  if (value === undefined || value === null || value === '') return DEFAULT_SECTION_ORDER;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : DEFAULT_SECTION_ORDER;
+}
+
+/**
+ * 主页面分区声明（manifest app.sections）。
+ * 返回规范化的 [{ id, title, order, icon }]；非法条目丢弃并把原因写进 warnings，不抛错。
+ */
+function normalizeSections(rawSections, warnings = []) {
+  if (rawSections === undefined) return [];
+  if (!Array.isArray(rawSections)) {
+    warnings.push('app.sections 应为数组，已忽略');
+    return [];
+  }
+  const out = [];
+  const seen = new Set();
+  for (let index = 0; index < rawSections.length; index += 1) {
+    const raw = rawSections[index];
+    const where = `app.sections[${index}]`;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      warnings.push(`${where} 已忽略：应为对象`);
+      continue;
+    }
+    const id = String(raw.id ?? '').trim();
+    if (!SECTION_ID_RE.test(id)) {
+      warnings.push(`${where} 已忽略：id 不合法（需小写字母开头，1-32 位 a-z0-9_-）`);
+      continue;
+    }
+    const title = String(raw.title ?? '').trim().slice(0, 60);
+    if (!title) {
+      warnings.push(`${where} 已忽略：缺少 title`);
+      continue;
+    }
+    if (seen.has(id)) {
+      warnings.push(`${where} 已忽略：id 重复（${id}）`);
+      continue;
+    }
+    if (raw.order !== undefined && raw.order !== null && raw.order !== '' && !Number.isFinite(Number(raw.order))) {
+      warnings.push(`${where} 的 order 不是数字，已用默认值 ${DEFAULT_SECTION_ORDER}`);
+    }
+    if (out.length >= MAX_APP_SECTIONS) {
+      warnings.push(`${where} 已忽略：最多声明 ${MAX_APP_SECTIONS} 个分区`);
+      continue;
+    }
+    seen.add(id);
+    out.push({ id, title, order: sectionOrder(raw.order), icon: String(raw.icon ?? '').trim().slice(0, 40) });
+  }
+  return out;
+}
+
+/**
+ * 允许模块在 app.switches 里声明顶部快捷开关，交给宿主/桌面端统一渲染。
+ * 非法项静默丢弃（和 schema 对坏字段的处理一致），不让一个坏 manifest 炸整页。
+ */
+function normalizeSwitches(app) {
+  const list = Array.isArray(app.switches) ? app.switches : [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const id = String(raw.id ?? '').trim();
+    if (!SWITCH_ID_RE.test(id) || seen.has(id)) continue;
+    const kind = String(raw.kind ?? 'services').trim();
+    if (!SWITCH_KINDS.has(kind)) continue;
+    const label = String(raw.label ?? app.toggleLabel ?? '').trim().slice(0, 40);
+    if (!label) continue;
+    const def = { id, label, kind, title: String(raw.title ?? '').slice(0, 200) };
+    if (kind === 'services') {
+      const services = Array.isArray(raw.services)
+        ? raw.services.map((s) => String(s ?? '').trim()).filter((s) => SWITCH_ID_RE.test(s))
+        : [];
+      if (!services.length) continue;
+      def.services = [...new Set(services)].slice(0, 8);
+    }
+    seen.add(id);
+    out.push(def);
+    if (out.length >= MAX_APP_SWITCHES) break;
+  }
+  return out;
+}
+
 function readPackageVersion() {
   try {
     return JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'package.json'), 'utf8')).version ?? '0.0.0';
@@ -131,6 +251,11 @@ const STOP_TIMEOUT_MS = Math.max(1000, Number(process.env.SURFCORE_MODULE_STOP_T
  * 一个卡死的 await 会拖住整个 API —— 超时后内核返回 504 并计一次失败。
  */
 const ROUTE_TIMEOUT_MS = Math.max(200, Number(process.env.SURFCORE_MODULE_ROUTE_TIMEOUT_MS || 20000));
+/** 主页面分区 collect 的单分区超时（毫秒）；失败/超时只影响该分区，不拖垮整个聚合。 */
+const DASHBOARD_COLLECT_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.SURFCORE_MODULE_DASHBOARD_TIMEOUT_MS || 3000);
+  return Number.isFinite(raw) ? Math.max(50, raw) : 3000;
+})();
 /** 连续失败多少次后自动停用该模块（保护内核；停用后可在设置页一键重新启用）。 */
 const CRASH_LIMIT = Math.max(1, Number(process.env.SURFCORE_MODULE_CRASH_LIMIT || 5));
 
@@ -165,6 +290,8 @@ export class ModuleHost {  /**
     this.getConfig = getConfig;
     this.packageVersion = readPackageVersion();
     this.records = new Map(); // id -> { manifest, fields, warnings, module, api, disposers, hooks, routes, timers, running, lastError, logs }
+    /** 已经记过日志的 manifest.app 告警签名（同一模块同一组告警只记一次，避免每次 discover 刷日志）。 */
+    this._metaWarningKeys = new Set();
     this.order = [];
     this.startedAt = null;
     this.state = this.readState();
@@ -229,6 +356,9 @@ export class ModuleHost {  /**
     const apiVersion = Number(raw.apiVersion ?? API_VERSION);
     const kind = String(raw.kind ?? 'plugin');
     const permissions = Array.isArray(raw.permissions) ? raw.permissions.map(String) : [];
+    const appWarnings = [];
+    const app = normalizeAppMeta(raw, id, appWarnings);
+    if (appWarnings.length) this.warnManifestMeta(id, appWarnings);
     return {
       id,
       name: String(raw.name ?? id).slice(0, 60),
@@ -250,6 +380,9 @@ export class ModuleHost {  /**
       sharedSafe: raw.sharedSafe === true || permissions.includes('sharedSafe'),
       tools: Array.isArray(raw.tools) ? raw.tools.filter((t) => t && typeof t === 'object' && t.name) : [],
       panel: raw.panel && typeof raw.panel === 'object' ? raw.panel : null,
+      app,
+      /** app 元数据里被丢弃/纠正的条目（如非法 app.sections），供调用方展示；正常为空数组。 */
+      appWarnings,
       config: raw.config && typeof raw.config === 'object' ? raw.config : {},
       defaultEnabled: raw.defaultEnabled === true,
       requiresRestart: raw.requiresRestart === true,
@@ -257,6 +390,15 @@ export class ModuleHost {  /**
       dir,
       entry: String(raw.entry ?? 'index.js'),
     };
+  }
+
+  /** manifest.app 告警落模块日志；同一签名只记一次。 */
+  warnManifestMeta(id, warnings) {
+    const key = `${id}\n${warnings.join('\n')}`;
+    if (this._metaWarningKeys.has(key)) return;
+    if (this._metaWarningKeys.size > 256) this._metaWarningKeys.clear();
+    this._metaWarningKeys.add(key);
+    this.pushLog(id, `manifest.app 告警：${warnings.join('；')}`);
   }
 
   discover() {
@@ -596,6 +738,7 @@ export class ModuleHost {  /**
       record.hooks = [];
       record.routes = [];
       record.topRoutes = [];
+      record.dashboardSections?.clear?.();
       const wrapped = error instanceof ModuleError
         ? error
         : new ModuleError('module.start-failed', `启动失败：${error?.message ?? error}`, '看该模块日志与 manifest；内核已回滚它注册的东西');
@@ -622,6 +765,7 @@ export class ModuleHost {  /**
     record.hooks = [];
     record.routes = [];
     record.topRoutes = [];
+    record.dashboardSections?.clear?.();
     record.running = false;
     record.failures = 0;
     if (disable) {
@@ -663,6 +807,8 @@ export class ModuleHost {  /**
         hooks: [],
         routes: [],
         topRoutes: [],
+        /** 主页面分区：sectionId → 注册项；stop/自动停用、启动失败回滚时清空。 */
+        dashboardSections: new Map(),
         /** 模块自己注册的 MCP 类工具：name → { definition, handler }，只在运行时有效。 */
         customTools: new Map(),
         timers: [],
@@ -836,6 +982,43 @@ export class ModuleHost {  /**
           record.customTools.delete(def.name);
           host.writeToolsSnapshot();
         });
+      },
+      /**
+       * 主页面分区：模块运行时把自己的数据块挂到主页面。
+       * collect 可缺省（缺省时 data={}）；失败/超时只让这一项带 error，不影响其它分区。
+       * 返回 dispose，和 route/on 一样进 record.disposers，stop/自动停用时统一回收。
+       */
+      dashboard: {
+        register: (definition) => {
+          const def = definition && typeof definition === 'object' && !Array.isArray(definition) ? definition : {};
+          const sectionId = String(def.id ?? '').trim();
+          if (!SECTION_ID_RE.test(sectionId)) {
+            throw new ModuleError('module.dashboard-section', `dashboard.register 的 id 不合法：${sectionId || '(空)'}`, 'id 需以小写字母开头，1-32 位小写字母/数字/-/_（如 overview）');
+          }
+          const title = String(def.title ?? '').trim().slice(0, 60);
+          if (!title) {
+            throw new ModuleError('module.dashboard-section', `dashboard.register 缺少 title（id=${sectionId}）`, '给分区一个能在主页面上显示的标题');
+          }
+          if (def.collect != null && typeof def.collect !== 'function') {
+            throw new ModuleError('module.dashboard-section', `dashboard.register 的 collect 必须是函数（id=${sectionId}）`, 'collect 可省略；需要动态数据时传 async () => 数据对象');
+          }
+          const sections = record.dashboardSections ?? (record.dashboardSections = new Map());
+          if (sections.has(sectionId)) {
+            throw new ModuleError('module.dashboard-section', `主页面分区 id 已被本模块注册：${sectionId}`, '换一个 id，或先调用上次返回的 dispose 注销');
+          }
+          const entry = {
+            id: sectionId,
+            title,
+            order: sectionOrder(def.order),
+            icon: String(def.icon ?? '').trim().slice(0, 40),
+            kind: String(def.kind ?? 'custom').trim().slice(0, 40) || 'custom',
+            collect: typeof def.collect === 'function' ? def.collect : null,
+          };
+          sections.set(sectionId, entry);
+          return reg(() => {
+            if (sections.get(sectionId) === entry) sections.delete(sectionId);
+          });
+        },
       },
       crypto: { randomUUID: () => crypto.randomUUID() },
     };
@@ -1050,6 +1233,7 @@ export class ModuleHost {  /**
         topRoutes: (record?.topRoutes ?? []).map((r) => `${r.method} ${r.path}`),
         customTools: [...(record?.customTools?.keys() ?? [])],
         panel: manifest.panel,
+        app: manifest.app,
         installHint: String(manifest.installHint ?? ''),
         schema: describeSchema(fields, warnings),
         config: maskSecrets(fields, this.configOf(manifest.id)),
@@ -1073,6 +1257,128 @@ export class ModuleHost {  /**
       tools: this.toolsSnapshot(),
       modules: list,
     };
+  }
+
+  /**
+   * 给「应用程序」用的模块视图：只给页面需要的字段，不暴露 dir / logs / tools / 路由。
+   * 读写仍走 /api/modules：切开关 POST /api/modules/<id>/toggle、改配置 POST /api/modules/<id>/config。
+   */
+  appModules() {
+    const manifests = this.discover();
+    return manifests.map((manifest) => {
+      const record = this.records.get(manifest.id);
+      const { fields } = normalizeSchema(manifest.config);
+      const enabled = this.isEnabled(manifest.id);
+      return {
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        apiVersion: manifest.apiVersion,
+        kind: manifest.kind,
+        origin: manifest.origin,
+        description: manifest.description,
+        installed: true,
+        enabled,
+        running: record?.running === true,
+        bridgePending: record?.bridgePending === true,
+        blockers: enabled ? [] : this.blockers(manifest.id),
+        app: manifest.app,
+        schema: describeSchema(fields),
+        config: maskSecrets(fields, this.configOf(manifest.id)),
+        requiresRestart: manifest.requiresRestart,
+        lastError: record?.lastError ?? null,
+        failures: record?.failures ?? 0,
+      };
+    });
+  }
+
+  /**
+   * 主页面分区聚合：manifest app.sections（status）+ 运行中模块 ctx.dashboard.register 的分区。
+   * 规则：
+   *  - 停用的模块也输出 manifest 分区（data.enabled=false），让界面能显示「已停用」；
+   *  - 运行中模块注册的同 id 分区覆盖 manifest 的同 id 分区，其它分区合并；
+   *  - 每个 collect 单独 try/catch + 超时，失败只写进该项的 error，不拖垮整个数组；
+   *  - 排序：moduleOrder → section.order → title。
+   */
+  async collectDashboardSections() {
+    const out = new Map();
+    const registered = [];
+    for (const manifest of this.discover()) {
+      const record = this.records.get(manifest.id);
+      const enabled = this.isEnabled(manifest.id);
+      const running = record?.running === true;
+      const base = {
+        moduleId: manifest.id,
+        moduleName: manifest.name,
+        moduleTitle: manifest.app?.title ?? manifest.name,
+        moduleIcon: manifest.app?.icon ?? '',
+        moduleOrder: Number.isFinite(Number(manifest.app?.order)) ? Number(manifest.app.order) : 100,
+      };
+      for (const section of manifest.app?.sections ?? []) {
+        out.set(`${manifest.id}\u0000${section.id}`, {
+          ...base,
+          id: section.id,
+          title: section.title,
+          order: section.order,
+          icon: section.icon,
+          kind: 'status',
+          data: {
+            enabled,
+            running,
+            version: manifest.version,
+            description: manifest.description,
+          },
+        });
+      }
+      if (running && record?.dashboardSections?.size) {
+        for (const entry of record.dashboardSections.values()) registered.push({ manifest, base, entry });
+      }
+    }
+
+    const collected = await Promise.all(registered.map(async ({ manifest, base, entry }) => {
+      const item = {
+        ...base,
+        id: entry.id,
+        title: entry.title,
+        order: entry.order,
+        icon: entry.icon,
+        kind: entry.kind,
+      };
+      if (typeof entry.collect !== 'function') {
+        item.data = {};
+        return item;
+      }
+      try {
+        const data = await withTimeout(
+          Promise.resolve().then(() => entry.collect()),
+          DASHBOARD_COLLECT_TIMEOUT_MS,
+          `dashboard section ${entry.id}`,
+        );
+        item.data = data === undefined || data === null ? {} : data;
+      } catch (error) {
+        const message = String(error?.message ?? error);
+        item.error = {
+          code: 'dashboard.section.failed',
+          error: message,
+          hint: '打开模块日志查看；或在设置页停用该模块',
+        };
+        this.pushLog(manifest.id, `主页面分区 ${entry.id} 采集失败：${message}`);
+      }
+      return item;
+    }));
+    for (const item of collected) {
+      out.set(`${item.moduleId}\u0000${item.id}`, item);
+    }
+
+    return [...out.values()].sort((a, b) => {
+      if (a.moduleOrder !== b.moduleOrder) return a.moduleOrder - b.moduleOrder;
+      if (a.order !== b.order) return a.order - b.order;
+      const byTitle = String(a.title).localeCompare(String(b.title), 'zh-CN');
+      if (byTitle) return byTitle;
+      if (a.moduleId !== b.moduleId) return a.moduleId < b.moduleId ? -1 : 1;
+      if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+      return 0;
+    });
   }
 
   /** 供总览页一句话展示。 */

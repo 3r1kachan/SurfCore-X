@@ -14,7 +14,7 @@ const tests = [
   // 且只留下一行日志 —— 必须有登记期断言钉住（活 DSH 侧的实测见
   // scripts/test-dsh-session-retire.mjs）。
   'test-dsh-inbox-projection.mjs',
-  'test-md-to-plain.mjs', 'test-slang-learn.mjs', 'test-mux-reconnect.mjs',
+  'test-md-to-plain.mjs', 'test-mux-reconnect.mjs',
   // DSH 端口漂移兜底：401/200+SERVER 才算 DSH、别的 Web 服务不算、回环之外不覆盖。
   'test-dsh-port.mjs',
   // 鱼群保护：QQ 的鱼名/密度/连续刷屏判定 + B站的鱼楼层/聚拢/点赞纯逻辑（不发真请求）。
@@ -71,15 +71,19 @@ const tests = [
   // 号码规范化、旧字段推导、保存冲突、QQ/B站 两份提示词（B站 不得带 QQ 号）；
   // 以及真实 bridge.js 源码里的接线（唤醒 / 角色提示 / 消息标记）。
   'test-admin-identity.mjs', 'test-admin-prompt-wiring.mjs',
-  // 记忆卡：重要度评分 / 主人锚点 / 每日模糊与遗忘 / 80·90·100% 容量 / 提示词裁剪 / 隐私 scope。
+  // 记忆卡：重要度评分 / 主人锚点 / 每日模糊与遗忘 / 80·90·100% 容量 / 提示词裁剪 / 隐私 scope；
+  // 一级印象 API 并发写入不得丢记录，损坏 JSON 必须可见且保留原文件。
   'test-memory-card.mjs', 'test-memory-card-wiring.mjs',
+  // Unlike the root-level tests below, this API integration test lives beside
+  // the plugin suite. Keep its path repo-root-relative in the audit runner.
+  '../plugins/surfcore/scripts/test-memory-impressions-api.mjs',
   // 角色人格：多角色目录隔离 / 切换 epoch / 快照回档 / 旧数据迁移（含凭证不进角色包）。
   'test-character-store.mjs',
   // B站 工具链路径：有角色时行为账本进角色包，cookie/表情包仍在账号目录。
   'test-bili-state-paths.mjs',
   // 体检修复回归：无令牌智能体调用面、send-burst 失败回滚、唤醒限频重试、
   // 定时器类暂存唤醒补发、collector 生命周期、ownerQQ 覆盖语义、预设名校验、
-  // wake triggers 白名单、memory-update 边界、wait 租约归一化、md/黑话/表情/账本；
+// wake triggers 白名单、memory-update 边界、wait 租约归一化、md/表情/账本；
   // 本轮新增：/api/send/* 失败路径的作用域错误（R15）、reserved2 落库丢表情识别字段（R16）。
   'test-audit-regressions.mjs',
   // 表情语义层：编号分配、情绪识别、本地注意力编码、语境匹配、注入文本；
@@ -114,6 +118,13 @@ const tests = [
   'test-voice-route.mjs',
   // SnowLuma 账号/token 自发现（换 QQ 账号后 token 会变，写死的工具会 401）
   'test-snowluma-conn.mjs',
+  'test-qq-sdk-decouple.mjs',
+  // QQ 能力账本 / 三态门控 / 只读探测（离线回环夹具）
+  'test-qq-capabilities.mjs',
+  // LLBot（外部 OneBot 11）后端：发现/脱敏、插件 API、只读探测、显式能力白名单（离线回环夹具）
+  'test-llbot-backend.mjs',
+  // QQ 桥接页 LLBot 接入向导：后端切换/草稿保存/测试连接/错误可见（stub fetch + SSR）
+  'test-qqbridge-llbot-ui.mjs',
   // 启动器与编码（乱码根因：.cmd 里的非 ASCII 会被 cmd 按 ANSI 解码）
   'test-encoding.mjs',
   // 控制台乱码机制（UTF-8 字节被按 GBK 解码）+ chcp 修复
@@ -190,11 +201,44 @@ const tests = [
   'test-context-telemetry.mjs',
   // B站分享去重：新鲜池空时不得回退旧素材（2026-10-26 修复的"同一条反复发"）。
   'test-bili-share-dedup.mjs',
+  // QQ 桥接桌面页 / 布局持久化 / 视觉个性化 / 网格吸附 / SnowLuma 可选后端 /
+  // Native QQ 离线骨架（2026-12-19/20 批次；全部离线夹具或 SSR，不连接真实 QQ/SnowLuma）。
+  'test-qqbridge-model.mjs',
+  'test-qqbridge-ui-render.mjs',
+  'test-desktop-qqbridge-shell.mjs',
+  'test-desktop-ui-state.mjs',
+  'test-desktop-appearance.mjs',
+  'test-renderer-grid-snap.mjs',
+  'test-snowluma-manager.mjs',
+  'test-snowluma-host-control.mjs',
+  'test-snowluma-host-unify.mjs',
+  'test-snowluma-embed.mjs',
+  'test-desktop-llbot.mjs',
+  'test-qq-native-skeleton.mjs',
+  'test-qq-engine.mjs',
+  'test-qq-engine-bot.mjs',
+  'test-qq-runtime.mjs',
+  // W1（Phase 0）QQ 运行时契约/闸门/健康/安全/离线引擎/凭据/登录/写账本/清洁室。
+  // 全部离线（mock/临时目录/假凭据），不连接真实 QQ、SnowLuma、联网服务。
+  'test-qq-native-contract.mjs',
+  'test-qq-config-gate.mjs',
+  'test-qq-core-health.mjs',
+  'test-qq-native-codec.mjs',
+  'test-qq-native-worker.mjs',
+  'test-qq-native-credentials.mjs',
+  'test-qq-native-login.mjs',
+  'test-qq-native-policy.mjs',
+  'test-qq-server-security.mjs',
+  'test-qq-native-cleanroom.mjs',
+  'test-qq-native-journey.mjs',
 ];
 let failed = 0;
 for (const test of tests) {
   console.log(`\nRunning ${test}`);
-  const result = spawnSync(process.execPath, [path.join(root, 'scripts', test)], {
+  const testPath = test.startsWith('../')
+    ? path.resolve(root, 'scripts', test)
+    : path.join(root, 'scripts', test);
+  const result = spawnSync(process.execPath, [testPath], {
     cwd: root, stdio: 'inherit', timeout: 60000,
     env: { ...process.env, QQ_BRIDGE_TEST_LIVE: '0' },
   });

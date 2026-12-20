@@ -14,13 +14,32 @@
     ];
     const NAMES = { nav: "SurfCore-X" };
 
-    function QQBIliWhaleSection() {
+    // 桌面端把设置拆成「设置」「人格」两个入口：TABS 保持完整（goTab/契约都依赖），只按入口过滤显示。
+    const SETTINGS_HIDDEN_TABS = ["characters", "purpose", "companion"];
+    const DEFAULT_SETTINGS_TABS = TABS.filter(([id]) => !SETTINGS_HIDDEN_TABS.includes(id));
+
+    function QQBIliWhaleSection({ initialTab, tabIds, hideNav } = {}) {
       useStyleOnce();
       const pageTitle = React.useId();
       const bodyRef = useRef(null);
       const headingRef = useRef(null);
       const focusPage = useRef(false);
-      const [tab, setTab] = useState("overview");
+      const tabIdsKey = Array.isArray(tabIds) ? tabIds.join(",") : "";
+      const visibleTabs = React.useMemo(() => {
+        const wanted = new Set(Array.isArray(tabIds) ? tabIds : []);
+        const picked = TABS.filter(([id]) => wanted.has(id));
+        return picked.length ? picked : DEFAULT_SETTINGS_TABS;
+      }, [tabIdsKey]);
+      const visibleIds = visibleTabs.map(([id]) => id);
+      const wantedTab = visibleIds.includes(initialTab) ? initialTab : visibleIds[0];
+      const [tab, setTab] = useState(wantedTab);
+      const lastWantedTab = useRef(wantedTab);
+      useEffect(() => {
+        if (lastWantedTab.current === wantedTab) return;
+        lastWantedTab.current = wantedTab;
+        focusPage.current = true;
+        setTab(wantedTab);
+      }, [wantedTab]);
       const [cfgModule, setCfgModule] = useState("");
       const goTab = (id) => {
         if (id === tab) return;
@@ -235,7 +254,7 @@
         return h("div", { className: "qbw-app" },
           h("div", { className: "qbw-topbar" },
             h(SettingsHeader, headerActions),
-            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
+            hideNav ? null : h(SettingsNavigation, { tab, onChange: goTab, tabs: visibleTabs })),
           h("div", { className: "qbw-main" },
             h("div", { className: "qbw-body" },
               issues.config ? h(SettingsFeedback, { issue: issues.config }) : h("div", { role: "status" }, "正在读取配置…"),
@@ -251,6 +270,7 @@
         if (tab === "bili") return h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload });
         if (tab === "watch") return h(WatchTab, { busy, setBusy, toast: notify, goTab });
         if (tab === "tokens") return h(TokenTab, { budget, limits: limitDraft, onChange: setLimitDraft, disabled: !!busy, alertedToday: tokenAlerted, onSave: () => save(false), busy, toast: notify });
+        if (tab === "mc") return h(McTab, { toast: notify });
         if (tab === "wake") return h(WakeTab, { toast: notify });
         if (tab === "voice") return h(VoiceTab, { toast: notify });
         if (tab === "tools") return h(ToolsTab, {});
@@ -275,7 +295,7 @@
         h("div", { className: "qbw-app" },
           h("div", { className: "qbw-topbar" },
             h(SettingsHeader, headerActions),
-            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
+            hideNav ? null : h(SettingsNavigation, { tab, onChange: goTab, tabs: visibleTabs })),
           h("div", { className: "qbw-main" },
             h("section", { className: "qbw-body", ref: bodyRef, "aria-labelledby": pageTitle },
               h("h3", { className: "qbw-page-title", id: pageTitle, ref: headingRef, tabIndex: -1 }, label),
@@ -361,19 +381,6 @@
             "surfcore: settings section",
           ),
         "surfcore: settings section",
-      );
-      // 会话标题栏的两个开关（QQ 聊天含语音 / MC 操控）。插槽由宿主声明，
-      // 这里只 inject + register；宿主没声明时 inject 会是空操作，不影响设置页。
-      ctx.effect(
-        () =>
-          ctx.slots.inject("conversation.session.header.utilities", () =>
-            ctx.slots.register(
-              { name: "conversation.session.header.utilities", id: `${NS}-bridge-pills`, order: 40, label: () => "桥接开关" },
-              BridgePills,
-            ),
-            "surfcore: session header pills",
-          ),
-        "surfcore: session header pills",
       );
     }
 

@@ -48,11 +48,14 @@ test('SnowLuma 客户端库不低于 bot_status 出现的版本（1.14.17）', (
   };
   const min = num('1.14.17');
   for (const name of ['@snowluma/sdk', '@snowluma/mcp']) {
-    const declared = num(pkg.dependencies?.[name]);
-    assert.ok(declared !== null, `${name} 必须在 dependencies 里声明`);
+    // W1-02：SDK 现在是可选依赖（用户不装 SnowLuma 也能运行 SurfCore），
+    // 但版本下限不变——旧机器若仍装 SnowLuma，必须还能订阅到 bot_status。
+    const raw = pkg.dependencies?.[name] ?? pkg.optionalDependencies?.[name];
+    const declared = num(raw);
+    assert.ok(declared !== null, `${name} 必须在 dependencies 或 optionalDependencies 里声明`);
     assert.ok(
       declared >= min,
-      `${name} 声明为 ${pkg.dependencies[name]}，低于 1.14.17 —— 那样订阅不到 bot_status（账号上下线事件），`
+      `${name} 声明为 ${raw}，低于 1.14.17 —— 那样订阅不到 bot_status（账号上下线事件），`
       + '上游健康会少一个信号。',
     );
   }
@@ -63,7 +66,13 @@ test('客户端库确实可被纯 Node ESM 解析（postinstall 补丁的成果�
   // **唯一**东西，所以「能 import」本身就是补丁生效的证据（与安装顺序无关）。
   const sdk = await import('@snowluma/sdk');
   assert.equal(typeof sdk.SnowLumaWebSocketClient, 'function', 'SnowLumaWebSocketClient 应可导入');
-  assert.match(String(pkg.scripts?.postinstall ?? ''), /patch-snowluma-sdk/, 'postinstall 必须仍挂补丁脚本');
+  // W1-02：postinstall 不再硬挂钩（可选依赖安装失败不能拖垮整个安装），改由手动 npm run patch:snowluma；
+  // 补丁脚本必须仍然存在且能修 ESM 解析。
+  assert.match(
+    String(pkg.scripts?.postinstall ?? '') + ' ' + String(pkg.scripts?.['patch:snowluma'] ?? ''),
+    /patch-snowluma-sdk/,
+    'postinstall 或 patch:snowluma 必须仍挂补丁脚本',
+  );
 
   // 顺带报告 dist 里是否还有**未修**的相对导入。
   // ⚠️ 这里刻意**只提示不断言**：补丁是就地把扩展名补上的，跑过一次之后自然就"没有需要修的了"，
@@ -116,7 +125,8 @@ test('good 取自心跳 status.good / get_status —— 绝不能取自 get_logi
   // 它只会让 good 永远停在 null，把"权威信号"变成一条永不触发的死分支。
   // 本文件第一版就是这么写错的（health 代码的第一次实现整条 dead code），故立此断言。
   assert.match(bridgeCode, /\/get_status/, '必须轮询 get_status 拿 online/good');
-  assert.match(bridgeCode, /body\.data\?\.good/, 'get_status 的 good 必须被读取');
+  // 统一 QQEngine 后 request() 直接 resolve data；旧直连兜底仍解包 body.data。两条路径都必须读 good。
+  assert.match(bridgeCode, /(?:body\.data|data)\?\.good/, 'get_status 的 good 必须被读取');
   // 主信号：心跳里的 status.good（免费、30 秒一次、老运行时也有）
   assert.match(bridgeCode, /meta_event_type === 'heartbeat'/, '必须识别 meta_event/heartbeat');
   assert.match(bridgeCode, /event\.status\?\.good/, '必须从心跳载荷读 status.good（主信号）');

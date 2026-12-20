@@ -53,7 +53,7 @@ const body = code >= 400 && value?.ok === false && !value.hint
 
 正则一开始把所有形如 `X:\…` 的都算违规，扫出 68 处，其中大半是文档示例（`D:\dshwork\pet`）与测试夹具（`C:\Users\somebody\…`）。收紧成「只认 `D:\才不是…`、`E:\项目…`、`C:\Users\<真人>`、`/home/<name>`」，占位符名单见脚本里的 `PLACEHOLDER_NAMES`。
 
-剩下最后一条真问题：`src/mcp-fs.js` 的三个工具描述写死 `<仓库根>\大肥鱼工作区`（`WORKDIR` 本身早就可移植了，只是文案没跟上）→ 已改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
+剩下最后一条真问题：`src/mcp-fs.js` 的三个工具描述写死 `D:\才不是大肥鱼\大肥鱼工作区`（`WORKDIR` 本身早就可移植了，只是文案没跟上）→ 已改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
 
 ## 4. 爆炸半径
 

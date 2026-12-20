@@ -9,7 +9,121 @@
 
 ## [Unreleased]
 
-（暂无）
+### 新增（2026-12-20 · 内置 LLBot 底座、四页签「人格」与 Tidal X 标识）
+
+- **内置 LLBot v9.0.13 底座（新装默认）**：便携包内置 `desktop/vendor/llbot/cli`（GPL-2.0，附 LICENSE/README，不随包带 data/logs）；宿主 `desktop/host/llbot.mjs` 自动拉起/停止/重启（仅停 owned 且命令行匹配的进程；数据 `<数据根>/state/llbot/data`，状态 `state/llbot-desktop.json`，日志 `state/llbot/logs/host-llbot.log`，首选端口 3080 并自动避让后续 20 个）；`desktop/host/server.mjs` 提供 `GET /dsh-surfcore/api/desktop/llbot/status|logs` 与 `POST /dsh-surfcore/api/desktop/llbot/{start,stop,restart}`（同源、结构化失败、409）。`desktop/main.cjs` 在 `qq.backend=llbot` 且 `qq.llbot.autoStart!==false` 时自动拉起，并在 `before-quit` 停掉自己拉起的实例；`SURFCORE_SKIP_AUTOSTART=1` 可整体关闭。`config.example.json` 新装默认 `qq.backend:"llbot"`、`qq.enabled:true`、`qq.llbot.autoStart:true`、`webuiPort:3080`；`src/runtime/helpers.js` 桌面默认 `llbot.dataDir=<数据根>/state/llbot/data` 且缺省 `qq.enabled` 视为启用（旧配置 `legacy-snowluma` 兜底不自动迁移）。`scripts/build-portable.mjs` 校验并复制 `desktop/vendor/llbot` 到 `app/vendor/llbot`。内置 LLBot 的 OneBot 11 / NT Protocol 插件不随包分发，需在 WebUI 插件市场安装；QQ 登录在官方 QQ 客户端完成并按插件要求填 Auth Token（不做假登录）。
+- **QQ 桥接页内置 LLBot 面板**：`desktop/renderer/qq-bridge/backend.jsx` 展示内置底座状态、启动/停止/重启/打开 WebUI、日志入口、插件与登录/Auth Token 真实提示；`qq-backend.js` 状态轮询与 `index.html` `.sc-qqbr-builtin*` 样式；外部连接字段与只读测试仍保留。
+- **四页签与人格页**：顶部改为「主页面 / 人格 / QQ 桥接 / 设置」；「全局人格」页签包含「角色」「目的」并位于主页面与 QQ 桥接之间；设置页不再显示「陪伴」「角色」「目的」（仅保留「功能设置 / 个性化」与插件其它页签）；修正设置内页签 `.qbw-tabs` 与 `.qbw-body` 的左右边距（12px）及四段滑块 `calc((100% - 15px) / 4)`；桌面 `index.html` 修复被截断事故并恢复/补齐品牌、页签和边距样式。
+- **Tidal X（潮汐 X）Logo**：`desktop/branding/{logo.svg,logo-mark.svg,icon.ico(7 帧),icon-256.png,icon-512.png,favicon-32.png}`、`desktop/renderer/brand.js`（内联 data URL）；窗口顶栏 `.sc-brand-mark`、favicon、`BrowserWindow.icon` 均使用新标识；`scripts/build-portable.mjs` 在打包前把 ICO 写入 `SurfCore-X.exe`（`scripts/patch-exe-icon.mjs`，零依赖，7 帧校验）。
+- **测试**：新增 `scripts/test-desktop-llbot.mjs`（13 步，内置管理器/日志脱敏/端口避让）；`test-qqbridge-llbot-ui` 465 断言、`test-desktop-qqbridge-shell`、`test-desktop-appearance`、`test-client-parts`（22 片）等通过；全量 `node scripts/test-audit.mjs` → **124/124 scripts passed**（exit 0）。
+
+### 新增（2026-12-20 · 动画程度滑块与主题过渡增强）
+
+- **动画程度可调**：`desktop/renderer/appearance.js` 新增 `motion`（`0–100`，默认 `65`，缺失时补默认值；分档 `关闭 / 低 / 中 / 高 / 极高`，对应 `MOTION_LEVELS` 边界 0/30/55/80/100）、`motionProfile()` 计算 `power` / `speed` / `strength` / `durationMs` / `orb`；`applyAppearance()` 写入 `html[data-sc-motion]`、`--sc-motion-power`、`--sc-motion-speed`；主题变化签名不含 `motion`，拖动滑块实时调节而不反复全屏闪动。
+- **个性化页滑块与预览**：设置 → 个性化「主题配色」后新增「动画效果」区：`动画程度` 滑块（0–100%）+ 分档徽章 + `预览主题过渡` 按钮（`data-motion-field` / `data-motion-level`）；`prefers-reduced-motion` 下禁用预览。
+- **主题过渡增强**：`ensureThemeTransitionStyle()` 升级为径向光洗 + 旋转光球（`sc-theme-orb`）+ 斜向扫光 + 扩散光环（`sc-theme-ring`）+ 根节点呼吸滤镜；时长/强度/光球随动画程度缩放（默认约 1.28 s，100 档 1.66 s）；`index.html` 全站入场/悬停/卡片/弹窗/加载/QQ 桥接/设置页动画按 `--sc-motion-speed` / `--sc-motion-power` 缩放，`html[data-sc-motion="off"]` 与 `prefers-reduced-motion` 下停用全部动画；新增 `.sc-prefs-motion*` 样式。
+- **测试**：`scripts/test-desktop-appearance.mjs` 新增 motion 默认值/缺省补全/越界拒绝/分档/profile 单调性/`data-sc-motion` 切换与清理断言、SSR 与 bundle 标记；`scripts/test-desktop-qqbridge-shell.mjs` 的页签滑块断言更新为跟随 `--sc-motion-speed`。
+
+### 新增（2026-12-20 · 主题切换动效与主题色/增强色）
+
+- **主题切换动态效果**：`desktop/renderer/appearance.js` 的 `applyAppearance()` 用 WeakMap 签名检测外观变化，动态注入 `<style id="sc-theme-transition-style">`，播放 `sc-theme-wash` 径向光洗 + `sc-theme-sheen` 斜向扫光，并给 `html.sc-theme-changing` 下的卡片/按钮/页签/面板加 520 ms 颜色/边框/阴影过渡；`prefers-reduced-motion` 下降级、SSR 假文档跳过动画。
+- **色盘自定义主题色/增强色**：`appearance.themeColor` / `appearance.accentColor`（`#RRGGBB` 或 `null`，小写归一、非法抛 `appearance.invalid-color`）；`themeTokens(preset, mode, appearance)` 用覆盖色设置 `--sc-accent-source`/`--sc-theme-source`/`--sc-enhance-source`；个性化页「主题配色」两个 `<input type="color">` 与「跟随风格」按钮；`index.html` 新增 `.sc-prefs-color-*` 样式。
+
+### 新增（2026-12-20 · W1 / Phase 0 零前置 Native QQ 底座）
+
+- **契约单一事实源**：`src/qq-runtime/contract.js`（`QQ_CONTRACT_VERSION=1`、58 错误码、52 动作元数据、配置 schema、`isQQEnabled`/`qqDisabledResult`）；`capabilities.js`/`adapter.js` 三态能力、`core.js` 未声明写动作即使 `allowUnknown` 也拒绝（`QQ_RUNTIME_UNSUPPORTED_CAPABILITY`）、health 需 connected+loggedIn+证据未过期（只读 30 s / 心跳 90 s，过期 `QQ_RUNTIME_HEALTH_UNKNOWN`）。
+- **QQ 闸门与可选依赖**：`qq.enabled` 真闸门（仅显式 `false` 关闭，缺字段/旧配置按启用）；`@snowluma/sdk`/`@snowluma/mcp` 移至 `optionalDependencies`，`postinstall` 改为手动 `npm run patch:snowluma`；`main()` 在副作用前拦截禁用/缺 SDK 并给 `QQ_RUNTIME_DISABLED`/`QQ_RUNTIME_LEGACY_SDK_MISSING` 结构化失败+一行日志；`engine.js` 的 `isQQEnabled`/`qqDisabledResult` 改从 `contract.js` 导入，解除 `qq-runtime` 对 `src/runtime/helpers.js` 的反向依赖。
+- **原生离线内核（未接生产）**：`src/qq-runtime/native/{backend,supervisor,ipc-client,action-map,events}.js` 与 `src/qq-native/worker/{entry,ipc-server,rpc-router}.js`（行分隔 JSON IPC v1、generation、超时/大小限制、敏感键剔除）；`src/qq-native/store/*` DPAPI 凭据库（DEK+AES-256-GCM+AAD，失败关闭，真实 DPAPI 测试 16）；`src/qq-native/policy/*`（unknown 不重放、未决写阻断、限流、重试，测试 20）；`src/qq-native/auth/state.js` + `session.js` 登录状态机；`src/qq-native/codec/*` wire/schema 编解码；cleanroom ledger/journey skeleton（6 passed / 12 pending）。`qq.backend='native'` 只指向离线 stub（`healthy:false`/`online:false`），默认仍是 `legacy-snowluma`。
+- **服务端安全与 UI 空态**：`src/qq-runtime/server.js` GET 只读白名单、最小 `/health`、独立 adminToken；QQ 桥接页 `qq-bridge/native/state.jsx` 展示 native 未配置/未知/未启用空态（不伪造在线、不发假请求），`index.html` 仅新增 `.sc-qqbr-native-*` 样式。
+
+### 测试（2026-12-20 · W1 批次）
+
+- 新增并登记 11 套 W1 测试（contract 47、config-gate 23、core-health 133、server-security 178、codec 12 组、worker 26、credentials 16 真实 DPAPI、login 16、policy 20、cleanroom、journey 6/12 pending）；`test-qq-runtime` 291、`test-qq-capabilities` 204、`test-qq-model-view` 8、`test-snowluma-upstream-health` 9 等通过；全量 `node scripts/test-audit.mjs` → **123/123 scripts passed**（exit 0）。
+
+### 新增（2026-12-20 · 桌面视觉个性化）
+
+- **亮/暗/跟随系统与三套预设**：新增 `desktop/renderer/appearance.js`（`BUILTIN_PRESETS` = minimal / acrylic / liquid，`resolveMode`、`readAppearance`、`applyAppearance`、`collectAppearancePresets`、`createAppearanceRegistry`、缓存读写）与 `desktop/renderer/personalization.jsx`（设置 →「个性化」页：模式切换、预设预览/选择、保存/撤销/恢复默认、错误与重试）；`desktop/renderer/index.html` 用共享颜色/材质/边框/阴影 token 与 `[data-sc-mode]` / `[data-sc-style]` 实现实时外观。
+- **模块可自定义风格（安全契约）**：模块通过 `api.dashboard.register({ kind: 'appearance', ... })` 或 `window.surfcoreAppearance.register(moduleId, payload)` 贡献预设；`appearance.js` 校验 mode/preset/token，非法 token 被拒绝并显示 issues，不阻断其它预设。
+- **网格与分区缩进可调**：`desktop/renderer/layout-grid.js` 支持 24–240px 吸附网格（默认 80px）与全局/单分区 1–300% 贴边缩进（默认 10%，每侧像素 = 网格 × 百分比 ÷ 100，小卡片自动封顶）；旧布局坐标/隐藏状态在改外观时不被改写，拖动/缩放在松手时提交。
+- **外观持久化**：`desktop/host/server.mjs` 的 `GET/POST /dsh-surfcore/api/desktop/ui-state` 顶层字段串行原子合并，保存独立 `appearance` v1 字段与 `appearanceSavedAt`；外观与布局并发保存互不覆盖，损坏文件不覆盖并返回结构化错误；`localStorage` 仅同源兜底。
+
+### 新增（2026-12-20 · 零前置 Native QQ 路线与离线骨架）
+
+- **路线与调研文档**：`docs/plans/qq-native-master-roadmap.md`（W1–W32、G0–G7、D1–D10、R01–R15）、`qq-native-contract-and-acceptance.md`（80 项验收、P0 43、GAP-01..16）、`qq-native-protocol-design.md`（随包 Node 22 worker + QQRuntimeCore SPI、六步离线与真实接入门禁）、`qq-native-qqbridge-ui.md`（10 页签 QQ 桥接原生管理面设计）、`docs/reviews/qq-direct-protocol-evidence.md`（Lagrange/LagrangeGo/LLBot/签名依赖与许可证据）。
+- **Native 离线骨架**：新增 `src/qq-native/{capabilities,protocol,session,backend,index}.js`——P0 10 动作能力声明、Mock 协议驱动、二维码状态机、内存凭据存储与 `NativeQQBackend`（继承 `BackendAdapter`）；不触网络/子进程/用户目录，尚未接入 `engine.js`/桥接 API/UI，默认后端仍 `legacy-snowluma`。
+
+### 测试（2026-12-20 · 视觉/路线批次）
+
+- `test-desktop-appearance`、`test-desktop-ui-state`（18）、`test-renderer-grid-snap`（7）、`test-qqbridge-model`（114 断言）、`test-qqbridge-ui-render`、`test-desktop-qqbridge-shell`、`test-snowluma-manager`（18）、`test-snowluma-host-control`、`test-snowluma-host-unify`、`test-snowluma-embed`（9/9）、`test-qq-native-skeleton`（17/17）、`test-qq-engine`（70）、`test-qq-engine-bot`（5）、`test-qq-runtime`（290）通过；新增套件已登记到 `scripts/test-audit.mjs`，`node scripts/test-audit.mjs` → **112/112 scripts passed**（exit 0）。
+
+### 新增（2026-12-20 · LLBot Phase 1 + QQ 能力账本）
+
+- **LLBot（LuckyLilliaBot）外部 OneBot 11 后端**：`src/qq-runtime/llbot.js` 新增 `discoverLLBot`/`testLLBotConnection`/`publicLLBotView`/`redactSecrets`；`engine.js` 支持 `qq.backend='llbot'`（别名 `lucky-lillia`），复用 `ExternalOneBotBackend`（HTTP 动作 + WS 事件）；显式能力白名单 37 项、显式禁用 8 项（QZone×6 + `add_custom_face`/`modify_custom_face`，即使 `allowUnknown` 也拒），未证动作保持 unknown；不自动发现即越权、不启动/下载/打包 LLBot。`config.example.json` 增加 `qq.llbot` 默认块并修正 `external-onebot` 示例拼写。
+- **QQ 传输后端插件 API**：`plugins/SurfCore-X/lib/qq-backend-api.js` + `lib/index.js` 挂载 `GET/POST /dsh-surfcore/api/qq-backend`、`POST /dsh-surfcore/api/qq-backend/test`；统一 `{ok,data}` / `{ok:false,code,error,hint}`、回环 + 同源 + 方法 + JSON 校验、token 只回 `tokenConfigured`、草稿测试不落盘、保存只写 `qq.backend`/`qq.llbot` 不启停桥接/LLBot。
+- **QQ 桥接页后端切换 + LLBot 向导**：`desktop/renderer/qq-bridge/backend-model.js`、`backend.jsx` 与 `qq-bridge.jsx`/`model.js`/`widgets.jsx` 重构：顶部后端徽标与不一致提示、LLBot 连接向导（发现结果 / 6 字段 / 测试连接 / 保存并设为 LLBot / 错误码 + 重试）、llbot/external-onebot 时隐藏 SnowLuma 8 子页签并显示横幅，legacy 保持原 UI。
+- **Phase 0：能力账本与 SDK 解耦**：新增 `src/qq-runtime/capabilities.js`（CORE 27 / COMMON 13 / SNOWLUMA 12）、`src/runtime/snowluma-compat.js`、`scripts/fixtures/onebot-server.mjs`；`adapter/core/external-onebot/mock/index` 三态门控（supported/unknown/unsupported），`engine-bot.js` 透传 `timeoutMs/allowUnknown/probe/__probe`；主运行时对 legacy SnowLuma SDK 改为按需动态加载，不在模块导入阶段依赖 `@snowluma/sdk`。
+
+### 修复（2026-12-20）
+
+- **能力拒绝可见、不再被当成通道故障**：`src/runtime/main.js` 的 `classifySendFailure`/`applySendFailureLedger` 把能力拒绝只记入 `lastCapabilityError*`，不累计 `sendFailureStreak`、不暂停唤醒；发送包装（`sendMessagesV2`）与 console `/api/send/*` 等失败响应保留 `code/error/hint`；健康快照与 `/qq-backend` runtime 暴露 `lastCapabilityError*`，界面可看到下一步。
+- `core.js` 的能力拒绝 hint 改为面向用户的说明（不再教用户传内部开关 `allowUnknown`）。
+
+### 测试（2026-12-20）
+
+- `test-llbot-backend` 53 通过、`test-qq-capabilities` 191 通过、`test-qq-runtime` 290 通过、`test-qq-engine` 70 通过、`test-qq-engine-bot` 5 通过、`test-qq-sdk-decouple` 通过。
+- `test-qqbridge-llbot-ui` 317 断言、`test-qqbridge-model` 114 断言、`test-qqbridge-ui-render`、`test-desktop-qqbridge-shell` 通过；`test-audit.mjs` → 98/98 scripts passed（exit 0）。
+- 离线夹具（127.0.0.1:0 假 OneBot HTTP/WS）验证发现/保存/测试连接/能力门控/错误映射；未触真实 LLBot / SnowLuma / QQ，未做真实 Electron 点击。默认后端仍 `legacy-snowluma`；SnowLuma 仍为可选兼容后端，不打包、不自动安装。
+
+## [3.0.0] - 2026-12-19
+
+### 新增
+
+- **桌面三页签与 QQ 桥接页**：顶栏改为「主页面 / QQ 桥接 / 设置」；设置页顶部的快捷开关（Pills）搬到主页面；新增 `desktop/renderer/qq-bridge.jsx` 与 `desktop/renderer/qq-bridge/*`（总览、账号配置、进程注入、日志、调试、系统设置、更新与备份、官方 WebUI 八个子页签），通过 `plugins/SurfCore-X/lib/snowluma-api.js` 代理 SnowLuma 公开 HTTP API（`/dsh-surfcore/api/snowluma/*`，管理员 token 仅存宿主内存）；桌面宿主统一 SnowLuma 生命周期（`/dsh-surfcore/api/desktop/snowluma/{status,start,stop,restart}`，单飞、只停 owned 进程）与原 `/services`、`/bridge` 启停入口；Electron 以 `WebContentsView` 内嵌官方 WebUI（`desktop/embed-snowluma.cjs`、`desktop/preload.cjs`），严格源白名单并禁止导航逃逸。
+- **桌面布局跨启动继承**：主页面卡片的位置/大小/隐藏/自定义分区同时写 `GET/POST /dsh-surfcore/api/desktop/ui-state`（`state/desktop-ui-state.json`）与 `localStorage`，避开随机端口导致 origin 变化丢失布局；80px 网格吸附在拖动/缩放结束时生效。
+- **独立 Electron 桌面应用（`desktop/`）**：Electron 主进程单实例启动进程内宿主（`desktop/host/server.mjs`，最小 DSH 风格 `ctx`）并开窗口；页面复用原插件客户端组件 `QQBIliWhaleSection`，无需先装 DSH 插件即可打开控制台。首次运行自动复制 `config.example.json` → `config.json` 并创建 `state/`、`roles/`。
+- **顶栏胶囊开关按模块显隐**：SnowLuma、QQ 桥接常显；QQ 语音仅在 `voice` 模块启用时显示；MC 操控仅在 `minecraft` 模块启用时显示。状态每 5 秒刷新，切换失败在页面显示错误与下一步提示。
+- **模块 app 元数据与只读接口**：模块 manifest 可声明 `app: { title, icon, order, ui, visible, toggleLabel }`（内置 voice / bili / minecraft / memory / qq-extra 已补）；新增 `GET /dsh-surfcore/api/app/modules`（`plugins/SurfCore-X/lib/modules/registry.js` 的 `appModules()`），只返回应用页面需要的字段。`appModules()` 实时生成、无落盘缓存（待未来需要时再加）。
+- **便携整包打包脚本（`scripts/build-portable.mjs`）**：白名单拷贝生成 `dist/portable/SurfCore-X-<version>-win-x64/` 与同名 zip：Electron 运行时改名 `SurfCore-X.exe`、应用负载在 `resources/app/`、随包 `runtime/node/node.exe`、`config.example.json`、空 `roles/` 与 `state/`；不含用户 `config.json`、状态、记忆、角色、人格、日志与桥接会话。
+
+### 变更
+
+- **SnowLuma 改为可选后端**：桌面端默认仍自动发现并拉起本机已安装的 SnowLuma（`snowluma.autoStart:false` 或 `SURFCORE_SKIP_AUTOSTART=1` 可关闭；只停本应用拥有的进程），第三方专有运行时继续不随包分发（EULA §5.4）。完全不依赖 SnowLuma 的 QQ 协议后端尚未实现。
+- **服务启停入口收敛到桌面顶栏**：移除 DSH 会话标题栏的桥接胶囊注册（`lib/client/parts/90-shell.js`），设置页概览文案同步改为指向「语音」页与桌面顶栏；原 DSH 插件模式下的数据根默认值不变（仍是 `~/.dsh/surfcore`）。
+
+### 修复
+
+- **便携包补齐桌面主进程依赖**：`scripts/build-portable.mjs` 现在把 `desktop/preload.cjs` 与 `desktop/embed-snowluma.cjs` 一并拷入 `resources/app/` 并在打包时校验存在性，避免 Electron 启动报 `ERR_MODULE_NOT_FOUND`。
+- **去除本机路径硬编码**：`src/mcp-social.js` 的仓库根与数据根改为优先读 `SURFCORE_ROOT` / `SURFCORE_DATA_DIR`（其次 `DSH_HOME`、`~/.dsh/surfcore`），B 站 CLI 目录大小写修正为 `SurfCore-X`；`plugins/SurfCore-X/qq-tool-restrict.mjs` 的 `SURFCORE_ROOT` 改为环境变量 / `DSH_HOME` 动态解析，工具守卫快照改读 `SURFCORE_ROOT/modules/tools.json`，`restrict-apply.log` / `restrict-deny.log` 落 `SURFCORE_ROOT/state/`，不再落用户目录。
+- **数据根支持独立桌面版**：`plugins/SurfCore-X/lib/paths.js`、`src/character-persona.js`、`src/runtime/helpers.js` 的状态/角色/额度目录优先读 `SURFCORE_DATA_DIR`；`QQBOT_ROOT` 显式给了 `SURFCORE_ROOT` 就直接采用，不再做路径探针。
+
+### 测试
+
+- `npm run test:audit` 94/94、`npm run test:regressions`、`npm run test:contract` 27/27、`test-modules` 22 项、`test-modules-route` 9/9、`test-apply-wiring`、`npm run test:version`（v3.0.0）全部通过；运行副本 `D:\才不是大肥鱼\surfcore` 同步 34 个文件（备份 `_backups\sync-20261219-1625`）后复跑 `test-modules` 22 项 / `test-apply-wiring` / `test-client-parts` 通过。
+- `npm run privacy-scan` **失败**：基线既有 89 处 + desktop 误报（`sha512` integrity、打包标识符、示例 SnowLuma 安装路径、第三方 LICENSE）；不是本次新增的真实泄密，发布前仍需复核/豁免。
+- 便携包 `dist/SurfCore-X-3.0.0-win-x64.zip`（193.1 MB、5660 条目，`tar.exe` 打包，入口 `SurfCore-X.exe`）已构建并解压冒烟：`resources/app/host/server.mjs` 的 `startHost()` 起服务后，`GET /dsh-surfcore/api/app/modules` 返回 200 `{"ok":true,"apiVersion":1,"pluginVersion":"3.0.0","modules":[...]}`；核对包内不含用户 `config.json` / `state` 数据 / `memory` / 角色卡 / SnowLuma / `sessions`，只留空 `roles/`、`state/` 与 `config.example.json`。
+
+> 调查记录：[独立桌面应用（3.0.0）](docs/cases/2026-12-19-desktop-300.md)
+
+## [Unreleased]
+
+### 新增
+
+- **QQ 拓展提示词由模块动态注入**：`qq-extra` 模块把「动态自我判断 / 群管理原则 / 当前额度 / 待审入群申请」生成到 `~/.dsh/surfcore/qq-extra-prompt-qq.md`，桥接每次唤醒用 `qqExtraPromptBlock()` 注入（不再写死在 qq-chat-v2 预设里）；模块停用时文件被清掉。
+- **入群申请自动巡检**：检测到机器人在群内是管理员/群主后，按 `joinReviewIntervalMinutes`（默认 10 分钟，最小 1 分钟）自动查询待审入群申请；发现新申请会写进提示词并静默提醒主人私聊会话通过 `qq_join_requests` / `qq_handle_join_request` 处理。开关 `reviewJoinRequests`（默认开）。
+- **QQ 拓展新接口**：`GET /api/qq-extra/join-review`、`POST /api/qq-extra/review-now`、`GET /api/qq-extra/prompt`。
+
+### 改变
+
+- **沉睡前观察默认从 5 分钟（300000ms）降到 12 秒（12000ms）**：`socialV2.wake.preSleepWaitMs` 默认值、预设提示词、MCP 工具描述、控制台文案、设置页字段提示同步；旧配置里显式写的 300000 需自行改（dev/D 的 config.json 已改）。
+
+### 移除
+
+- **彻底删除 QQ 黑话学习功能**：删除 `src/slang-learner.js`、桥接学习者会话/提取/研究/注入逻辑（保留与判官共用的事件收集器与 `withTimeContext` 时间注入）、MCP 工具 `qq_slang_query`/`qq_slang_submit`、设置页 `slang.*` 字段、控制台「黑话词库」页与全部 `/api/slang*` 接口、预置提示词「黑话学习」段、`config.json` 的 `slang` 块与 `socialV2.tools.slangQuery/slangSubmit`、`test-slang-learn.mjs` 与相关契约测试断言。
+
+### 测试
+
+- `test-qq-extra.mjs` 新增提示词注入断言（动态自我判断 / 管理群 / 待审申请 / 停用清理）；8 通过 / 0 失败。
+- `test-modules.mjs` 22 项、`test-modules-route.mjs` 9 项、`test-qq-preset-contract.mjs` 8 项、`test-preset-prompt.mjs` 12 项、`test-agent-preset-patches.mjs` 全过；`test-reply-wait.mjs` 10 项、`test-closure-wiring.mjs`、`test-wake-gate.mjs` 26 项全过。
 
 ## [2.3.0] - 2026-12-13
 
@@ -314,7 +428,7 @@
 ### 新增（B站 扫码登录可见/可核查；管理员 UID 支持长号）
 
 - **扫码成功**：弹窗内显示「✅ 登录成功 + 昵称（mid） + 保存时间」，点「完成」才关闭；
-- **登录核查**：B站 页新增「B站 登录账号」卡片（主人/示例账号各自昵称、mid、保存时间），
+- **登录核查**：B站 页新增「B站 登录账号」卡片（主人/小肥鱼各自昵称、mid、保存时间），
   「核查登录」读凭据文件后再问一次 B站 nav 并核对 mid，返回
   `bili.no-credentials / cookie-expired / mid-mismatch / verify-network` + 建议；
 - **UID/昵称核查**：管理员卡片新增「核查 UID 与昵称」——查 B站 公开名片比对真实昵称，
@@ -541,17 +655,17 @@
 
 ## [0.7.4] - 2026-10-29
 
-### 修复（管理员称呼：设置「管理员」却仍叫「管理员」）
+### 修复（管理员称呼：设置「弥叭」却仍叫「管理员」）
 
 - **QQ 桥接读不到称呼**：保存管理员卡片时只把 `ownerQQ` 投影到 `config.json`，
   `displayName/biliName/gentle` 留在 unified；桥接是独立进程，只能拿到「管理员」兜底。
 - **身份词被当成称呼**：没名字时 `adminDisplayName` 返回 `'管理员'`，提示词生成
-  `称呼「管理员」`，模型会把它和群名片拼成「管理员管理员」。
+  `称呼「管理员」`，模型会把它和群名片拼成「弥叭管理员」。
 - 现在：完整 admin 投影写入 QQ config；没名字时不再把「管理员」当称呼，提示词明确
   「管理员是身份/权限标记」；插件启动时自动补投影，桥接在跑会自动重启。
 - 存量 v0.7.2 用户升级后无需手动重存；保存/启动后重启桥接即可生效。
 
-> 调查记录：[设置了称呼「管理员」，QQ 里仍叫「管理员」](docs/cases/2026-10-29-admin-display-name-projection.md)
+> 调查记录：[设置了称呼「弥叭」，QQ 里仍叫「管理员」](docs/cases/2026-10-29-admin-display-name-projection.md)
 
 ## [0.7.3] - 2026-10-29
 
@@ -1045,9 +1159,9 @@
 ### 修复
 
 - **换 B站 号被卡死**：原来"已有 self.mid 就不许换号"，导致用户把管理员卡片改成自己的号后，
-  扫码永远报「不是当前示例账号」——而错误提示又让他去改管理员卡片，形成死循环。
+  扫码永远报「不是当前小肥鱼」——而错误提示又让他去改管理员卡片，形成死循环。
   现在：
-  - 勾选「我只有一个 B站 号（主人=示例账号）」后，允许把鱼换**成本人这个号**（仍拒绝换成无关的第三个号，防被换人）；
+  - 勾选「我只有一个 B站 号（主人=小肥鱼）」后，允许把鱼换**成本人这个号**（仍拒绝换成无关的第三个号，防被换人）；
   - QR 弹窗新增「**换号（清除旧凭据）**」：把旧 cookie、对齐表归档到
     `~/.dsh/surfcore/backups/bili-switch-<时间>/`，清掉 `bili.self/owner` 的 mid，然后可重新扫码绑新号；
   - 扫错号的提示改成两条可行动路径（勾同一个号 / 点换号），不再让人去改管理员卡片。

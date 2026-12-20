@@ -285,7 +285,7 @@
         onClose?.();
       };
 
-      const title = target === "fish" ? "扫码绑定示例账号的 B站 账号" : "扫码登录主人的 B站 账号";
+      const title = target === "fish" ? "扫码绑定小肥鱼的 B站 账号" : "扫码登录主人的 B站 账号";
       const live = state.phase === "waiting" || state.phase === "scanned";
       return h("div", { className: "qbw-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) close(); } },
         h("div", { className: "qbw-modal", style: { maxWidth: "430px" } },
@@ -302,10 +302,10 @@
               target === "owner"
                 ? "只保存 cookie 用来读取偏好；不会用主人号发评论/动态。"
                 : "绑定后她会用这个号看视频、评论、发动态。"),
-            state.expected?.mid ? h("p", { className: "qbw-hint", style: { textAlign: "center" } }, `期望账号：${state.expected.name || (target === "fish" ? "示例账号" : "主人")}（${state.expected.mid}）；扫错号会被拒绝。`) : null,
+            state.expected?.mid ? h("p", { className: "qbw-hint", style: { textAlign: "center" } }, `期望账号：${state.expected.name || (target === "fish" ? "小肥鱼" : "主人")}（${state.expected.mid}）；扫错号会被拒绝。`) : null,
             target === "fish" ? h("label", { className: "qbw-hint", style: { display: "flex", gap: "6px", alignItems: "center", justifyContent: "center", marginTop: "8px" } },
               h("input", { type: "checkbox", checked: allowSameAsOwner, onChange: (e) => setAllowSameAsOwner(e.target.checked) }),
-              "我只有一个 B站 号（主人=示例账号），允许用主人号当示例账号") : null) : null,
+              "我只有一个 B站 号（主人=小肥鱼），允许用主人号当小肥鱼") : null) : null,
           state.phase === "confirmed" ? h("div", null,
             h("p", { style: { textAlign: "center", fontSize: "15px", color: "#67c23a", fontWeight: 600 } }, "✅ 登录成功"),
             h("p", { style: { textAlign: "center" } },

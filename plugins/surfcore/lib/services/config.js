@@ -3,6 +3,40 @@
  * 依赖全部由 createConfigService(deps) 注入，便于单测时替换。
  */
 import path from 'node:path';
+import { redactForUi, restoreMaskedSecrets } from '../store.js';
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 只挑出 incoming 相对 base 真正改过的字段（忽略被旧快照带回来的未改动字段）。 */
+function diffChangedFields(base, incoming) {
+  if (incoming === undefined) return undefined;
+  if (!isPlainObject(incoming) || !isPlainObject(base)) {
+    return JSON.stringify(base) === JSON.stringify(incoming) ? undefined : incoming;
+  }
+  const patch = {};
+  let changed = false;
+  for (const [key, value] of Object.entries(incoming)) {
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') continue;
+    const child = diffChangedFields(base[key], value);
+    if (child !== undefined) { patch[key] = child; changed = true; }
+  }
+  return changed ? patch : undefined;
+}
+
+/** 合并两份改动补丁：同一字段两边都改时 over（QQ 设置页）为准。 */
+function mergeChangedFields(base, over) {
+  if (base === undefined) return over;
+  if (over === undefined) return base;
+  if (!isPlainObject(base) || !isPlainObject(over)) return over;
+  const out = { ...base };
+  for (const [key, value] of Object.entries(over)) {
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') continue;
+    out[key] = isPlainObject(out[key]) && isPlainObject(value) ? mergeChangedFields(out[key], value) : value;
+  }
+  return out;
+}
 
 const DEPS = ["fileStamp","json","readUnified","readAll","readQqConfig","readBiliConfig","QQ_CONFIG","BILI_CONFIG","STATE_DIR","pathSummary","listBackups","readBody","isStale","adminFromSources","projectAdminSave","normalizeAllowlist","saveQqConfig","saveBiliConfig","QQBOT_ROOT","readPackCharacters","validateCharacter","saveUnified","writeAlignmentBriefs","runMemoryCardMaintenance","syncQqToBili","stopBridge","startBridge","restartBridge","platformStartState","schedulerStatus","currentDshUrl","portOpen","startSyncTimer","idleSchedulerStatus","startSchedulerNow","platformStartEnabled","scheduler"];
 
@@ -116,41 +150,81 @@ export function createConfigService(deps = {}) {
   body.qq = planned.qq;
   body.bili = planned.bili;
   body.unified = planned.unified;
-  if (body.qq && typeof body.qq === 'object') {
-    if (body.qq.allow && typeof body.qq.allow === 'object') {
-      const ownerForAllow = planned.unified?.admin?.qq || readQqConfig().config?.ownerQQ || '';
-      const { allow, warnings } = normalizeAllowlist({ allow: body.qq.allow, ownerQQ: ownerForAllow, allowAllWhenEmpty: body.qq.allowAllWhenEmpty === true });
-      body.qq.allow = allow;
-      for (const w of warnings) result.warnings.push(`白名单：${w.message}`);
-    }
-    const saved = saveQqConfig(body.qq);
-    result.saved.qq = true;
-    result.qq = saved.config;
-    result.qqBackup = saved.backup;
-    result.warnings.push('QQ 配置已保存；桥接只在启动时读 config.json，需要「重启桥接」才会生效。');
-  }
-  if (body.bili && typeof body.bili === 'object') {
-    const saved = saveBiliConfig(body.bili);
-    result.saved.bili = true;
-    result.bili = saved.config;
-    result.biliBackup = saved.backup;
-    result.warnings.push('B站配置已保存；生物钟每轮重读配置，下一轮即生效。');
-  }
-  // 角色名校验：tts.character 必须是 [voice.characters] 里的名字，不能填音色 id。
+  // 角色名校验必须在任何配置落盘前完成，否则无效 unified 会让 QQ/B站 先被部分保存。
   const incomingCharacter = body?.unified?.socialV2?.voice?.tts?.character;
   if (typeof incomingCharacter === 'string' && incomingCharacter.trim()) {
     const packsDir = path.resolve(String(currentQq?.voicePacks?.dir || path.join(QQBOT_ROOT, 'state', 'voice-packs')));
     const { characters } = readPackCharacters(packsDir);
     const verdict = validateCharacter(incomingCharacter, characters);
     if (!verdict.ok) {
-      json(res, 400, { ok: false, error: verdict.reason, characters: verdict.characters });
+      json(res, 400, {
+        ok: false,
+        code: 'voice.character-invalid',
+        error: verdict.reason,
+        hint: '从「语音」设置里选择当前语音包提供的角色名，再保存；其他配置没有写入。',
+        characters: verdict.characters,
+      });
       return;
     }
   }
-  if (body.unified && typeof body.unified === 'object') {
-    const saved = saveUnified(body.unified);
-    result.saved.unified = true;
-    result.unified = saved.config;
+  if (body.qq && typeof body.qq === 'object' && body.qq.allow && typeof body.qq.allow === 'object') {
+    const ownerForAllow = planned.unified?.admin?.qq || readQqConfig().config?.ownerQQ || '';
+    const { allow, warnings } = normalizeAllowlist({ allow: body.qq.allow, ownerQQ: ownerForAllow, allowAllWhenEmpty: body.qq.allowAllWhenEmpty === true });
+    body.qq.allow = allow;
+    for (const w of warnings) result.warnings.push(`白名单：${w.message}`);
+  }
+  // 独立桌面模式：QQ 配置与合体层配置指向同一个 config.json（SURFCORE_ROOT/config.json）。
+  // 不能按两份快照先后回写——后写的旧 unified 快照会把先写的 qq 新值覆盖回去（standalone-audit P0-1）。
+  // 这里只取相对当前视图真正改动的字段，合成一份补丁单次落盘；同一字段两边都改时以 qq 为准。
+  const unifiedFilePath = path.join(STATE_DIR, 'config.json');
+  const sameConfigFile = path.resolve(String(QQ_CONFIG)) === path.resolve(String(unifiedFilePath));
+  if (sameConfigFile) {
+    const patchQq = body.qq && typeof body.qq === 'object'
+      ? diffChangedFields(readQqConfig().config, restoreMaskedSecrets(body.qq, readQqConfig().config))
+      : undefined;
+    const patchUnified = body.unified && typeof body.unified === 'object'
+      ? diffChangedFields(readUnified().config, restoreMaskedSecrets(body.unified, readUnified().config))
+      : undefined;
+    const merged = mergeChangedFields(patchUnified, patchQq);
+    if (merged) {
+      const saved = saveUnified(merged);
+      result.saved.unified = true;
+      result.unified = saved.config;
+      result.unifiedBackup = saved.backup;
+    }
+    if (body.qq && typeof body.qq === 'object') {
+      result.saved.qq = true;
+      result.qq = redactForUi(readQqConfig().config);
+      result.qqBackup = result.unifiedBackup ?? null;
+      result.warnings.push('QQ 配置已保存；桥接只在启动时读 config.json，需要「重启桥接」才会生效。');
+    }
+    if (body.bili && typeof body.bili === 'object') {
+      const saved = saveBiliConfig(body.bili);
+      result.saved.bili = true;
+      result.bili = saved.config;
+      result.biliBackup = saved.backup;
+      result.warnings.push('B站配置已保存；生物钟每轮重读配置，下一轮即生效。');
+    }
+  } else {
+    if (body.qq && typeof body.qq === 'object') {
+      const saved = saveQqConfig(body.qq);
+      result.saved.qq = true;
+      result.qq = saved.config;
+      result.qqBackup = saved.backup;
+      result.warnings.push('QQ 配置已保存；桥接只在启动时读 config.json，需要「重启桥接」才会生效。');
+    }
+    if (body.bili && typeof body.bili === 'object') {
+      const saved = saveBiliConfig(body.bili);
+      result.saved.bili = true;
+      result.bili = saved.config;
+      result.biliBackup = saved.backup;
+      result.warnings.push('B站配置已保存；生物钟每轮重读配置，下一轮即生效。');
+    }
+    if (body.unified && typeof body.unified === 'object') {
+      const saved = saveUnified(body.unified);
+      result.saved.unified = true;
+      result.unified = saved.config;
+    }
   }
   if (result.saved.unified) {
     // 切了语音路由就要当场告诉用户"目标服务没起"（否则现象是"切了没反应"）。

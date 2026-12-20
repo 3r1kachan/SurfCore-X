@@ -10,10 +10,286 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { text } from '@snowluma/sdk';
+import { text } from '../runtime/snowluma-compat.js';
 import { createVoicePacks } from '../voice-packs.js';
 import { ImportError } from '../voice-pack-import.js';
 import { buildContextSnapshot } from '../context-snapshot.js';
+
+// ── 仪表盘 QQ 概览（纯函数，供 GET /api/dashboard/qq 与单测使用）──────────────
+// 把 OneBot 的 login / group_list / friend_list / group_member_list 与 social-v2 的
+// recentMessages 压成一份可落盘的小快照（state/qq-overview.json，不含 token / 媒体 /
+// agentToken）。桌面主页面 dashboard 服务优先走这个接口，失败时读这份缓存降级。
+const DASHBOARD_QQ_RECENT_LIMIT = 50;
+
+function dashboardQqRole(value) {
+  return value === 'owner' || value === 'admin' || value === 'member' ? value : null;
+}
+
+function dashboardQqTrimMessage(raw, roleMap) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = raw.text !== undefined && raw.text !== null ? String(raw.text) : String(raw.plain ?? '');
+  const plain = raw.plain !== undefined && raw.plain !== null ? String(raw.plain) : text;
+  const seq = Number(raw.seq);
+  const uid = raw.userId !== undefined && raw.userId !== null ? String(raw.userId) : '';
+  return {
+    seq: raw.seq !== undefined && raw.seq !== null && Number.isFinite(seq) ? seq : null,
+    messageId: raw.messageId !== undefined && raw.messageId !== null ? raw.messageId : null,
+    sender: String(raw.sender ?? ''),
+    userId: uid || null,
+    text,
+    plain,
+    time: Number(raw.time) || 0,
+    isSelf: raw.isSelf === true,
+    isOwner: raw.isOwner === true,
+    ownerLabel: String(raw.ownerLabel ?? ''),
+    role: (uid && roleMap && roleMap[uid]) || dashboardQqRole(raw.role) || null,
+  };
+}
+
+function dashboardQqMapLimit(items, limit, fn) {
+  const list = Array.isArray(items) ? items : [];
+  const out = new Array(list.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, list.length)) }, async () => {
+    for (;;) {
+      const i = next;
+      next += 1;
+      if (i >= list.length) return;
+      out[i] = await fn(list[i], i);
+    }
+  });
+  return Promise.all(workers).then(() => out);
+}
+
+/**
+ * 按桥接运行时挑一个可用的 QQ RPC：
+ *  - 优先 qqEngine.request（成功返回解包后的 data，失败 throw，带结构化 code/hint）；
+ *  - 退回旧 bot.request（返回 OneBot { status, retcode, data } 信封，这里解包）；
+ *  - 都没有 → null。
+ */
+export function makeConsoleQqRpc({ qqEngine, bot } = {}) {
+  if (qqEngine && typeof qqEngine.request === 'function') {
+    return (action, params = {}) => qqEngine.request(action, params, { timeoutMs: 8000 });
+  }
+  if (bot && typeof bot.request === 'function') {
+    return async (action, params = {}) => {
+      const res = await bot.request(action, params);
+      if (res && typeof res === 'object' && res.status === 'failed') {
+        const err = new Error(String(res.wording || res.message || res.error || `OneBot 调用失败：${action}`));
+        // 旧 bot 路径的失败信封也要保留机器可读字段，否则上层只剩一句文本。
+        err.code = String(res.code || 'QQ_BOT_REQUEST_FAILED');
+        err.hint = String(res.hint || 'OneBot 动作未成功：请确认 SnowLuma / QQ 在线，或检查该动作是否被当前后端支持。');
+        if (res.retcode !== undefined) err.retcode = res.retcode;
+        throw err;
+      }
+      if (res && typeof res === 'object' && Object.prototype.hasOwnProperty.call(res, 'data')) return res.data;
+      return res;
+    };
+  }
+  return null;
+}
+
+/** 复用 Error 实例的机器可读字段（code/hint/nextStep/...）重建一条带上下文的新错误。 */
+export function wrapQqError(error, prefix) {
+  const err = new Error(`${prefix}：${error?.message ?? error}`);
+  if (error && typeof error === 'object') {
+    for (const key of ['code', 'hint', 'nextStep', 'reason', 'action', 'capabilityStatus', 'capabilitySource', 'retcode', 'wording']) {
+      if (error[key] !== undefined) err[key] = error[key];
+    }
+    if (error.cause !== undefined) err.cause = error.cause;
+  }
+  return err;
+}
+
+/**
+ * QQ 发送路径统一的 HTTP 失败响应：
+ * - 能力门控拒绝 → 409（客户端可据此区分“后端不支持/未声明”与“通道故障”）；
+ * - 其余保留 error.statusCode（400..599），否则用 fallback.status（默认 500）。
+ * body 一定含 { ok:false, code, error, hint }，hint 为空时也给出可行动的兜底。
+ */
+export function consoleSendFailure(error, fallback = {}) {
+  const code = String(error?.code || fallback.code || 'QQ_SEND_FAILED');
+  const errorText = String(error?.message || fallback.error || 'QQ 发送失败');
+  const hint = String(error?.hint || error?.nextStep || fallback.hint || '查看桥接日志确认 QQ 通道状态后重试。');
+  const capability = code === 'QQ_RUNTIME_UNSUPPORTED_CAPABILITY' || Boolean(error?.capabilityStatus);
+  let status = capability ? 409 : Number(error?.statusCode);
+  if (!Number.isInteger(status) || status < 400 || status > 599) status = Number(fallback.status) || 500;
+  const body = { ok: false, code, error: errorText, hint };
+  if (error?.action) body.action = String(error.action);
+  if (error?.capabilityStatus) body.capabilityStatus = String(error.capabilityStatus);
+  return { status, body };
+}
+
+/**
+ * 从 qqEngine 的 capabilityReport 里提取一份可安全放进 /api/status 的只读摘要。
+ * 旧 legacy 引擎没有能力报告 → null；任何读取异常都吞掉并返回 null，不影响状态接口。
+ */
+export function qqCapabilitySummary(qqEngine) {
+  try {
+    if (!qqEngine || typeof qqEngine !== 'object') return null;
+    const st = typeof qqEngine.status === 'function' ? qqEngine.status() : null;
+    let report = st && typeof st === 'object' ? st.capabilityReport : null;
+    if ((!report || typeof report !== 'object') && typeof qqEngine.capabilitiesReport === 'function') {
+      report = qqEngine.capabilitiesReport();
+    }
+    if (!report || typeof report !== 'object') return null;
+    const actions = Array.isArray(report.actions) ? report.actions : [];
+    const gatedActions = actions
+      .filter((a) => a && a.status && a.status !== 'supported')
+      .map((a) => ({ action: String(a.action ?? ''), status: String(a.status), source: a.source ?? null }));
+    let summary = report.summary;
+    if (!summary || typeof summary !== 'object') {
+      summary = { supported: 0, unknown: 0, unsupported: 0, total: actions.length };
+      for (const a of actions) if (a && a.status && a.status in summary) summary[a.status] += 1;
+    }
+    return {
+      backend: report.backend ?? (st && typeof st === 'object' ? st.backend ?? null : null),
+      summary,
+      updatedAt: report.updatedAt ?? null,
+      invalidatedAt: report.invalidatedAt ?? null,
+      invalidationReason: report.invalidationReason ?? null,
+      gatedActions,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function buildQqOverview(rpc, options = {}) {
+  if (typeof rpc !== 'function') throw new Error('缺少 QQ RPC 函数');
+  const socialV2 = options.socialV2 ?? null;
+  const groupProfile = typeof options.groupProfile === 'function' ? options.groupProfile : null;
+  const now = typeof options.now === 'function' ? options.now : () => Date.now();
+  const convOf = (key) => {
+    const conv = socialV2?.conversations;
+    if (!conv) return null;
+    if (conv instanceof Map) return conv.get(key) || null;
+    if (typeof conv === 'object') return conv[key] || null;
+    return null;
+  };
+
+  const loginRaw = (await rpc('get_login_info', {})) || {};
+  const selfId = String(loginRaw.user_id ?? loginRaw.userId ?? '');
+  const login = { userId: selfId, nickname: String(loginRaw.nickname ?? loginRaw.nick ?? '') };
+
+  let groupsRaw = [];
+  try {
+    const list = await rpc('get_group_list', {});
+    if (Array.isArray(list)) groupsRaw = list;
+  } catch (error) {
+    throw wrapQqError(error, 'get_group_list 失败');
+  }
+  let friendsRaw = [];
+  try {
+    const list = await rpc('get_friend_list', {});
+    if (Array.isArray(list)) friendsRaw = list;
+  } catch { friendsRaw = []; }
+
+  const friends = [];
+  const seenFriends = new Set();
+  for (const f of friendsRaw) {
+    if (!f || typeof f !== 'object') continue;
+    const uid = String(f.user_id ?? f.userId ?? '').trim();
+    if (!uid || seenFriends.has(uid)) continue;
+    seenFriends.add(uid);
+    friends.push({ userId: uid, nickname: String(f.nickname ?? ''), remark: String(f.remark ?? '') });
+  }
+
+  const groups = [];
+  const roles = {};
+  const validGroups = groupsRaw.filter((g) => g && typeof g === 'object');
+  const enriched = await dashboardQqMapLimit(validGroups, 4, async (g) => {
+    const gid = String(g.group_id ?? g.groupId ?? g.id ?? '').trim();
+    if (!gid) return null;
+    const st = convOf(`group:${gid}`);
+    const roleMap = {};
+    const admins = [];
+    let memberCount = Math.max(0, Math.trunc(Number(g.member_count ?? g.memberCount ?? 0) || 0));
+    let botRole = null;
+    try {
+      const members = await rpc('get_group_member_list', { group_id: Number(gid) || gid });
+      const list = Array.isArray(members) ? members : [];
+      if (list.length) memberCount = Math.max(memberCount, list.length);
+      for (const m of list) {
+        if (!m || typeof m !== 'object') continue;
+        const uid = String(m.user_id ?? m.userId ?? '').trim();
+        if (!uid) continue;
+        const role = dashboardQqRole(m.role);
+        if (selfId && uid === selfId) botRole = role;
+        if (role !== 'owner' && role !== 'admin') continue;
+        if (!roleMap[uid] || roleMap[uid] === 'admin') roleMap[uid] = role;
+        admins.push({ userId: uid, role, name: String(m.card || m.nickname || uid) });
+      }
+    } catch { /* 成员列表失败：下面用 get_group_member_info 兜底取自己角色 */ }
+    if (!botRole && selfId) {
+      try {
+        const info = await rpc('get_group_member_info', { group_id: Number(gid) || gid, user_id: Number(selfId) || selfId });
+        botRole = dashboardQqRole(info?.role);
+      } catch { /* 角色拿不到就留 null，不拖垮整个概览 */ }
+    }
+    let profile = null;
+    try { profile = groupProfile ? groupProfile(`group:${gid}`, st) : null; } catch { profile = null; }
+    const name = String(g.group_name ?? g.name ?? '').trim()
+      || String(profile?.name ?? '').trim()
+      || String(st?.groupName ?? '').trim();
+    if (!memberCount) memberCount = Math.max(0, Math.trunc(Number(profile?.memberCount) || 0));
+    const rawMsgs = Array.isArray(st?.recentMessages) ? st.recentMessages.slice(-DASHBOARD_QQ_RECENT_LIMIT) : [];
+    const recentMessages = rawMsgs.map((m) => dashboardQqTrimMessage(m, roleMap)).filter(Boolean);
+    let lastMessageAt = 0;
+    for (const m of recentMessages) if (Number(m.time) > lastMessageAt) lastMessageAt = Number(m.time);
+    const li = Number(st?.lastIncomingAt);
+    if (Number.isFinite(li) && li > lastMessageAt) lastMessageAt = li;
+    return {
+      id: gid,
+      name,
+      memberCount,
+      botRole,
+      botIsAdmin: botRole === 'owner' || botRole === 'admin',
+      admins,
+      roles: roleMap,
+      lastMessageAt: lastMessageAt > 0 ? lastMessageAt : null,
+      recentMessages,
+    };
+  });
+  for (const entry of enriched) {
+    if (!entry) continue;
+    groups.push(entry);
+    roles[entry.id] = entry.roles;
+  }
+
+  const privates = [];
+  const conv = socialV2?.conversations;
+  const entries = conv instanceof Map ? [...conv.entries()] : (conv && typeof conv === 'object' ? Object.entries(conv) : []);
+  for (const [key, st] of entries) {
+    const m = /^private:(\d+)$/.exec(String(key));
+    if (!m) continue;
+    const uid = m[1];
+    const friend = friends.find((f) => f.userId === uid) || null;
+    const rawMsgs = Array.isArray(st?.recentMessages) ? st.recentMessages.slice(-DASHBOARD_QQ_RECENT_LIMIT) : [];
+    const recentMessages = rawMsgs.map((x) => dashboardQqTrimMessage(x, {})).filter(Boolean);
+    let name = String(st?.name ?? st?.nickname ?? '').trim();
+    if (!name && friend) name = String(friend.remark || friend.nickname || '').trim();
+    if (!name) {
+      for (let i = recentMessages.length - 1; i >= 0; i -= 1) {
+        if (!recentMessages[i].isSelf && recentMessages[i].sender) { name = recentMessages[i].sender; break; }
+      }
+    }
+    let lastMessageAt = 0;
+    for (const msg of recentMessages) if (Number(msg.time) > lastMessageAt) lastMessageAt = Number(msg.time);
+    const li = Number(st?.lastIncomingAt);
+    if (Number.isFinite(li) && li > lastMessageAt) lastMessageAt = li;
+    privates.push({
+      id: uid,
+      userId: uid,
+      name: name || uid,
+      lastMessageAt: lastMessageAt > 0 ? lastMessageAt : null,
+      recentMessages,
+    });
+  }
+  privates.sort((a, b) => (Number(b.lastMessageAt) || 0) - (Number(a.lastMessageAt) || 0));
+
+  return { fetchedAt: now(), login, groups, friends, privates, roles };
+}
 
 export function createConsoleServer(deps) {
   function startConsoleServer() {
@@ -50,7 +326,6 @@ export function createConsoleServer(deps) {
       modelAppliedSessions,
       messageMediaStore,
       setClosedAgentPreset,
-      setSlangEntries,
       setLastForcedAgentStickerSync,
       setRoleInjectMaxChars,
       bumpSessionEpoch,
@@ -59,6 +334,7 @@ export function createConsoleServer(deps) {
       bumpModelSelectionEpoch,
       invalidateStateDirAcl,
       cfg,
+      qqEngine,
       loadOrCreateConsoleToken,
       log,
       canonicalV2Key,
@@ -66,7 +342,6 @@ export function createConsoleServer(deps) {
       ROOT,
       readConfigObject,
       api,
-      slangStoreWritable,
       stickerStoreWritable,
       ownerAudit,
       readRoleState,
@@ -118,17 +393,6 @@ export function createConsoleServer(deps) {
       PRESET_BACKUP_DIR,
       extractPresetPrefix,
       presetPromptBlockers,
-      createSlangEntry,
-      SLANG_STATUS,
-      saveSlangStore,
-      slangWindows,
-      slangExtractionCooldowns,
-      slangSubmitTimes,
-      slangResearchingIds,
-      queueSlangTask,
-      runSlangExtraction,
-      runSlangResearch,
-      invalidateSlangLearnerSession,
       normalizeOwnerQQ,
       normalizeAllowlist,
       REASONING_EFFORT_OPTIONS,
@@ -187,8 +451,6 @@ export function createConsoleServer(deps) {
       replyTimingV2,
       formatMemoryV2,
       formatParticipationV2,
-      confirmedSlangListV2,
-      buildSlangContext,
       stickerEntries,
       buildStickerContext,
       buildStickerStrategyHint,
@@ -269,9 +531,6 @@ export function createConsoleServer(deps) {
       formatForwardResponse,
       fetchMediaData,
       appendMemoryV2,
-      allowSlangSubmit,
-      publicSlangEntry,
-      mergeEvidence,
       findMessageMedia,
       unquoteJsonString,
       SENSITIVE_RE,
@@ -586,23 +845,16 @@ export function createConsoleServer(deps) {
             return;
           }
         }
-        // 只读降级：黑话库/表情库在启动时加载失败时，写接口必须**明确失败**。
+        // 只读降级：表情库在启动时加载失败时，写接口必须**明确失败**。
         // 旧行为是 save 函数里只打一行日志就 return，而接口照样回 {ok:true}：
         // 控制台显示"✅ 已保存"，实际只改在内存里，重启后全部消失。
         if (req.method !== 'GET') {
-          const readonlyStore = (!slangStoreWritable && (url.pathname === '/api/slang'
-            || url.pathname === '/api/slang/clear'
-            || url.pathname === '/api/slang/extract'
-            || url.pathname === '/api/slang/research'
-            || url.pathname.startsWith('/api/slang/batch-')
-            || url.pathname === '/api/socialV2/slang/submit')) ? '黑话库'
-            : (!stickerStoreWritable && (url.pathname === '/api/stickers/sync'
+          const readonlyStore = (!stickerStoreWritable && (url.pathname === '/api/stickers/sync'
               || url.pathname === '/api/stickers/note'
               || url.pathname === '/api/stickers/remark'
               || url.pathname === '/api/socialV2/sticker-note'
               || url.pathname === '/api/socialV2/sticker-remark'
-              || url.pathname === '/api/socialV2/collect-sticker')) ? '表情库'
-              : '';
+              || url.pathname === '/api/socialV2/collect-sticker')) ? '表情库' : '';
           if (readonlyStore) {
             sendJson({ ok: false, error: `${readonlyStore}处于只读降级状态（启动时加载失败，未覆盖原文件），本次修改不会落盘；请修复 state/ 下的对应文件后重启桥接` }, 503);
             return;
@@ -644,7 +896,9 @@ export function createConsoleServer(deps) {
           sendJson({
             mode: deps.currentMode,
             root: ROOT,
-            dshBaseUrl: cfg.dsh.baseUrl,
+            // 插件用它核对「桥接连的 DSH 地址是否与宿主一致」并决定是否自动重启；
+            // 桥接启动时以 DSH_WEB_URL 覆盖 cfg.dsh.baseUrl，这里如实回报实际生效的值（standalone-audit P0-2）。
+            dshBaseUrl: String(process.env.DSH_WEB_URL || process.env.SURFCORE_DSH_URL || '').trim() || cfg.dsh.baseUrl,
             closedAgentPreset: deps.closedAgentPreset,
             role: rs.role ?? null,
             roleMode: rs.mode ?? 'active',
@@ -690,8 +944,62 @@ export function createConsoleServer(deps) {
             // 上游健康只给操作者看：它包含网关诊断信息（good/hint），
             // 属于管理侧观测，不该进 QQ 会话里那个受限的智能体视图。
             snowluma: snowlumaHealthSnapshot(),
+            // 当前 QQ 后端的能力声明摘要（supported/unknown/unsupported 计数 + 被门控的 action）。
+            // 旧 legacy 引擎没有 capabilityReport → null；不改变原有字段含义。
+            capability: qqCapabilitySummary(qqEngine),
             activity: readActivityTail(100)
           });
+          return;
+        }
+        // ── 主页面仪表盘：QQ 概览（登录态 / 群 / 私聊 / 好友 / 角色映射）─────────
+        // 鉴权与 /api/status 同规则（console token）；带 agent 调用头/令牌的请求已在
+        // 上面的白名单被挡掉。实时向 OneBot/SnowLuma 取，成功时原子写 state/qq-overview.json
+        // 缓存（无 token）；bot 不在线时返回 { ok:true, degraded:true, cached } 供仪表盘降级。
+        if (req.method === 'GET' && url.pathname === '/api/dashboard/qq') {
+          const overviewPath = path.join(STATE_DIR, 'qq-overview.json');
+          const cachedOverview = () => {
+            try { return readJsonSafe(overviewPath, null); } catch { return null; }
+          };
+          const rpc = makeConsoleQqRpc({ qqEngine, bot });
+          if (!rpc) {
+            const prev = cachedOverview();
+            sendJson({
+              ok: true,
+              degraded: true,
+              fetchedAt: prev?.fetchedAt ?? null,
+              cached: prev,
+              error: {
+                code: 'qq.rpc_unavailable',
+                error: '没有可用的 QQ RPC（qqEngine / bot 都没注入）',
+                hint: '重启 QQ 桥接；看桥接日志里 qqEngine / bot 的初始化报错',
+              },
+            });
+            return;
+          }
+          try {
+            const overview = await buildQqOverview(rpc, { socialV2, groupProfile, ownerQQ: cfg.ownerQQ ?? null });
+            try { atomicWriteJson(overviewPath, overview); } catch (error) { log(`写 qq-overview.json 缓存失败：${error?.message ?? error}`); }
+            sendJson({ ok: true, degraded: false, ...overview });
+          } catch (error) {
+            const prev = cachedOverview();
+            log(`仪表盘 QQ 概览失败：${error?.message ?? error}`);
+            sendJson({
+              ok: true,
+              degraded: true,
+              fetchedAt: prev?.fetchedAt ?? null,
+              cached: prev,
+              error: {
+                // 尽量保留底层结构化 code/hint（如 QQ_RUNTIME_UNSUPPORTED_CAPABILITY），
+                // 没有时回退旧分类码；category 始终标明这是概览读取失败。
+                code: error?.code || 'qq.overview_failed',
+                category: 'qq.overview_failed',
+                error: `读取 QQ 在线数据失败：${error?.message ?? error}`,
+                hint: error?.hint || '确认 SnowLuma / QQ 在线且桥接已连上；下面展示的是上一次缓存（可能过期）',
+                ...(error?.action ? { action: String(error.action) } : {}),
+                ...(error?.capabilityStatus ? { capabilityStatus: String(error.capabilityStatus) } : {}),
+              },
+            });
+          }
           return;
         }
         // ── B站记忆 / 动态 / 分享（管理端只读状态 + 手动触发，供排查）─────────
@@ -1050,261 +1358,6 @@ export function createConsoleServer(deps) {
           return;
         }
 
-        // ── 黑话库管理 ──────────────────────────────────────────────────────
-        if (req.method === 'GET' && url.pathname === '/api/slang') {
-          const status = url.searchParams.get('status') || '';
-          const list = status ? deps.slangEntries.filter((e) => e.status === status) : deps.slangEntries;
-          sendJson({ entries: list, config: cfg.slang, writable: slangStoreWritable });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang') {
-          const body = await readBody();
-          const content = String(body.content ?? '').trim();
-          if (!content) { sendJson({ ok: false, error: '黑话内容不能为空' }, 400); return; }
-          if (deps.slangEntries.some((e) => e.content === content)) { sendJson({ ok: false, error: `黑话「${content}」已存在` }, 400); return; }
-          const entry = createSlangEntry({
-            content,
-            meaning: String(body.meaning ?? '').trim(),
-            usage: String(body.usage ?? '').trim(),
-            example: String(body.example ?? '').trim(),
-            risk: String(body.risk ?? '').trim(),
-            sources: Array.isArray(body.sources) ? body.sources.map(String).filter(Boolean) : [],
-            status: body.status === SLANG_STATUS.CANDIDATE ? SLANG_STATUS.CANDIDATE : SLANG_STATUS.CONFIRMED,
-            source: 'manual',
-            evidence: Array.isArray(body.evidence) ? body.evidence : []
-          });
-          deps.slangEntries.push(entry);
-          saveSlangStore();
-          log(`控制台：新增黑话「${content}」`);
-          sendJson({ ok: true, entry });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/clear') {
-          const body = await readBody();
-          const status = String(body.status ?? '').trim();
-          if (status && ![SLANG_STATUS.CANDIDATE, SLANG_STATUS.CONFIRMED, SLANG_STATUS.REJECTED].includes(status)) {
-            sendJson({ ok: false, error: `无效的 status：${status}，仅支持 candidate/confirmed/rejected 或留空全部删除` }, 400);
-            return;
-          }
-          let removedCount = 0;
-          if (status) {
-            removedCount = deps.slangEntries.filter((e) => e.status === status).length;
-            setSlangEntries(deps.slangEntries.filter((e) => e.status !== status));
-          } else {
-            removedCount = deps.slangEntries.length;
-            setSlangEntries([]);
-            // 清空所有时同步清掉待提取窗口和冷却，避免“删了又回来”
-            slangWindows.clear();
-            slangExtractionCooldowns.clear();
-            slangSubmitTimes.clear();
-            slangResearchingIds.clear();
-          }
-          saveSlangStore();
-          log(`控制台：清空黑话 ${removedCount} 条${status ? `（${status}）` : ''}`);
-          sendJson({ ok: true, removedCount });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/batch-delete') {
-          const body = await readBody();
-          const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
-          const status = String(body.status ?? '').trim();
-          if (ids.length) {
-            const idSet = new Set(ids);
-            const before = deps.slangEntries.length;
-            setSlangEntries(deps.slangEntries.filter((e) => !idSet.has(e.id)));
-            const removedCount = before - deps.slangEntries.length;
-            if (!removedCount) { sendJson({ ok: false, error: '没有匹配到要删除的黑话' }, 404); return; }
-            saveSlangStore();
-            log(`控制台：批量删除黑话 ${removedCount} 条`);
-            sendJson({ ok: true, removedCount });
-            return;
-          }
-          if (status && ![SLANG_STATUS.CANDIDATE, SLANG_STATUS.CONFIRMED, SLANG_STATUS.REJECTED].includes(status)) {
-            sendJson({ ok: false, error: `无效的 status：${status}` }, 400);
-            return;
-          }
-          if (!status) { sendJson({ ok: false, error: '请提供 ids 或 status' }, 400); return; }
-          const removedCount = deps.slangEntries.filter((e) => e.status === status).length;
-          setSlangEntries(deps.slangEntries.filter((e) => e.status !== status));
-          saveSlangStore();
-          log(`控制台：批量删除黑话 ${removedCount} 条（${status}）`);
-          sendJson({ ok: true, removedCount });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/batch-confirm') {
-          const body = await readBody();
-          const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
-          if (!ids.length) { sendJson({ ok: false, error: '请选择要确认的黑话' }, 400); return; }
-          let confirmedCount = 0;
-          let skippedCount = 0;
-          const skipped = [];
-          for (const id of ids) {
-            const idx = deps.slangEntries.findIndex((e) => e.id === id);
-            if (idx < 0) { skippedCount++; skipped.push({ id, reason: '不存在' }); continue; }
-            const entry = deps.slangEntries[idx];
-            if (entry.status !== SLANG_STATUS.CANDIDATE) { skippedCount++; skipped.push({ id, content: entry.content, reason: '不是候选' }); continue; }
-            if (!entry.meaning || !String(entry.meaning).trim()) { skippedCount++; skipped.push({ id, content: entry.content, reason: '缺少含义' }); continue; }
-            entry.status = SLANG_STATUS.CONFIRMED;
-            entry.updatedAt = new Date().toISOString();
-            confirmedCount++;
-          }
-          if (confirmedCount) saveSlangStore();
-          log(`控制台：批量确认黑话 ${confirmedCount} 条，跳过 ${skippedCount} 条`);
-          sendJson({ ok: true, confirmedCount, skippedCount, skipped: skipped.slice(0, 20) });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/batch-reject') {
-          const body = await readBody();
-          const ids = Array.isArray(body.ids) ? body.ids.map(String).filter(Boolean) : [];
-          if (!ids.length) { sendJson({ ok: false, error: '请选择要拒绝的黑话' }, 400); return; }
-          let rejectedCount = 0;
-          for (const id of ids) {
-            const idx = deps.slangEntries.findIndex((e) => e.id === id);
-            if (idx < 0) continue;
-            const entry = deps.slangEntries[idx];
-            if (entry.status === SLANG_STATUS.REJECTED) continue;
-            entry.status = SLANG_STATUS.REJECTED;
-            entry.updatedAt = new Date().toISOString();
-            rejectedCount++;
-          }
-          if (rejectedCount) saveSlangStore();
-          log(`控制台：批量拒绝黑话 ${rejectedCount} 条`);
-          sendJson({ ok: true, rejectedCount });
-          return;
-        }
-        const slangMatch = url.pathname.match(/^\/api\/slang\/([^/]+)(?:\/(confirm|reject))?$/);
-        if (req.method === 'PATCH' && slangMatch && !slangMatch[2]) {
-          const id = slangMatch[1];
-          const idx = deps.slangEntries.findIndex((e) => e.id === id);
-          if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
-          const body = await readBody();
-          const entry = { ...deps.slangEntries[idx] };
-          if (body.content !== undefined) entry.content = String(body.content ?? '').trim();
-          if (body.content !== undefined && deps.slangEntries.some((e) => e.id !== id && e.content === entry.content)) {
-            sendJson({ ok: false, error: `黑话「${entry.content}」已存在` }, 400);
-            return;
-          }
-          if (body.meaning !== undefined) entry.meaning = String(body.meaning ?? '').trim();
-          if (body.usage !== undefined) entry.usage = String(body.usage ?? '').trim();
-          if (body.example !== undefined) entry.example = String(body.example ?? '').trim();
-          if (body.risk !== undefined) entry.risk = String(body.risk ?? '').trim();
-          if (body.sources !== undefined) entry.sources = Array.isArray(body.sources) ? body.sources.map(String).filter(Boolean).slice(0, 10) : [];
-          if (body.status !== undefined && [SLANG_STATUS.CANDIDATE, SLANG_STATUS.CONFIRMED, SLANG_STATUS.REJECTED].includes(body.status)) entry.status = body.status;
-          if (!entry.content) { sendJson({ ok: false, error: '黑话内容不能为空' }, 400); return; }
-          entry.updatedAt = new Date().toISOString();
-          deps.slangEntries[idx] = entry;
-          saveSlangStore();
-          log(`控制台：更新黑话「${entry.content}」`);
-          sendJson({ ok: true, entry });
-          return;
-        }
-        if (req.method === 'POST' && slangMatch && slangMatch[2] === 'confirm') {
-          const id = slangMatch[1];
-          const idx = deps.slangEntries.findIndex((e) => e.id === id);
-          if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
-          const body = await readBody();
-          const entry = deps.slangEntries[idx];
-          if (body.meaning !== undefined) entry.meaning = String(body.meaning ?? '').trim();
-          if (body.usage !== undefined) entry.usage = String(body.usage ?? '').trim();
-          if (body.example !== undefined) entry.example = String(body.example ?? '').trim();
-          if (body.risk !== undefined) entry.risk = String(body.risk ?? '').trim();
-          if (body.sources !== undefined) entry.sources = Array.isArray(body.sources) ? body.sources.map(String).filter(Boolean).slice(0, 10) : [];
-          if (!entry.meaning) {
-            sendJson({ ok: false, error: '请先填写含义再确认，否则不会注入 AI 上下文' }, 400);
-            return;
-          }
-          entry.status = SLANG_STATUS.CONFIRMED;
-          entry.updatedAt = new Date().toISOString();
-          saveSlangStore();
-          log(`控制台：确认黑话「${entry.content}」`);
-          sendJson({ ok: true, entry });
-          return;
-        }
-        if (req.method === 'POST' && slangMatch && slangMatch[2] === 'reject') {
-          const id = slangMatch[1];
-          const idx = deps.slangEntries.findIndex((e) => e.id === id);
-          if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
-          const entry = deps.slangEntries[idx];
-          entry.status = SLANG_STATUS.REJECTED;
-          entry.updatedAt = new Date().toISOString();
-          saveSlangStore();
-          log(`控制台：拒绝黑话「${entry.content}」`);
-          sendJson({ ok: true, entry });
-          return;
-        }
-        if (req.method === 'DELETE' && slangMatch && !slangMatch[2]) {
-          const id = slangMatch[1];
-          const idx = deps.slangEntries.findIndex((e) => e.id === id);
-          if (idx < 0) { sendJson({ ok: false, error: '黑话不存在' }, 404); return; }
-          const [removed] = deps.slangEntries.splice(idx, 1);
-          saveSlangStore();
-          log(`控制台：删除黑话「${removed.content}」`);
-          sendJson({ ok: true, removed });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/extract') {
-          if (cfg.slang?.enabled === false) { sendJson({ ok: false, error: '黑话学习已关闭（slang.enabled=false）' }, 400); return; }
-          const body = await readBody();
-          const key = String(body.key ?? '').trim();
-          if (key && slangWindows.has(key)) {
-            queueSlangTask(() => runSlangExtraction(key));
-            sendJson({ ok: true, key });
-          } else {
-            const firstKey = slangWindows.keys().next().value;
-            if (!firstKey) { sendJson({ ok: false, error: '当前没有可学习消息窗口' }, 400); return; }
-            queueSlangTask(() => runSlangExtraction(firstKey));
-            sendJson({ ok: true, key: firstKey });
-          }
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/research') {
-          if (cfg.slang?.enabled === false) { sendJson({ ok: false, error: '黑话学习已关闭（slang.enabled=false）' }, 400); return; }
-          const body = await readBody();
-          const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
-          const candidates = ids.length
-            ? deps.slangEntries.filter((e) => ids.includes(e.id) && e.status === SLANG_STATUS.CANDIDATE)
-            : deps.slangEntries.filter((e) => e.status === SLANG_STATUS.CANDIDATE);
-          if (!candidates.length) { sendJson({ ok: false, error: '没有可研究的候选黑话' }, 400); return; }
-          queueSlangTask(() => runSlangResearch(candidates));
-          sendJson({ ok: true, count: candidates.length });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/slang/config') {
-          const body = await readBody();
-          const oldPreset = cfg.slang?.learnerPreset;
-          const oldWorkspaceTitle = cfg.slang?.workspaceTitle;
-          const configFile = path.join(ROOT, 'config.json');
-          const file = readConfigObject(configFile);
-          const merged = { ...(file.slang ?? {}), ...body };
-          if (typeof merged.enabled === 'boolean') merged.enabled = merged.enabled;
-          else if (merged.enabled !== undefined) merged.enabled = merged.enabled === true;
-          if (merged.extractMinMessages !== undefined) merged.extractMinMessages = Math.max(1, Math.round(Number(merged.extractMinMessages) || 1));
-          if (merged.extractCooldownMs !== undefined) merged.extractCooldownMs = Math.max(0, Math.round(Number(merged.extractCooldownMs) || 0));
-          if (merged.injectMax !== undefined) merged.injectMax = Math.min(30, Math.max(1, Math.round(Number(merged.injectMax) || 1)));
-          if (merged.autoResearch !== undefined) merged.autoResearch = merged.autoResearch === true;
-          if (merged.learnerPreset !== undefined) merged.learnerPreset = String(merged.learnerPreset ?? '').trim();
-          if (merged.workspaceTitle !== undefined) merged.workspaceTitle = String(merged.workspaceTitle ?? '').trim() || 'QQ 黑话学习';
-          if (body.inferenceThresholds !== undefined) {
-            const raw = Array.isArray(body.inferenceThresholds)
-              ? body.inferenceThresholds
-              : String(body.inferenceThresholds).split(/[,，\s]+/);
-            merged.inferenceThresholds = [...new Set(raw.map((n) => Math.max(1, Math.round(Number(n) || 1))))].sort((a, b) => a - b);
-            if (!merged.inferenceThresholds.length) merged.inferenceThresholds = [2, 4, 8];
-          }
-          file.slang = merged;
-          atomicWriteJson(configFile, file);
-          cfg.slang = { ...cfg.slang, ...merged };
-          if (body.learnerPreset !== undefined && String(body.learnerPreset ?? '').trim() !== String(oldPreset ?? '')) {
-            invalidateSlangLearnerSession();
-            log('黑话学习 preset 已变更，已重置学习会话');
-          } else if (body.workspaceTitle !== undefined && String(body.workspaceTitle ?? '').trim() !== String(oldWorkspaceTitle ?? '')) {
-            invalidateSlangLearnerSession();
-            log('黑话学习工作区名已变更，已重置学习会话');
-          }
-          log('控制台：黑话系统配置已更新');
-          sendJson({ ok: true, config: cfg.slang });
-          return;
-        }
         // ── 会话查看 ──────────────────────────────────────────────────────────
         if (req.method === 'GET' && url.pathname === '/api/sessions') {
           const list = [];
@@ -1617,7 +1670,8 @@ export function createConsoleServer(deps) {
             const result = await runPurpose({ force: body.force !== false });
             sendJson(result, result.ok ? 200 : 409);
           } catch (error) {
-            sendJson({ ok: false, error: `试一次失败：${error?.message ?? error}` }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_PURPOSE_RUN_FAILED', hint: '查看桥接日志确认 QQ 通道与目的任务配置后重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -1640,7 +1694,8 @@ export function createConsoleServer(deps) {
             log(`控制台：测试发送 ${kind}:${id} 成功`);
             sendJson({ ok: true, kind, id, message_id: result?.message_id ?? result });
           } catch (error) {
-            sendJson({ ok: false, error: `发送失败: ${error?.message ?? error}` }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_TEST_SEND_FAILED', hint: '确认 QQ 已登录、目标在白名单内，且当前 QQ 后端已声明支持发送动作后重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -1832,7 +1887,7 @@ export function createConsoleServer(deps) {
             merged.autoReplyCheckMs = Number.isFinite(n) ? Math.max(1000, Math.round(n)) : (current.autoReplyCheckMs ?? 30000);
           }
           // tools：只接受布尔开关
-          const toolFlags = ['getPrompt', 'getUnread', 'getRecent', 'socialState', 'sendGroup', 'sendPrivate', 'reply', 'sendBurst', 'sendMessage', 'waitMessages', 'feedback', 'getMyRecent', 'getMessageDetail', 'getActiveMembers', 'setWakeConfig', 'markRead', 'memory', 'slangQuery', 'slangSubmit', 'getImages', 'getForwardMsg', 'sendPoke', 'listStickers', 'getStickerImage', 'sendSticker', 'setStickerRemark', 'stickerNote', 'collectSticker', 'getSelfImage', 'sendVoice'];
+          const toolFlags = ['getPrompt', 'getUnread', 'getRecent', 'socialState', 'sendGroup', 'sendPrivate', 'reply', 'sendBurst', 'sendMessage', 'waitMessages', 'feedback', 'getMyRecent', 'getMessageDetail', 'getActiveMembers', 'setWakeConfig', 'markRead', 'memory', 'getImages', 'getForwardMsg', 'sendPoke', 'listStickers', 'getStickerImage', 'sendSticker', 'setStickerRemark', 'stickerNote', 'collectSticker', 'getSelfImage', 'sendVoice'];
           if (body.tools && typeof body.tools === 'object') {
             merged.tools = { ...(current.tools ?? {}), ...body.tools };
             for (const k of toolFlags) {
@@ -2119,8 +2174,6 @@ export function createConsoleServer(deps) {
             markRead: 'qq_mark_read',
             closeConversation: 'qq_close_conversation',
             memory: 'qq_memory_append / qq_memory_query / qq_memory_remove / qq_memory_clear',
-            slangQuery: 'qq_slang_query',
-            slangSubmit: 'qq_slang_submit',
             getImages: 'qq_get_message_images',
             getForwardMsg: 'qq_get_forward_msg',
             sendPoke: 'qq_send_poke',
@@ -2165,11 +2218,6 @@ export function createConsoleServer(deps) {
             wakeSafety: computeWakeSafetyV2(st.wakeConfig),
             memory: formatMemoryV2(st),
             participation: formatParticipationV2(st),
-            slang: {
-              enabled: cfg.slang?.enabled !== false,
-              entries: confirmedSlangListV2(),
-              block: buildSlangContext(deps.slangEntries, cfg.slang?.injectMax ?? 8)
-            },
             stickers: {
               enabled: cfg.socialV2?.sticker?.enabled !== false,
               total: stickerEntries.length,
@@ -2278,12 +2326,12 @@ export function createConsoleServer(deps) {
           // 如果当前已经是“潜水”唤醒配置，且最近还有对话/刚被唤醒，不允许用 mark_read 直接回到潜水；
           // 必须先等够沉睡前观察窗口，避免“聊两句又去潜水”。
           if (isSleepingConfigV2(st.wakeConfig) && preSleepWaitBlockedV2(st) && !preSleepTriviallySatisfiedV2(st, throughSeq)) {
-            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 12000);
             const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
-            const remainMin = Math.ceil(remaining / 60000);
+            const remainSec = Math.ceil(remaining / 1000);
             sendJson({
               ok: false,
-              error: `还不能通过 qq_mark_read 直接回到潜水：还需等待约 ${remainMin} 分钟无新消息，或调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察。如果等待期间有人发新消息，请先查看返回的 newMessages；判断不需要你参与就可以直接收尾沉睡，若你参与了则需下次再等观察窗口。`,
+              error: `还不能通过 qq_mark_read 直接回到潜水：还需等待约 ${remainSec} 秒无新消息，或调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察。如果等待期间有人发新消息，请先查看返回的 newMessages；判断不需要你参与就可以直接收尾沉睡，若你参与了则需下次再等观察窗口。`,
               preSleepWaitMs: preSleepMs,
               preSleepWaitRemainingMs: remaining
             }, 400);
@@ -2439,12 +2487,12 @@ export function createConsoleServer(deps) {
           // 沉睡前强制观察窗口：除非对方明确结束、或已经安静/等待足够时间，否则不允许 AI 聊两句就设置潜水。
           // 控制台/管理员（没有 x-agent-token）直接设置时不受这条约束——那是人在操作，不是 AI 逃避观察。
           if (!!req.headers['x-agent-token'] && isSleepingConfigV2(next) && preSleepWaitBlockedV2(st) && !preSleepTriviallySatisfiedV2(st, throughSeq)) {
-            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+            const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 12000);
             const remaining = Math.max(0, preSleepMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0));
-            const remainMin = Math.ceil(remaining / 60000);
+            const remainSec = Math.ceil(remaining / 1000);
             sendJson({
               ok: false,
-              error: `还不能立刻设置潜水/下一次唤醒：还需等待约 ${remainMin} 分钟无新消息，或调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察。如果等待期间有人发新消息，请先查看返回的 newMessages；判断不需要你参与就可以直接设置并沉睡，若你参与了则需下次再等观察窗口。`,
+              error: `还不能立刻设置潜水/下一次唤醒：还需等待约 ${remainSec} 秒无新消息，或调用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成一次沉睡前观察。如果等待期间有人发新消息，请先查看返回的 newMessages；判断不需要你参与就可以直接设置并沉睡，若你参与了则需下次再等观察窗口。`,
               preSleepWaitMs: preSleepMs,
               preSleepWaitRemainingMs: remaining
             }, 400);
@@ -2464,7 +2512,7 @@ export function createConsoleServer(deps) {
           st.wakeConfig.confirmedAt = Date.now();
           st.wakeConfig.confirmedBy = 'set_wake_config';
           st.lastActionAt = Date.now();
-          // 已成功设置下一次唤醒：本轮沉睡前观察标记作废，下次想再睡需重新走 5 分钟观察。
+          // 已成功设置下一次唤醒：本轮沉睡前观察标记作废，下次想再睡需重新走 12 秒观察。
           st.preSleepWaitSatisfiedAt = 0;
           st.preSleepWaitObservedAt = 0;
           st.preSleepWaitAccumMs = 0;
@@ -2754,7 +2802,8 @@ export function createConsoleServer(deps) {
             }
             if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
             saveSocialV2State();
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_SEND_FAILED', hint: '确认 QQ 在线且当前后端已声明支持发送动作；若使用外部 OneBot 后端，请查看能力清单后重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -2908,7 +2957,8 @@ export function createConsoleServer(deps) {
             }
             if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
             saveSocialV2State();
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_SEND_FAILED', hint: '确认 QQ 在线且当前后端已声明支持发送动作；若使用外部 OneBot 后端，请查看能力清单后重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -3016,7 +3066,8 @@ export function createConsoleServer(deps) {
             if (idx >= 0) st.sendTimes.splice(idx, 1);
             if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
             log(`[reserved2] 工具拍一拍失败 ${key}:`, error?.message ?? error);
-            sendJson({ ok: false, error: `拍一拍失败：${error?.message ?? error}` }, error?.statusCode ?? 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_POKE_FAILED', error: '拍一拍失败', hint: '确认 QQ 在线且当前后端已声明支持拍一拍动作；可改用 /api/send/* 发送文本，或查看能力清单。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -3381,7 +3432,8 @@ export function createConsoleServer(deps) {
               : resolveVoicePathForOperator(body.file ?? body.path ?? '');
           } catch (error) {
             const msg = error?.message ?? String(error);
-            sendJson({ ok: false, code: error?.code || '', hint: error?.hint || '', error: msg }, /语音合成|TTS|voice\./.test(msg) ? 502 : 400);
+            const failure = consoleSendFailure(error, { status: /语音合成|TTS|voice\./.test(msg) ? 502 : 400, code: 'QQ_VOICE_FAILED', error: msg, hint: '确认语音服务/语音包就绪后重试；或改用文本发送并查看桥接日志。' });
+            sendJson(failure.body, failure.status);
             return;
           }
           // 音量参数先校验（写错了当场告诉你，不要等到发的时候才炸）
@@ -3429,18 +3481,24 @@ export function createConsoleServer(deps) {
             let readbackText = null;
             if (body.readback === true && sent.messageId) {
               try {
-                const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-                const res = await fetch(`${httpUrl}/fetch_ptt_text`, {
-                  method: 'POST',
-                  headers: {
-                    'content-type': 'application/json',
-                    ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-                  },
-                  body: JSON.stringify({ message_id: String(sent.messageId) }),
-                  signal: AbortSignal.timeout(30000)
-                });
-                const rb = await res.json().catch(() => ({}));
-                if (res.ok && rb.status === 'ok' && rb.retcode === 0) readbackText = rb.data?.text ?? '';
+                if (qqEngine && typeof qqEngine.request === 'function') {
+                  const data = await qqEngine.request('fetch_ptt_text', { message_id: String(sent.messageId) }, { timeoutMs: 30000 });
+                  readbackText = data?.text ?? '';
+                } else {
+                  // 兼容独立调用（单测）未注入 qqEngine 的情况：保留原直连实现。
+                  const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+                  const res = await fetch(`${httpUrl}/fetch_ptt_text`, {
+                    method: 'POST',
+                    headers: {
+                      'content-type': 'application/json',
+                      ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
+                    },
+                    body: JSON.stringify({ message_id: String(sent.messageId) }),
+                    signal: AbortSignal.timeout(30000)
+                  });
+                  const rb = await res.json().catch(() => ({}));
+                  if (res.ok && rb.status === 'ok' && rb.retcode === 0) readbackText = rb.data?.text ?? '';
+                }
               } catch (error) {
                 log(`[voice] 转写回读失败：${error?.message ?? error}`);
               }
@@ -3456,7 +3514,8 @@ export function createConsoleServer(deps) {
               loudness: sent.loudness
             });
           } catch (error) {
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_VOICE_SEND_FAILED', hint: '确认 QQ 在线、语音服务可用且当前后端已声明支持语音发送（record）；可改用文本发送或查看桥接日志。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -3531,15 +3590,17 @@ export function createConsoleServer(deps) {
               });
             } catch (error) {
               const msg = error?.message ?? String(error);
-              const code = /频率超限/.test(msg) ? 429 : /语音合成|TTS/.test(msg) ? 502 : 400;
-              sendJson({ ok: false, code: error?.code || '', hint: error?.hint || '', error: msg }, code);
+              const status = /频率超限/.test(msg) ? 429 : /语音合成|TTS/.test(msg) ? 502 : 400;
+              const failure = consoleSendFailure(error, { status, code: 'QQ_VOICE_FAILED', error: msg, hint: '确认语音服务/语音包与额度后重试；或改用文本发送。' });
+              sendJson(failure.body, failure.status);
               return;
             }
           } else {
             try {
               resolved = resolveVoicePathForV2(libRef);
             } catch (error) {
-              sendJson({ ok: false, error: error?.message ?? String(error) }, 400);
+              const failure = consoleSendFailure(error, { status: 400, code: 'QQ_VOICE_PATH_INVALID', hint: '请检查 voice 库名称或文件路径后重试。' });
+              sendJson(failure.body, failure.status);
               return;
             }
           }
@@ -3578,7 +3639,8 @@ export function createConsoleServer(deps) {
             });
           } catch (error) {
             // 额度只在真正发出后才记账（voiceBudgetCommit），所以失败路径无需回滚。
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_VOICE_SEND_FAILED', hint: '确认 QQ 在线、语音服务可用且当前后端已声明支持语音发送（record）；可改用文本发送或查看桥接日志。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -3689,7 +3751,8 @@ export function createConsoleServer(deps) {
             if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
             saveSocialV2State();
             log(`[sticker] 工具发送表情失败 ${key}: ${error?.message ?? error}`);
-            sendJson({ ok: false, error: `发送表情失败：${error?.message ?? error}` }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_STICKER_SEND_FAILED', error: '发送表情失败', hint: '确认表情仍可用，且当前后端已声明支持表情发送；可改用纯文本发送或查看桥接日志。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -4035,12 +4098,12 @@ export function createConsoleServer(deps) {
             sendJson({ ok: false, error: '等待期间会话已重置或权限已变化，请重新读取会话' }, 403);
             return;
           }
-          const preSleepWaitMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+          const preSleepWaitMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 12000);
           const preSleepRemainingMs = preSleepWaitBlockedV2(st)
             ? Math.max(0, preSleepWaitMs - ((st.lastIncomingAt || 0) ? Date.now() - st.lastIncomingAt : 0))
             : 0;
           const quiet = (replyWait || (arrived && quietMs > 0)) && (Date.now() - lastNewAt >= quietMs);
-          // 判断这次等待是否是“沉睡前观察尝试”：AI 明确请求等满观察窗口（默认 5 分钟）。
+          // 判断这次等待是否是“沉睡前观察尝试”：AI 明确请求等满观察窗口（默认 12 秒）。
           // 只有这种尝试里等到新消息，才会把“已观察并看到新消息”标记下来，允许 AI 看过新消息后直接决定不参与并沉睡。
           const preSleepAttempt = !replyWait && timeoutMs >= preSleepWaitMs;
           // 只有“没等到新消息且总时长达到观察窗口”或“最后一条新消息之后安静满了观察窗口”才算满足沉睡前等待；
@@ -4057,7 +4120,7 @@ export function createConsoleServer(deps) {
             st.preSleepWaitAccumMs = 0;
           } else if (!replyWait) {
             // 等待期间有新消息：
-            // - 如果这是一次 5 分钟沉睡前观察尝试，则标记“已观察”，AI 看过 newMessages 后可自行决定是否参与；
+            // - 如果这是一次 12 秒沉睡前观察尝试，则标记“已观察”，AI 看过 newMessages 后可自行决定是否参与；
             // - 否则只清空累计，不算完成沉睡前观察。
             if (preSleepAttempt) {
               st.preSleepWaitObservedAt = Date.now();
@@ -4403,7 +4466,8 @@ export function createConsoleServer(deps) {
             sendJson({ ok: true, key, id, ...formatted, nestedPreviews });
           } catch (error) {
             log(`合并转发查询失败 ${key} ${id}: ${error?.message ?? error}`);
-            sendJson({ ok: false, error: `合并转发查询失败：${error?.message ?? error}` }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_FORWARD_QUERY_FAILED', error: '合并转发查询失败', hint: '确认该合并转发 id 属于当前会话且仍然有效；可重新获取消息详情后重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -4422,7 +4486,8 @@ export function createConsoleServer(deps) {
             sendJson({ ok: true, key, media, images });
           } catch (error) {
             log(`转发媒体读取失败 ${key}:`, error?.message ?? error);
-            sendJson({ ok: false, error: `转发媒体读取失败：${error?.message ?? error}` }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_FORWARD_MEDIA_FAILED', error: '转发媒体读取失败', hint: '确认媒体链接可访问且当前后端已声明支持对应读取动作；可稍后重试或查看桥接日志。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -4601,87 +4666,6 @@ export function createConsoleServer(deps) {
           if (!category || category === 'memberImpression') st.memberImpressions = {};
           saveSocialV2State();
           sendJson({ ok: true, key, category: category || 'all', memory: formatMemoryV2(st) });
-          return;
-        }
-        // ── 二代黑话学习（reserved2）：AI 查询/提交黑话候选 ─────────────────
-        if (req.method === 'GET' && url.pathname === '/api/socialV2/slang/query') {
-          const key = String(url.searchParams.get('key') ?? '').trim();
-          const q = String(url.searchParams.get('q') ?? '').trim().toLowerCase();
-          if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
-          if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
-          if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
-          if (req.headers['x-agent-token'] && !v2ToolEnabled('slangQuery')) { sendJson({ ok: false, error: '工具未启用：qq_slang_query' }, 403); return; }
-          const list = confirmedSlangListV2().filter((e) => {
-            if (!q) return true;
-            return e.content.toLowerCase().includes(q)
-              || e.meaning.toLowerCase().includes(q)
-              || e.usage.toLowerCase().includes(q)
-              || e.example.toLowerCase().includes(q);
-          });
-          sendJson({
-            ok: true,
-            key,
-            total: list.length,
-            entries: list,
-            block: buildSlangContext(deps.slangEntries, cfg.slang?.injectMax ?? 8)
-          });
-          return;
-        }
-        if (req.method === 'POST' && url.pathname === '/api/socialV2/slang/submit') {
-          const body = await readBody();
-          const key = String(body.key ?? '').trim();
-          const token = String(body.token ?? '').trim();
-          const content = redactKnownTokensOnly(String(body.content ?? '')).trim();
-          const context = redactKnownTokensOnly(String(body.context ?? '')).trim();
-          if (!key) { sendJson({ ok: false, error: 'key 不能为空' }, 400); return; }
-          if (req.headers['x-agent-token'] && !agentTokenOk(key, req.headers['x-agent-token'])) { sendJson({ ok: false, error: 'agent token 无效' }, 403); return; }
-          if (req.headers['x-agent-token'] && !v2SessionAllowed(key)) { sendJson({ ok: false, error: '目标不在当前模式允许范围内' }, 403); return; }
-          if (req.headers['x-agent-token'] && !v2ToolEnabled('slangSubmit')) { sendJson({ ok: false, error: '工具未启用：qq_slang_submit' }, 403); return; }
-          if (cfg.slang?.enabled === false) { sendJson({ ok: false, error: '黑话学习已关闭（slang.enabled=false）' }, 403); return; }
-          if (!content) { sendJson({ ok: false, error: 'content 不能为空' }, 400); return; }
-          if (content.length > 50) { sendJson({ ok: false, error: '黑话词条过长（最多 50 字）' }, 400); return; }
-          if (!allowSlangSubmit(key)) { sendJson({ ok: false, error: '黑话提交过于频繁，请稍后再试' }, 429); return; }
-          const existing = deps.slangEntries.find((e) => e.content === content);
-          if (existing) {
-            if (existing.status === SLANG_STATUS.CONFIRMED) {
-              sendJson({ ok: true, duplicate: true, status: 'confirmed', entry: publicSlangEntry(existing) });
-              return;
-            }
-            if (existing.status === SLANG_STATUS.REJECTED) {
-              sendJson({ ok: false, error: '该词已被管理员拒绝，如需重新收录请联系管理员' }, 403);
-              return;
-            }
-            // candidate：累计出现次数并追加语境证据
-            existing.count = (Number(existing.count) || 0) + 1;
-            if (context) {
-              existing.evidence = mergeEvidence(existing.evidence, [{ key, sender: 'AI提交', text: context.slice(0, 200), time: Date.now() }]);
-            }
-            existing.updatedAt = new Date().toISOString();
-            saveSlangStore();
-            if (cfg.slang?.autoResearch !== false) {
-              const thresholds = Array.isArray(cfg.slang?.inferenceThresholds) ? cfg.slang.inferenceThresholds.map(Number).filter(Boolean) : [2, 4, 8];
-              if (thresholds.includes(existing.count) && existing.count > (Number(existing.lastInferenceCount) || 0)) {
-                queueSlangTask(() => runSlangResearch([existing]));
-              }
-            }
-            log(`[reserved2] AI 再次提交黑话候选「${content}」(${key})，累计 ${existing.count} 次`);
-            sendJson({ ok: true, duplicate: true, status: 'candidate', entry: publicSlangEntry(existing) });
-            return;
-          }
-          const entry = createSlangEntry({
-            content,
-            source: 'ai',
-            status: SLANG_STATUS.CANDIDATE,
-            evidence: context ? [{ key, sender: 'AI提交', text: context.slice(0, 200), time: Date.now() }] : []
-          });
-          deps.slangEntries.push(entry);
-          saveSlangStore();
-          if (cfg.slang?.autoResearch !== false) {
-            queueSlangTask(() => runSlangResearch([entry]));
-          }
-          log(`[reserved2] AI 提交黑话候选「${content}」(${key})`);
-          appendActivity(`${key} [reserved2] AI 提交黑话候选：${content}${context ? '（附语境）' : ''}`);
-          sendJson({ ok: true, entry: publicSlangEntry(entry) });
           return;
         }
         if (req.method === 'POST' && url.pathname === '/api/authorize/read') {
@@ -4863,7 +4847,8 @@ export function createConsoleServer(deps) {
             }
             if (st.sendTimes.length > 500) st.sendTimes = st.sendTimes.slice(-500);
             saveSocialV2State();
-            sendJson({ ok: false, error: error?.message ?? String(error) }, 500);
+            const failure = consoleSendFailure(error, { status: 500, code: 'QQ_SEND_FAILED', hint: '确认 QQ 在线且当前后端已声明支持发送动作；若使用外部 OneBot 后端，请查看能力清单后重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
@@ -4908,9 +4893,6 @@ export function createConsoleServer(deps) {
           social.silentContext.delete(key);
           social.silentTurns.delete(oldSessionId);
           social.exitingSessions.delete(oldSessionId);
-          slangWindows.delete(key);
-          slangExtractionCooldowns.delete(key);
-          slangSubmitTimes.delete(key);
           cancelSocialTimers(key);
           clearSocialV2Timers(key);
           pendingWakeKeys.delete(key);
@@ -4984,9 +4966,6 @@ export function createConsoleServer(deps) {
           social.silentContext.clear();
           social.silentTurns.clear();
           social.exitingSessions.clear();
-          slangWindows.clear();
-          slangExtractionCooldowns.clear();
-          slangSubmitTimes.clear();
           cancelAllSocialTimers();
           clearAllSocialV2Timers();
           // 清空工作区 = 所有会话连同 token 一起作废，两张表整体清掉（比逐会话摘除更不容易漏）。
@@ -5051,14 +5030,15 @@ export function createConsoleServer(deps) {
             });
             sendJson({ ok: true });
           } catch (error) {
-            sendJson({ ok: false, error: `发送失败：${error?.message ?? error}` }, 502);
+            const failure = consoleSendFailure(error, { status: 502, code: 'QQ_MEMORY_CARD_NOTIFY_FAILED', error: '发送失败', hint: '确认管理员 QQ 已登录且桥接在线；该告警只私聊 ownerQQ，不会自动重试。' });
+            sendJson(failure.body, failure.status);
           }
           return;
         }
         sendJson({ ok: false, error: 'not found' }, 404);
       } catch (error) {
-        const status = Number(error?.statusCode) || 500;
-        sendJson({ ok: false, error: error?.message ?? String(error) }, status);
+        const failure = consoleSendFailure(error, { status: 500, code: 'QQ_REQUEST_FAILED', hint: '请查看桥接日志定位失败原因后重试。' });
+        sendJson(failure.body, failure.status);
       }
     });
     // socket 级错误（客户端半路断开、RST）统一吞掉，只记日志。

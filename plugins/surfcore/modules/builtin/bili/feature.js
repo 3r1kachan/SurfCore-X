@@ -271,7 +271,7 @@ export function createBiliFeature(env) {
         archive(ownerCred, 'owner-credentials');
         try { fs.rmSync(ownerCred, { force: true }); } catch {}
       }
-      // 清掉配置里对应的 mid，避免下一次扫码又被"不是当前示例账号/主人"挡住
+      // 清掉配置里对应的 mid，避免下一次扫码又被"不是当前小肥鱼/主人"挡住
       try {
         const bili = readBiliConfig().config ?? {};
         if (target === 'fish' || target === 'both') bili.self = { mid: '', name: '' };

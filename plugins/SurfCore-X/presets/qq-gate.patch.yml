@@ -1,0 +1,26 @@
+# 本文件由 scripts/build-agent-preset-patches.mjs 生成，请勿手工编辑。
+# 源：dsh/agent-presets/qq-gate/preset.yml + agent.cordis.yml（人格正文与工具面都在那里改）。
+# 作用：把 qq-gate 作为一条 @deepseek-ai/dsh-agent-preset 行插入 profile（DSH 0.1.7+ 的 preset 机制）。
+# 守卫行 qq-tool-restrict 用裸说明符 surfcore/qq-tool-restrict.mjs：子行 name 按 profile 目录解析，
+# 该包以 link: 依赖注册在 profile package.json（node_modules junction 由 setup-dsh.mjs 维护）。
+- insert:
+    - id: preset-qq-gate
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: qq-gate
+        name: QQ 群聊判定器
+        description: 只回答 YES/NO 的无工具会话，用于判断一条群消息要不要唤醒主会话。
+        order: 12
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              suffix: This session only answers YES or NO about whether a chat message deserves a reply.
+              prefix: |-
+                You are a coding agent powered by the {{model}} model.
+                You are a message triage worker. Read the group chat context and the newest message, then answer whether the assistant should engage with that message. Answer with a single word: YES or NO. Never explain. Never call tools.
+          - id: qq-tool-restrict
+            name: surfcore/qq-tool-restrict.mjs
+            config:
+              allowedPrefixes:
+                - mcp__gate-disabled__

@@ -8,7 +8,6 @@ import path from 'node:path';
 import { AUDIO_EXTS, cleanupTemp, describeAudio, inspectAudio, listAudioFiles, processAudioVolume, resolveAudioProcessing, resolveAudioSource, safeJoinLibrary } from '../send-voice-lib.js';
 import { synthesizeToFile } from '../voice-tts.js';
 import { classifyVoiceError, pickFallbackRoute } from '../voice-diagnostics.js';
-import { text } from '@snowluma/sdk';
 import { truncateText } from '../md-to-plain.js';
 
 const DEPS = ["ROOT","STATE_DIR","cfg","getSocialV2State","log","saveSocialV2State","voiceSendTimes","assertOutboundAuditOk","captureSendGuard","appendActivity","enqueueSend"];
@@ -29,6 +28,7 @@ export function createVoiceDomain(deps = {}) {
     appendActivity,
     enqueueSend,
     fetchImpl = globalThis.fetch,
+    qqEngine = null,
   } = deps;
 
 function voiceTriggerBlock(key, kind, id) {
@@ -350,11 +350,16 @@ async function sendVoiceV2(key, filePath, { guard = false, audit = true, audio =
       if (assertSendAllowed) assertSendAllowed();
       // 语音条比图片大、要过一次 SILK 转码，给 60s 预算（文本/图片共用同一 sendChain，
       // 所以这条语音发完之前后面的文本会自然排队，不会插队到语音前面）。
-      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
       const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
       const params = kind === 'private'
         ? { user_id: Number(id), message: [recordSegment] }
         : { group_id: Number(id), message: [recordSegment] };
+      if (qqEngine && typeof qqEngine.request === 'function') {
+        resolveSend(await qqEngine.request(action, params, { timeoutMs: 60000 }));
+        return;
+      }
+      // 兼容独立调用（单测）未注入 qqEngine 的情况：保留原直连实现。
+      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
       const res = await fetchImpl(`${httpUrl}/${action}`, {
         method: 'POST',
         headers: {
@@ -429,19 +434,25 @@ function recordVoiceSentV2(key, sent, label) {
 async function verifyVoiceMessageSent(messageId) {
   if (!messageId) return null;
   try {
-    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-    const res = await fetchImpl(`${httpUrl}/get_msg`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-      },
-      body: JSON.stringify({ message_id: Number(messageId) }),
-      signal: AbortSignal.timeout(30000)
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.status !== 'ok' || body.retcode !== 0) return null;
-    const segments = Array.isArray(body.data?.message) ? body.data.message : [];
+    let data;
+    if (qqEngine && typeof qqEngine.request === 'function') {
+      data = await qqEngine.request('get_msg', { message_id: Number(messageId) }, { timeoutMs: 30000 });
+    } else {
+      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+      const res = await fetchImpl(`${httpUrl}/get_msg`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
+        },
+        body: JSON.stringify({ message_id: Number(messageId) }),
+        signal: AbortSignal.timeout(30000)
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || body.status !== 'ok' || body.retcode !== 0) return null;
+      data = body.data;
+    }
+    const segments = Array.isArray(data?.message) ? data.message : [];
     const record = segments.find((s) => s?.type === 'record');
     if (!record) return null;
     // 注意：只回报「确认成功 + 时长」，**不回传 file/url**。
@@ -478,18 +489,23 @@ async function sendVoiceForV2(key, voiceRef, { label = '', verify = null, readba
   const wantReadback = readback === true;
   if (wantReadback && sent.messageId) {
     try {
-      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-      const res = await fetchImpl(`${httpUrl}/fetch_ptt_text`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-        },
-        body: JSON.stringify({ message_id: String(sent.messageId) }),
-        signal: AbortSignal.timeout(30000)
-      });
-      const body = await res.json().catch(() => ({}));
-      if (res.ok && body.status === 'ok' && body.retcode === 0) readbackText = body.data?.text ?? '';
+      if (qqEngine && typeof qqEngine.request === 'function') {
+        const data = await qqEngine.request('fetch_ptt_text', { message_id: String(sent.messageId) }, { timeoutMs: 30000 });
+        readbackText = data?.text ?? '';
+      } else {
+        const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+        const res = await fetchImpl(`${httpUrl}/fetch_ptt_text`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
+          },
+          body: JSON.stringify({ message_id: String(sent.messageId) }),
+          signal: AbortSignal.timeout(30000)
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body.status === 'ok' && body.retcode === 0) readbackText = body.data?.text ?? '';
+      }
     } catch (error) {
       log(`[voice] 语音转写回读失败（不影响已发送）：${error?.message ?? error}`);
     }

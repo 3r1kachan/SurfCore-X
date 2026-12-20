@@ -89,9 +89,9 @@ await test('e2e-3 模块发现：内置模块一个不少，voice 默认启用',
     .map((e) => e.name)
     .sort();
   for (const id of onDisk) assert.ok(ids.includes(id), `磁盘上有 ${id}，但模块系统没发现它`);
-  for (const id of ['voice', 'bili', 'pet', 'memory']) assert.ok(ids.includes(id), `少了 ${id}`);
+  for (const id of ['voice', 'bili', 'memory', 'qq-extra']) assert.ok(ids.includes(id), `少了 ${id}`);
   assert.equal(host.isEnabled('voice'), true);
-  assert.ok(onDisk.length >= 4, `内置模块只有 ${onDisk.length} 个，至少应有 voice/bili/pet/memory`);
+  assert.ok(onDisk.length >= 4, `内置模块只有 ${onDisk.length} 个，至少应有 voice/bili/memory/qq-extra`);
 });
 
 await test('e2e-4 启动 voice：自带工具进快照，能被 callTool 执行', async () => {

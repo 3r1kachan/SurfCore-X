@@ -6,17 +6,34 @@
  *   · /overview 暴露 platformStart；
  *   · /bridge 的 start-qq / start-bili / start-all 在开关关闭时不会偷偷拉起平台。
  *
- * 用临时 DSH_HOME，不读写真实 ~/.dsh。
+ * 用临时 DSH_HOME / SURFCORE_ROOT 和回环 mock，不访问真实 QQ 桥接或配置。
  */
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import fs from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'surfcore-platform-host-'));
 const stateDir = path.join(tmp, 'surfcore');
+const qqRoot = path.join(tmp, 'qq');
+const qqConfig = path.join(qqRoot, 'config.json');
 fs.mkdirSync(stateDir, { recursive: true });
+fs.mkdirSync(path.join(qqRoot, 'src'), { recursive: true });
+fs.writeFileSync(path.join(qqRoot, 'src', 'bridge.js'), '// fixture only\n');
+const requests = [];
+let refreshStatus = 200;
+const server = createServer((req, res) => {
+  requests.push([req.method, req.url]);
+  if (req.url === '/api/bili/memory/refresh') {
+    res.writeHead(refreshStatus, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(refreshStatus === 200 ? { ok: true, stats: { count: 1 } } : { ok: false, error: 'fixture refresh failed' }));
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ ok: true, packs: [] }));
+});
 fs.writeFileSync(path.join(stateDir, 'config.json'), `${JSON.stringify({
   version: 1,
   bridge: { autoStart: true },
@@ -25,11 +42,11 @@ fs.writeFileSync(path.join(stateDir, 'config.json'), `${JSON.stringify({
 
 process.env.DSH_HOME = tmp;
 process.env.USERPROFILE = tmp;
+process.env.SURFCORE_ROOT = qqRoot;
 process.env.SURFCORE_SKIP_AUTOSTART = '1';
 process.env.SURFCORE_DISABLE_CHARACTER_MIGRATION = '1';
 process.env.SURFCORE_DISABLE_MEMORY_TIMER = '1';
-
-const { apply } = await import('../lib/index.js');
+for (const id of ['BILI', 'MEMORY', 'VOICE', 'QQ_EXTRA']) process.env[`SURFCORE_MODULE_${id}_DISABLED`] = '1';
 
 const routes = [];
 const effects = [];
@@ -77,6 +94,10 @@ async function invoke(route, method, url, body) {
 }
 
 try {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  fs.writeFileSync(qqConfig, JSON.stringify({ consolePort: server.address().port }));
+  const { apply } = await import('../lib/index.js');
   apply(ctx);
   const api = routes.find((route) => route.path === '/dsh-surfcore/api');
   assert.ok(api, 'API 路由没有注册');
@@ -110,12 +131,52 @@ try {
   assert.equal(empty.data.code, 'NO_COMPONENTS', '空选择必须结构化拒绝');
   assert.ok(empty.data.hint, '空选择必须给下一步');
 
+  const invalidSnow = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', {
+    action: 'detect-snowluma', path: path.join(tmp, 'not-installed'),
+  });
+  assert.equal(invalidSnow.data.code, 'snowluma_path_invalid');
+  assert.ok(invalidSnow.data.hint);
+  const snowRoot = path.join(tmp, 'SnowLuma fixture');
+  fs.mkdirSync(path.join(snowRoot, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(snowRoot, 'app', 'launcher.bat'), 'rem fixture only\r\n');
+  const detected = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', {
+    action: 'detect-snowluma', path: snowRoot,
+  });
+  assert.equal(detected.status, 200);
+  assert.equal(detected.data.path, snowRoot);
+  assert.equal(JSON.parse(fs.readFileSync(qqConfig, 'utf8')).snowluma.launcherPath, snowRoot);
+
+  const refreshed = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', { action: 'refresh-bili' });
+  assert.equal(refreshed.status, 200);
+  assert.deepEqual(refreshed.data.stats, { count: 1 });
+  assert.ok(requests.some(([method, url]) => method === 'POST' && url === '/api/bili/memory/refresh'));
+  refreshStatus = 503;
+  const failedRefresh = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', { action: 'refresh-bili' });
+  assert.equal(failedRefresh.data.ok, false);
+  assert.equal(failedRefresh.data.code, 'BILI_MEMORY_REFRESH_FAILED');
+  assert.equal(failedRefresh.data.error, 'fixture refresh failed');
+  assert.ok(failedRefresh.data.hint);
+
+  await new Promise((resolve) => server.close(resolve));
+  const stoppedSingle = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', { action: 'stop' });
+  assert.equal(stoppedSingle.status, 200);
+  assert.equal(stoppedSingle.data.already, true, '桥接未运行时单独停止也应幂等成功');
+
+  const stoppedService = await invoke(api, 'POST', '/dsh-surfcore/api/services', { id: 'bridge', action: 'stop' });
+  assert.equal(stoppedService.status, 200);
+  assert.equal(stoppedService.data.already, true, '标题栏服务路由也应接通真实停止函数');
+  const blockedRestart = await invoke(api, 'POST', '/dsh-surfcore/api/services', { id: 'bridge', action: 'restart' });
+  assert.equal(blockedRestart.status, 409);
+  assert.equal(blockedRestart.data.code, 'QQ_START_DISABLED');
+  assert.ok(blockedRestart.data.hint);
+
   const stopped = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', {
     action: 'stop-selected', components: ['qq', 'bili', 'pet', 'voice'],
   });
   assert.equal(stopped.status, 200);
-  assert.equal(stopped.data.items?.length, 4, '一键停止要覆盖四项');
-  assert.ok(stopped.data.items.every((x) => x.ok), '未运行的服务停止应幂等成功');
+  assert.equal(stopped.data.items?.length, 4, '停止兼容旧版传入的四项 ID');
+  assert.ok(stopped.data.items.every((x) => x.ok), '未运行的服务停止应幂等成功，已移除组件应跳过');
+  assert.equal(stopped.data.items.find((x) => x.id === 'pet')?.skipped, true, '已移除桌宠只跳过，不应让整组停止失败');
 
   // 一键启动：两个都关 → 跳过两边，不启动任何进程。
   const all = await invoke(api, 'POST', '/dsh-surfcore/api/bridge', { action: 'start-all' });
@@ -136,6 +197,7 @@ try {
 
   console.log('platform-start host wiring OK');
 } finally {
+  if (server.listening) await new Promise((resolve) => server.close(resolve));
   for (const fn of effects) {
     try {
       const dispose = fn();

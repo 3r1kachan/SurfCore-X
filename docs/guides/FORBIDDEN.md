@@ -6,7 +6,7 @@
 
 | 禁止项 | 为什么禁 | 怎么判 | 失败时怎么办 |
 | --- | --- | --- | --- |
-| **开发机私有绝对路径** | `<仓库根>\…`、`C:\\Users\\<用户>\…` 这类路径只在一台机器上成立；发出去别人一跑就报错，而且等于把作者机器目录公开 | 正则只认 `D:\才不是…`、`E:\项目…`、`/home/<name>`、`C:\Users\<真人>`；占位符（`<用户名>`、`somebody`）和示例路径（`D:\dshwork\pet`、`C:\Program Files`）不算 | 改成 `process.env.XXX || path.join(os.homedir(), …)`；确实必须写的登记到 `scripts/forbidden-allow.json` 的 `paths` |
+| **开发机私有绝对路径** | `D:\才不是大肥鱼\…`、`C:\Users\18136\…` 这类路径只在一台机器上成立；发出去别人一跑就报错，而且等于把作者机器目录公开 | 正则只认 `D:\才不是…`、`E:\项目…`、`/home/<name>`、`C:\Users\<真人>`；占位符（`<用户名>`、`somebody`）和示例路径（`D:\dshwork\pet`、`C:\Program Files`）不算 | 改成 `process.env.XXX || path.join(os.homedir(), …)`；确实必须写的登记到 `scripts/forbidden-allow.json` 的 `paths` |
 | **失败响应缺 `hint`** | 只说「失败了」等于没做事（AGENTS.md §1.7）；用户看到红字却不知道下一步点什么 | **不在调用点逐条查**：`lib/http-guard.js` 的 `json()` 是唯一出口，4xx/5xx 且 `ok:false` 时自动补一句 `hint`；`tests/e2e/plugin-e2e.test.mjs` 的 `e2e-7` 钉住这个行为 | 想写更贴切的提示就在响应体里自带 `hint`，兜底那句不会覆盖 |
 | **`TODO` / `FIXME` / `XXX`** | 未登记的 TODO 会烂在原地 | 文本扫描（跳过块注释行） | 现在只提示不失败；要留就登记到 `forbidden-allow.json` 的 `todo`，并在 `docs/RELEASE-QUEUE.md` 写清后续 |
 

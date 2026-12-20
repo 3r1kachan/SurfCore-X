@@ -31,6 +31,49 @@ export async function setup(ctx) {
     });
   }));
 
+  // 主页面分区：配置/启停摘要 + core.bili.status 的可用性快照；桥接状态拿不到时只缺这几项，不影响摘要。
+  try {
+    ctx.dashboard?.register({
+      id: 'overview',
+      title: 'B站',
+      order: 50,
+      icon: 'tv',
+      kind: 'status',
+      collect: async () => {
+        const cfg = ctx.config.get() ?? {};
+        const data = {
+          enabled: true,
+          running: true,
+          defaultPartition: cfg.defaultPartition || '自动',
+          dailyShare: cfg.dailyShare === true,
+          dailyShareTime: cfg.dailyShareTime || '',
+          maxPerDay: cfg.maxPerDay ?? null,
+          searchLimit: cfg.searchLimit ?? null,
+          bridgeState: 'unavailable',
+          bridgeAvailable: false,
+          bridgeBlocked: false,
+          bridgeAt: null,
+        };
+        try {
+          const status = await ctx.core?.bili?.status?.();
+          if (status && typeof status === 'object') {
+            data.bridgeAvailable = status.available === true;
+            data.bridgeBlocked = status.blocked === true;
+            data.bridgeAt = status.generatedAt ?? null;
+            data.bridgeState = status.blocked === true
+              ? 'blocked'
+              : (status.available === true ? 'ready' : (status.enabled === false ? 'disabled' : 'unavailable'));
+          }
+        } catch (error) {
+          data.bridgeError = String(error?.message ?? error);
+        }
+        return data;
+      },
+    });
+  } catch (error) {
+    ctx.log('B站模块：注册主页面分区失败：%s', String(error?.message ?? error));
+  }
+
   // 给别的模块/脚本留的钩子：谁想在「每天分享」前后加点什么，订阅这个事件即可。
   ctx.on('bili.daily-share', (payload) => ctx.log('每日分享事件：%s', JSON.stringify(payload ?? {})));
 }

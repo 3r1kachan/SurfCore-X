@@ -144,6 +144,8 @@ export function mapStatusPayload(data = {}, { port = consolePort(), pid } = {}) 
     mode: payload.mode ?? payload.currentMode ?? null,
     dsh: payload.dsh ?? null,
     snowluma: payload.snowluma ?? null,
+    // QQ 后端能力声明摘要（/api/status 的 capability 字段原样透传；旧桥接无此字段 → null）。
+    capability: payload.capability ?? null,
     sessions: payload.sessions ?? null,
     // 对话收尾：设置页卡片读它（最近一次收在哪 / 下次怎么接 / 当前判断）。
     closure: payload.closure ?? null,

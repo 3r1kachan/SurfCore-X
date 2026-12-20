@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const index = fs.readFileSync(path.join(root, 'plugins/surfcore/lib/index.js'), 'utf8');
-const client = fs.readFileSync(path.join(root, 'plugins/SurfCore-X/lib/client.js'), 'utf8');
-const bridgeControl = fs.readFileSync(path.join(root, 'plugins/SurfCore-X/lib/services/bridge-control.js'), 'utf8');
+const client = fs.readFileSync(path.join(root, 'plugins/surfcore/lib/client.js'), 'utf8');
+const bridgeControl = fs.readFileSync(path.join(root, 'plugins/surfcore/lib/services/bridge-control.js'), 'utf8');
 
 for (const action of ['start-selected', 'stop-selected']) {
   assert.ok(bridgeControl.includes(action), `后端必须支持 ${action}`);

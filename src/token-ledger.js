@@ -712,7 +712,7 @@ export function createTokenLedger({
   }
 
   /**
-   * 当天（自然日）按类别汇总的用量：QQ 会话 / 其他（黑话学习等）。
+ * 当天（自然日）按类别汇总的用量：QQ 会话 / 其他（后台会话）。
    *
    * 用途：设置页的「今日额度」和 QQ 桥接的兜底闸门。权威的当日用量由插件用
    * `session/event` 采集（见 plugins/surfcore/lib/token-budget.js）；这里只作为

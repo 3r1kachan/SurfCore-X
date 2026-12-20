@@ -14,12 +14,13 @@ const raw = JSON.parse(fs.readFileSync(path.join(MODULE_DIR, 'manifest.json'), '
 const schema = await import('../lib/modules/schema.js');
 const { PERMISSIONS } = await import('../lib/modules/registry.js');
 const { createQqExtraFeature } = await import(pathToFileURL(path.join(MODULE_DIR, 'feature.js')).href);
+const { setup: setupQqExtra } = await import(pathToFileURL(path.join(MODULE_DIR, 'index.js')).href);
 
 let passed = 0;
 const failures = [];
-function test(name, fn) {
+async function test(name, fn) {
   try {
-    fn();
+    await fn();
     passed += 1;
   } catch (error) {
     failures.push({ name, error });
@@ -33,7 +34,7 @@ const MESSAGING = [
   'qq_get_unread_messages', 'qq_get_recent_messages', 'qq_wait_for_messages',
 ];
 
-test('清单基本字段', () => {
+await test('清单基本字段', () => {
   assert.equal(raw.id, 'qq-extra');
   assert.equal(raw.name, 'QQ 拓展');
   assert.equal(raw.apiVersion, 1);
@@ -42,13 +43,13 @@ test('清单基本字段', () => {
   assert.ok(String(raw.description).includes('动态'));
 });
 
-test('权限都在白名单里', () => {
+await test('权限都在白名单里', () => {
   assert.ok(Array.isArray(raw.permissions));
   for (const p of raw.permissions) assert.ok(PERMISSIONS.has(p), `未知权限：${p}`);
   assert.ok(raw.permissions.includes('qq'), 'QQ 工具必须声明 qq 权限');
 });
 
-test('工具名合法且不混入收发消息', () => {
+await test('工具名合法且不混入收发消息', () => {
   assert.ok(Array.isArray(raw.tools) && raw.tools.length >= 15, '工具太少');
   const seen = new Set();
   for (const tool of raw.tools) {
@@ -61,7 +62,7 @@ test('工具名合法且不混入收发消息', () => {
   }
 });
 
-test('危险动作标了 ownerOnly', () => {
+await test('危险动作标了 ownerOnly', () => {
   const danger = ['qzone_post', 'qzone_delete', 'qq_kick_member', 'qq_mute_member', 'qq_leave_group', 'qq_set_card'];
   for (const name of danger) {
     const tool = raw.tools.find((t) => t.name.endsWith(`__${name}`));
@@ -70,7 +71,7 @@ test('危险动作标了 ownerOnly', () => {
   }
 });
 
-test('配置能被 schema 校验，且默认值合法', () => {
+await test('配置能被 schema 校验，且默认值合法', () => {
   const normalized = schema.normalizeSchema(raw.config);
   assert.equal(normalized.warnings.length, 0, `schema 有告警：${normalized.warnings.join('；')}`);
   const { fields } = normalized;
@@ -81,7 +82,7 @@ test('配置能被 schema 校验，且默认值合法', () => {
   assert.equal(defaults.autoPostDynamic, true);
 });
 
-test('面板字段与配置一一对应', () => {
+await test('面板字段与配置一一对应', () => {
   const configKeys = new Set(Object.keys(raw.config));
   const panelFields = [];
   for (const section of raw.panel?.sections ?? []) {
@@ -92,7 +93,7 @@ test('面板字段与配置一一对应', () => {
   for (const k of configKeys) assert.ok(panelFields.includes(k), `配置项没出现在面板里：${k}`);
 });
 
-test('额度记账与跨天重置', () => {
+await test('额度记账与跨天重置', () => {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-extra-'));
   let cfg = { autoPostDynamic: true, dailyPostLimit: 2, minGapHours: 8, allowGroupAdmin: true, adminRequiresOwner: true };
   const feature = createQqExtraFeature({ stateDir, config: () => cfg, log: () => {} });
@@ -123,6 +124,119 @@ test('额度记账与跨天重置', () => {
   assert.equal(off.budget.dailyPostLimit, 0);
 
   fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+await test('提示词注入：动态自我判断 / 群管理原则 / 待审入群申请 / 停用清理', () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-extra-prompt-'));
+  const cfg = {
+    autoPostDynamic: true,
+    dailyPostLimit: 1,
+    minGapHours: 8,
+    allowGroupAdmin: true,
+    adminRequiresOwner: true,
+    reviewJoinRequests: true,
+    joinReviewIntervalMinutes: 10,
+  };
+  const feature = createQqExtraFeature({ stateDir, config: () => cfg, log: () => {} });
+
+  const base = feature.buildPrompt();
+  assert.match(base, /【QQ 拓展：动态与群管理】/);
+  assert.match(base, /你可以自己决定要不要发 QQ 动态/);
+  assert.match(base, /只在主人明确说了对象和动作之后做/);
+
+  // 发完一条后额度用完，提示词改成「额度用完了」
+  feature.writePromptBlock(true);
+  feature.recordPost({ text: '第一条' });
+  const promptFile = path.join(stateDir, 'qq-extra-prompt-qq.md');
+  const afterPost = fs.readFileSync(promptFile, 'utf8');
+  assert.match(afterPost, /今天已经发了 1\/1 条动态/);
+  assert.ok(!afterPost.includes('你可以自己决定要不要发 QQ 动态'));
+
+  // 巡检发现管理权限 + 待审申请：提示词带管理员群与申请列表
+  feature.setJoinReview({
+    adminGroups: [{ groupId: '123456', name: '测试群', role: 'admin' }],
+    pending: [{ groupId: '123456', groupName: '测试群', requesterId: '777', requesterNick: '小明', message: '想进群', flag: 'a:b:add:123456' }],
+    lastCheckAt: new Date().toISOString(),
+    lastError: null,
+  });
+  const withJoin = feature.buildPrompt();
+  assert.match(withJoin, /你在 1 个群有管理权限（「测试群」）/);
+  assert.match(withJoin, /现在有 1 条待审入群申请/);
+  assert.match(withJoin, /小明（777）/);
+  assert.match(withJoin, /mcp__snowluma__qq_handle_join_request/);
+
+  // 已读结果应写回文件并清空待审
+  feature.setJoinReview({ adminGroups: [], pending: [], lastCheckAt: new Date().toISOString(), lastError: null });
+  const cleared = feature.buildPrompt();
+  assert.ok(!cleared.includes('待审入群申请'));
+
+  // 停用清理提示词文件
+  feature.clearPromptBlock();
+  assert.equal(fs.existsSync(promptFile), false);
+
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+await test('提醒失败后同一待审申请会重试，成功后去重', async () => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qq-extra-review-retry-'));
+  const cfg = {
+    allowGroupAdmin: true,
+    reviewJoinRequests: true,
+    joinReviewIntervalMinutes: 10,
+  };
+  const notificationResults = [{ ok: false, error: 'fake notify failure' }, { ok: true }];
+  let notificationCalls = 0;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const action = new URL(url).pathname.slice(1);
+    const payloads = {
+      get_login_info: { user_id: 1 },
+      get_group_list: [{ group_id: 123456, group_name: '测试群' }],
+      get_group_member_info: { role: 'admin' },
+      get_group_system_msg: [{
+        group_id: 123456,
+        group_name: '测试群',
+        requester_uin: 777,
+        requester_nick: '小明',
+        flag: 'stable-pending-request',
+        checked: false,
+      }],
+    };
+    assert.ok(Object.hasOwn(payloads, action), `意外的 fake OneBot action：${action}`);
+    return { ok: true, json: async () => ({ status: 'ok', retcode: 0, data: payloads[action] }) };
+  };
+  try {
+    const ctx = {
+      paths: { stateDir },
+      config: { get: () => cfg },
+      core: {
+        qq: {
+          config: () => ({ config: { ownerQQ: '999', snowluma: { httpUrl: 'http://fake-onebot.test' } } }),
+          call: async () => {
+            notificationCalls += 1;
+            return notificationResults.shift();
+          },
+        },
+      },
+      log: () => {},
+      routeTop: () => {},
+      route: () => {},
+      every: () => {},
+    };
+    await setupQqExtra(ctx);
+
+    await ctx.qqExtra.reviewOnce({ force: true });
+    assert.equal(notificationCalls, 1, '首次扫描应尝试提醒');
+
+    await ctx.qqExtra.reviewOnce({ force: true });
+    assert.equal(notificationCalls, 2, '提醒失败后，同一申请的下一轮扫描应再次提醒');
+
+    await ctx.qqExtra.reviewOnce({ force: true });
+    assert.equal(notificationCalls, 2, '提醒成功后，同一申请不应重复提醒');
+  } finally {
+    globalThis.fetch = realFetch;
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\nQQ 拓展模块：${passed} 通过 / ${failures.length} 失败`);

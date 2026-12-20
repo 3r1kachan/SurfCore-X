@@ -14,7 +14,6 @@ import * as wait from '../src/v2-wait.js';
 import * as safeFetch from '../src/safe-fetch.js';
 import * as forward from '../src/forward.js';
 import * as selfIdentity from '../src/self-identity.js';
-import * as slang from '../src/slang-learner.js';
 import * as sticker from '../src/sticker-lib.js';
 import * as modelPrices from '../src/model-prices.js';
 import * as tokenLedger from '../src/token-ledger.js';
@@ -62,6 +61,9 @@ import * as modelOptions from '../src/model-options.js';
 // 阶段 3：语音域搬到了桥接侧的 domain 模块，VM 里要给它真身（bridge.js 的顶层 import 会被剥掉）。
 import { createVoiceDomain } from '../src/bridge/voice.js';
 import { createTelemetryDomain } from '../src/bridge/telemetry.js';
+// 统一 QQ 引擎：runtime/main.js 的顶层 import 在 VM 里会被剥掉，这里注入真身。
+import { createQQEngine } from '../src/qq-runtime/engine.js';
+import { text } from '../src/runtime/snowluma-compat.js';
 import { createStickerReaders } from '../src/bridge/sticker-read.js';
 import { createStickerStore } from '../src/bridge/sticker-store.js';
 import { createWakeConfig } from '../src/bridge/wake-config.js';
@@ -112,7 +114,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
   const harnessConfig = {
     dsh: { authToken: 'fixture-only' }, ownerQQ: 123,
     allow: { private: ['123'], groups: ['456'] }, consolePort: 0,
-    consoleToken: 'fixture-console-token', slang: { enabled: false }, ...config,
+    consoleToken: 'fixture-console-token', ...config,
   };
   // 旧审计用例按“每条消息都能醒”写；Token 防爆破默认会让部分用例被 2 分钟间隔拦住。
   // 这里默认关掉，专门的 test-token-guard 覆盖开启逻辑，需要开启的用例显式覆盖。
@@ -230,11 +232,11 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
   if (cut > 0) source = source.slice(0, cut);
   source = source.replace('  bot.onPrivateMessage(async (event) => {', `
   return {
-    ensureSession, ensureSlangLearnerSession, resolvePresetName, deliverPrompt, drainPromptQueue,
+    ensureSession, resolvePresetName, deliverPrompt, drainPromptQueue,
     sendToQQ, sendStickerV2, handleIncoming, startConsoleServer, cfg, state, api, getQueueEntry,
     getSocialV2State, appendSocialV2Message, recordSentMessagesV2,
     fishChatWindows, evaluateConversationFishGuard, fishGuardSendBlock, recordFishWindow,
-    tokenGuardWakeBlock, tokenGuardSendBlock, bridgeDailyUsage, learnerBudgetBlock,
+    tokenGuardWakeBlock, tokenGuardSendBlock, bridgeDailyUsage,
     buildWakePromptV2, buildWakeSnapshotV2, wakeFoldedNoticeV2, sendWakePromptV2, socialV2,
     currentRoleHint, currentRoleHintV2, adminPromptLine, ownerMessageTag,
     memoryCardPromptBlock, recordMemoryInboxEvent, recordSelfMemoryEvent,
@@ -274,6 +276,8 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
   const context = vm.createContext({
     fs, os, path, http, crypto, fileURLToPath, URL, Buffer, AbortSignal, console: { log() {}, error() {} },
     fetch: fakeFetch,
+    // runtime/main.js 建立了 QQEngine（legacy backend），HTTP 走 VM 的 fakeFetch。
+    createQQEngine,
     // 锁文件探测用（bridge.js 顶层的 consolePortInUse）；
     // 固定桩掉：测试不应该真去 netstat 宿主机。
     execFileSync: () => '',
@@ -284,7 +288,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timers.add(timer); return timer; },
     clearTimeout, setInterval: () => ({ unref() {} }), clearInterval: () => {},
     NodeApiClient: class { constructor() { return api; } },
-    SnowLumaWebSocketClient: FakeBot, text: (s) => s,
+    createLegacySnowLumaClient: async (options) => new FakeBot(options), text,
     // 阶段 3：语音域已从 bridge.js 的 main() 抽成独立模块；VM 里给它真身
     // （bridge.js 的 createVoiceDomain({...}) 会带着 main 作用域的 cfg/log 调进来）。
     createVoiceDomain,
@@ -310,7 +314,7 @@ export async function bridgeHarness({ config = {}, savedState, files = {}, globa
     isLoopbackBaseUrl,
     probeDshBaseUrl: async () => true,
     discoverDshBaseUrl: async () => null,
-    ...markdown, ...sensitive, ...wait, ...safeFetch, ...forward, ...selfIdentity, ...slang, ...sticker,
+    ...markdown, ...sensitive, ...wait, ...safeFetch, ...forward, ...selfIdentity, ...sticker,
     ...modelPrices, ...tokenLedger, ...voiceLib, ...stateAcl, ...presetPrompt, ...fishGuard, ...tokenGuard,
     ...qqAt,
     ...modelOptions,

@@ -27,6 +27,7 @@ export function createStickerStore(deps = {}) {
     randInt,
     enqueueSend,
     fetchImpl = globalThis.fetch,
+    qqEngine = null,
     log,
   } = deps;
 
@@ -154,12 +155,16 @@ export function createStickerStore(deps = {}) {
     const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
     const params = kind === 'private' ? { user_id: Number(id), message: segments } : { group_id: Number(id), message: segments };
     const cfg = getCfg();
-    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
     // 与文本发送共用同一条串行链，保证「先文字后表情」的真人顺序不被并发工具调用打乱。
     const data = await enqueueSend(async () => {
       // 真人发表情前通常会有短暂停顿，避免「文字刚发完表情立刻跟上」的机械感。
       await sleep(randInt(800, 2000));
       assertSendAllowed();
+      if (qqEngine && typeof qqEngine.request === 'function') {
+        return qqEngine.request(action, params, { timeoutMs: 15000 });
+      }
+      // 兼容独立调用（单测）未注入 qqEngine 的情况：保留原直连实现。
+      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
       const res = await fetchImpl(`${httpUrl}/${action}`, {
         method: 'POST',
         headers: {

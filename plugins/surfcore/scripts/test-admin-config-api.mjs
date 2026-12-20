@@ -20,14 +20,18 @@ import path from 'node:path';
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'surfcore-admin-root-'));
 const tempDsh = fs.mkdtempSync(path.join(os.tmpdir(), 'surfcore-admin-dsh-'));
 const tempState = path.join(tempDsh, 'surfcore');
+const voicePacksDir = path.join(tempRoot, 'voice-packs');
 fs.mkdirSync(path.join(tempRoot, 'src'), { recursive: true });
 fs.mkdirSync(path.join(tempRoot, 'roles'), { recursive: true });
 fs.mkdirSync(tempState, { recursive: true });
+fs.mkdirSync(path.join(voicePacksDir, 'voice-local'), { recursive: true });
 fs.writeFileSync(path.join(tempRoot, 'src', 'bridge.js'), '// fixture bridge placeholder\n');
 fs.writeFileSync(path.join(tempRoot, 'roles', '角色.md'), '# 角色卡\n\n测试用。\n');
+fs.writeFileSync(path.join(voicePacksDir, 'voice-local', 'config.toml'), '[voice.characters]\nhelper = "fixture"\n');
 fs.writeFileSync(path.join(tempRoot, 'config.json'), JSON.stringify({
   ownerQQ: '10001',
   allow: { private: ['10001'], groups: [] },
+  voicePacks: { dir: voicePacksDir },
   dsh: { authToken: 'fixture-token' },
   consoleToken: 'fixture-console-token',
 }, null, 2));
@@ -202,6 +206,28 @@ try {
   const afterBad = readJson(unifiedFile).admin;
   assert.equal(afterBad.qq, '', '非法 QQ 必须被收敛成空串');
   assert.equal(readJson(qqConfigFile).ownerQQ, null, '非法 QQ 不能写进 ownerQQ');
+
+  // 7) 非法语音角色必须在任何一份配置落盘前拒绝，不能留下部分保存。
+  const stampsBeforeInvalidCharacter = await invoke('GET', '/config');
+  assert.equal(stampsBeforeInvalidCharacter.status, 200);
+  const bytesBeforeInvalidCharacter = new Map(
+    [qqConfigFile, biliConfigFile, unifiedFile].map((file) => [file, fs.readFileSync(file)])
+  );
+  const invalidCharacter = await invoke('POST', '/config', {
+    qq: { ...readJson(qqConfigFile), sendDelayMs: 987 },
+    bili: { ...readJson(biliConfigFile), night: { ...(readJson(biliConfigFile).night ?? {}), skipChance: 0.333 } },
+    unified: {
+      ...readJson(unifiedFile),
+      persona: { file: 'roles/尚未保存.md' },
+      socialV2: { voice: { tts: { character: 'missing-character' } } },
+    },
+    baseStamp: stampsBeforeInvalidCharacter.data.stamps,
+  });
+  assert.equal(invalidCharacter.status, 400, '不存在的语音角色应返回校验错误');
+  assert.match(invalidCharacter.data.error, /角色.*不存在/);
+  for (const [file, beforeBytes] of bytesBeforeInvalidCharacter) {
+    assert.deepEqual(fs.readFileSync(file), beforeBytes, `${path.basename(file)} 非法请求后必须保持原始字节不变`);
+  }
 
   console.log('admin config API tests OK');
 } catch (error) {

@@ -27,6 +27,25 @@
       "description": "列出语音库里可用的音频"
     }
   ],
+  "app": {
+    "title": "QQ 语音",
+    "icon": "mic",
+    "order": 40,
+    "ui": "voice",
+    "toggleLabel": "QQ 语音",
+    "sections": [
+      { "id": "overview", "title": "语音合成", "order": 40, "icon": "mic" }
+    ],
+    "switches": [
+      {
+        "id": "voice",
+        "label": "QQ 语音",
+        "kind": "services",
+        "services": ["tts-edge", "tts-breeze"],
+        "title": "点击启动/停止两个音色服务（本地 Edge 8765 + 云端 breeze 8767）；桥接与语音都依赖 SnowLuma"
+      }
+    ]
+  },
   "panel": {
     "title": "语音",
     "icon": "mic",

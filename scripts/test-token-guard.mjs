@@ -102,7 +102,6 @@ assert.ok((bridge.match(/tokenGuardSendBlock\(key, st/g) || []).length >= 4, '�
 assert.ok(bridge.includes('readDailyUsage'), '桥接没有读插件当日用量快照');
 assert.ok(bridge.includes('evaluateBudget'), '桥接没有接 100% 额度闸');
 assert.ok(bridge.includes('bridgeDailyUsage'), '桥接没有当日用量合并函数');
-assert.ok(bridge.includes('learnerBudgetBlock'), '黑话学习没有接「其他/总额」额度闸');
 assert.ok(bridge.includes('当日 token 额度'), '唤醒提示词没有把「近 24h 花费」改成当日额度');
 assert.ok(bridge.includes('5000 字'), '唤醒提示词没有覆盖「5000 字长文」场景');
 assert.ok(bridge.includes('拆成 10 条'), '唤醒提示词没有明确拒绝「拆成 10 条」');

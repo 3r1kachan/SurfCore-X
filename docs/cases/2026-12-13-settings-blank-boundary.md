@@ -17,7 +17,7 @@ DSH 重启后打开「设置 → SurfCore-X」，右侧整块区域空白：没�
 1. **加护栏（本提交）**：`90-shell.js` 新增 `SettingsErrorBoundary`（class 组件 + `getDerivedStateFromError`），把 `QQBIliWhaleSection` 包起来；注册的组件换成 `SurfCoreSection`。出错时面板里直接画出 `error.message` + 前 8 行栈 + 「Ctrl+R 刷新重试」，用户可以把红字复制给助手。
 2. **补桩**：`scripts/test-client-contract.mjs` 的 React 桩补 `Component / useId / Fragment / memo / forwardRef`，否则 class 护栏在契约测试里会直接 `Class extends value undefined`。
 3. **新增工具**：`scripts/sync-parts-manifest.mjs` —— 只重算 `parts/manifest.json` 的 `lines/from/to`（改分片后行号会漂移，`build-client.mjs` 不写 manifest，之前靠 `split-client-parts.mjs` 整份重切才修好）。
-4. **顺带修配置**：`~/.dsh/surfcore/config.json` 的 `qqbotRoot` 还指向已搬走的 `<本机>\surfcore`（目录不存在），改成自用仓库 `<仓库根>\surfcore`；旧文件备份为 `config.json.bak-2026-12-13T07-07-47-325Z`。
+4. **顺带修配置**：`~/.dsh/surfcore/config.json` 的 `qqbotRoot` 还指向已搬走的 `E:\项目（DeepSeek Harness）\001\surfcore`（目录不存在），改成自用仓库 `D:\才不是大肥鱼\surfcore`；旧文件备份为 `config.json.bak-2026-12-13T07-07-47-325Z`。
 
 ## 验证
 

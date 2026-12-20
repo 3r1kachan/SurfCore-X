@@ -90,7 +90,7 @@ DSH Web GUI(动态端口)   桥接控制台 :3100   桌宠窗口       ← 三�
 │ QQ 桥接 src/bridge.js │      │ src/ 纯引擎（无宿主依赖）      │
 │  OneBot WS / DSH API  │      │ purpose / memory-card / close │
 │  控制台 :3100（126 路由）│    │ token-* / voice-* / dsh-client │
-└──┬──────────────┬────┘      │ sticker / slang / fish-guard   │
+└──┬──────────────┬────┘      │ sticker / fish-guard            │
    │WS 3001       │HTTP 3000  └──────────────────────────────┘
    ▼              ▼                        ▲
 SnowLuma2      DSH API（单次 RPC 30s 顶）    │ stdio
@@ -355,7 +355,7 @@ apply：git/zip → updates-pending.json + apply-update.mjs（等 DSH 退出）�
 
 | 根 | 归属 | 关键文件 |
 |---|---|---|
-| `<仓库>/state/` | 桥接 | `sessions.json`、`social-v2.json`、`mode.json`、`console-token`、`bridge.lock`、`bridge.log`、`qq-activity.log`、`qq-public-feed.jsonl`、`slang.json`、`stickers.json`、`tool-calls.jsonl`、`token-usage.jsonl`、`greetings.json`、`purpose-outreach.json`（无角色时）、`initial-prompts.json`、`agents/`、`voice-tts/`、`voice-packs/` |
+| `<仓库>/state/` | 桥接 | `sessions.json`、`social-v2.json`、`mode.json`、`console-token`、`bridge.lock`、`bridge.log`、`qq-activity.log`、`qq-public-feed.jsonl`、`stickers.json`、`tool-calls.jsonl`、`token-usage.jsonl`、`greetings.json`、`purpose-outreach.json`（无角色时）、`initial-prompts.json`、`agents/`、`voice-tts/`、`voice-packs/` |
 | `~/.dsh/surfcore/` | 插件 | `config.json`（合体层）、`bili.config.json`、`characters/<id>/`（persona+memory+bili+snapshots）、`memory/`（旧布局）、`bili/credentials.json`、`backups/`、`pet/`（host.json/host-token/focus.json/chat/voice）、`token-budget.json`、`token-alert.json`、`token-usage-daily.json`、`token-usage-state.json`、`plugin.log`、`audit.jsonl`、`updates*.json`、`extensions/`、`downloads/` |
 
 ### 4.2 状态所有权表（现状）
@@ -397,7 +397,7 @@ apply：git/zip → updates-pending.json + apply-update.mjs（等 DSH 退出）�
 6. **全局 `sendChain`**：所有 QQ 发送串行；一条卡住堵所有会话。
 7. **MCP 工具开关在进程启动时冻结**：改 `socialV2.tools.*` 要重启 DSH。
 8. **DSH 单次 RPC 30 秒顶**（`dsh-client` 未传 timeoutMs，用基类默认）。
-9. **只读降级**：`sessions.json`/`slang.json`/`stickers.json` 读坏时写接口返回 503，不假装成功。
+9. **只读降级**：`sessions.json`/`stickers.json` 读坏时写接口返回 503，不假装成功。
 10. **单实例锁 = PID + 端口**；`/api/restart` 只自杀。
 11. **语音 strict**：`loli12-gsv` 带 `strict:true`，gsv（9880）没起就硬失败，不降级 piper。
 12. **令牌不进日志/回复**；`unified` 目前**不脱敏**（`store.js:558-561`），改它时要小心。
@@ -550,7 +550,6 @@ npm run guard:check         # DSH 升级后（app.asar 会话守卫补丁）
 | inbox | 记忆的收件箱（原始事件先写这里） |
 | scope | 适用范围：`qq`/`bili`/`shared`/`pet` |
 | 鱼群（fish guard） | 群里同类机器人太多时主动闭嘴 |
-| 黑话（slang） | 群里的梗/网络用语 |
 | 额度 / 账本 | 每日 token 花费上限 / 逐回合花费记录 |
 | 降级（degrade） | 出问题时退到更差但能用的方案 |
 | fail-open / fail-closed | 出错时放行 / 拦截 |

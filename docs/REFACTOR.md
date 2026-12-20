@@ -2,7 +2,7 @@
 
 > 目标：把插件从「单文件大内核」改成「契约清晰 + 可装卸模块 + 可测」的结构。
 > 纪律：一次只搬一个域；搬文件与改行为分开提交；任何一步让验证变红就回退，不硬撑。
-> 真源：本仓库（`<本机>\_dev\surfcore`）。`<仓库根>\surfcore` 是部署镜像，只接受单向同步。
+> 真源：本仓库（`E:\项目（DeepSeek Harness）\001\_dev\surfcore`）。`D:\才不是大肥鱼\surfcore` 是部署镜像，只接受单向同步。
 
 ## 硬规矩
 
@@ -116,7 +116,7 @@
 - **8.1 分层**：`plugins/surfcore/tests/layers.mjs` 声明 `unit 3 / contract 21 / e2e 1`；`run-tests.mjs` 支持 `--layer=`，按层汇总。新增 `tests/unit/migrate-and-schema.test.mjs`（6 条纯函数断言）与 `tests/e2e/plugin-e2e.test.mjs`（7 条真模块来回）。
 - **8.2 一条命令**：`package.json` 加 `test` / `test:unit` / `test:contract` / `test:e2e` / `verify`（`verify` = `verify-refactor.mjs && check-forbidden.mjs`）。实测 `npm run verify` exit 0，`npm test` 三层全绿（25 个测试文件）。
 - **8.3 禁止项**：`check-forbidden.mjs` + `scripts/forbidden-allow.json` + `docs/guides/FORBIDDEN.md`。三条规则里 hint 那条**改成出口兜底**：`lib/http-guard.js` 的 `json()` 对 4xx/5xx 且 `ok:false` 自动补 `hint`，由 `e2e-7` 钉住（不逐条扫调用点，因为实测会报 848 处噪音）。
-- **顺带修掉的真问题**：`src/mcp-fs.js` 三个工具描述写死 `<仓库根>\大肥鱼工作区`（`WORKDIR` 可移植、文案没跟上）→ 改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
+- **顺带修掉的真问题**：`src/mcp-fs.js` 三个工具描述写死 `D:\才不是大肥鱼\大肥鱼工作区`（`WORKDIR` 可移植、文案没跟上）→ 改成 `MCP_FS_WORKDIR（默认 ~/SurfCore-X-工作区）`。
 - **闸门 G8**：`npm run verify` 绿 ✅ / e2e 7 条全过 ✅（原定 6 条，多出的 e2e-7 就是 hint 兜底）。
 - case：`docs/cases/2026-12-12-refactor-8-test-gate.md`。
 ### 阶段 9 · 进度（2026-12-12 10:52）：发布物齐了，门还没开
@@ -159,8 +159,8 @@
 - 抽出 `plugins/surfcore/lib/services/config.js`：`createConfigService(deps)` 注入 **36 项依赖**，`handleConfig`（GET 配置快照 + POST 乐观并发保存 + 管理员投影）整块搬走，`path` 由服务自己 `import`。
 - `index.js` 3646 行（阶段 2 累计 3856 → 3646，**−210**）；函数体与 HEAD 版本逐字一致（184/184 行），依赖可见性校验 36/36。
 - 新增两个通用工具（后续每一刀都用）：
-  - `<本机>\_dev\_free-vars.cjs`：输入 `index.js` + 函数名，列出函数体里的**自由变量**并标注 `[import]` / `[scope]`，用来决定 deps 清单。
-  - `<本机>\_dev\_verify-extract.cjs`：输入仓库根、index 相对路径、函数名、service 相对路径、起始标记，做两件事——①对 HEAD 版本逐字比对函数体（忽略行尾/空行）②校验 deps 全部在 index 作用域可见。**每抽一个函数必跑，exit 0 才提交。**
+  - `E:\项目（DeepSeek Harness）\001\_dev\_free-vars.cjs`：输入 `index.js` + 函数名，列出函数体里的**自由变量**并标注 `[import]` / `[scope]`，用来决定 deps 清单。
+  - `E:\项目（DeepSeek Harness）\001\_dev\_verify-extract.cjs`：输入仓库根、index 相对路径、函数名、service 相对路径、起始标记，做两件事——①对 HEAD 版本逐字比对函数体（忽略行尾/空行）②校验 deps 全部在 index 作用域可见。**每抽一个函数必跑，exit 0 才提交。**
 - 验证：`node --check` 两文件 OK；`verify-refactor --fast` 0 问题 / 2 通过。提交 `e631f16`。
 
 ### 阶段 2 · 出口（2026-12-11 23:05）
@@ -170,7 +170,7 @@
 - 阶段 2 期间发现并记录的结构事实：`apply()` 本身 3461 行（DSH 只调它，无法整体拆，只能靠 handler 外迁缩短）；`src/bridge.js` 的 `main()` 15380 行、`startConsoleServer` 4790 行、`pumpMux` 519 行、`loadConfig` 502 行 —— 这些就是阶段 3 的作业面。
 
 ### 阶段 3 · 第 0 步：域图（2026-12-11 23:12）
-- 生成 `docs/refactor/bridge-map.md`（脚本 `<本机>\_dev\_map-bridge.cjs`，只读分析）：`main()` 内部一级函数 **340 个**、一级状态 **181 个**，按域归类：
+- 生成 `docs/refactor/bridge-map.md`（脚本 `E:\项目（DeepSeek Harness）\001\_dev\_map-bridge.cjs`，只读分析）：`main()` 内部一级函数 **340 个**、一级状态 **181 个**，按域归类：
   | 域 | 函数 | 行数 | 独占状态 |
   | --- | --- | --- | --- |
   | console/HTTP | 7 | 5555 | 15 |

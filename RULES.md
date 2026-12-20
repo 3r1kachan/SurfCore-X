@@ -54,7 +54,7 @@
 
 | 层 | 位置 | 管什么 | 生效方式 |
 | --- | --- | --- | --- |
-| **仿真提示词**（两代各一份） | `dsh/agent-presets/qq-chat/agent.cordis.yml`（一代）与 `qq-chat-v2/agent.cordis.yml`（二代）的 `persona.prefix` | 怎么调工具、怎么参与群聊（行为与协议：安全规则、工具协议、唤醒/分条/记忆/黑话等） | 控制台可按代次分别编辑；保存会写仓库源文件并同步到 `~/.dsh/.agent-presets/<preset>/`；**新会话**自动用新版，**正在进行的 QQ 会话**需 `POST /api/session/reset` 或重启 DSH |
+| **仿真提示词**（两代各一份） | `dsh/agent-presets/qq-chat/agent.cordis.yml`（一代）与 `qq-chat-v2/agent.cordis.yml`（二代）的 `persona.prefix` | 怎么调工具、怎么参与群聊（行为与协议：安全规则、工具协议、唤醒/分条/记忆等） | 控制台可按代次分别编辑；保存会写仓库源文件并同步到 `~/.dsh/.agent-presets/<preset>/`；**新会话**自动用新版，**正在进行的 QQ 会话**需 `POST /api/session/reset` 或重启 DSH |
 | **角色人格（总容器）** | `~/.dsh/surfcore/characters/<id>/`（`character.json` / `persona.md` / `memory/` / `bili/` / `snapshots/`） | 一个角色 = 人格卡 + 衰减/全量记忆卡 + B站 行为账本；加载别的角色会先把旧角色存档 | 设置页「角色」页新建/加载/存档/回档；切换时停桥接+生物钟、清会话、换 `current.json`（epoch+1）后重启。完整规则见 [`docs/guides/CHARACTER_PERSONA.md`](docs/guides/CHARACTER_PERSONA.md) |
 | **人格提示词** | 当前角色的 `characters/<id>/persona.md`（旧布局回退 `roles/<人格名>.md`） | AI 是谁、什么性格、怎么说话（人设与语气） | 桥接每条消息前注入，**保存即生效** |
 | **记忆卡**（第三层，和人格卡并列） | 当前角色的 `characters/<id>/memory/memory-card-prompt-{qq,bili}.md`；全量卡：`memory-card-full.jsonl` + `-stats.json`（**不生成 prompt**） | 她自己的长期记忆：B站冲浪、QQ 聊天、和主人的重要互动；衰减卡按重要度/时间模糊或遗忘，全量卡只存档、永久清晰 | 插件宿主维护；QQ 下一条消息 / B站 下一次醒来只读衰减卡的注入文件；全量卡不进提示词，控制台/API 按需搜索/召回。完整规则见 [`docs/guides/MEMORY_CARD.md`](docs/guides/MEMORY_CARD.md) |
@@ -70,16 +70,6 @@
 - 仿真提示词保存前会做硬性校验：保留 `你没有本地工具` / `群友没有管理权限` / `API 令牌` / `角色由桥接注入` / `不会自动发送到 QQ` 这些安全不变量，且正文 ≥ 500 字符；缺失即拒绝保存（否则会同时削弱权限边界并让 `npm run test:audit` 变红）。写入前自动备份到 `state/preset-backups/`，可一键还原；还原时同样校验。
 - 一代遗留写法（空格分句、`[SILENT]`、自动转发）若出现在**未标记**的小节里，二代下会被兜底整行过滤；控制台会提示把它们移到 `〔一代〕` 小节。
 - 仿真 / 人格两层提示词都**只能由控制台（管理员令牌）修改**：带 `x-agent-token` 的请求对这些端点一律 403，QQ 群里的 AI 无法改写自己的提示词。
-
-## 黑话 / 网络用语学习与迭代
-
-- 桥接会把普通群聊消息放入滚动窗口（`state/slang.json` 的候选来源），攒够 `slang.extractMinMessages` 条后交给独立 DSH 学习会话提取“疑似黑话”。
-- 候选默认 **不自动转正**：DSH 可联网搜索生成含义/用法/示例，但最终必须由管理员在控制台「黑话词库」里 **确认 / 拒绝 / 编辑 / 删除**。
-- 只有 `status: confirmed` 且含义非空的词条会被注入 QQ 聊天 agent 的 prompt（`【群聊黑话表】`），且按出现次数排序、最多 `slang.injectMax` 条。
-- 学习会话与 QQ 会话隔离：学习任务的输出不会发到 QQ；它只读消息文本，不执行本地操作。
-- 学习会话不会向用户提问/请求审批，桥接会自动跳过这类请求，避免阻塞学习任务。
-- `web_search` 工具返回的搜索摘要仅作为候选解释，不视为权威；控制台可随时修改或拒绝。
-- 敏感信息/路径/凭据仍走统一审计；黑话库仅存白名单群内消息的文本证据，控制台可删除。
 
 ## 管理员操作手册
 

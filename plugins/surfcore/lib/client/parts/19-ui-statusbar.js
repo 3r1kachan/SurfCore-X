@@ -32,6 +32,9 @@
         return () => { stop = true; clearInterval(id); };
       }, []);
       const mc = live.mc ?? {};
+      const agent = mc.agent ?? mc.runner ?? {};
+      const running = !!(agent.running ?? mc.awake);
+      const inGame = !!(mc.game?.inGame ?? mc.game?.connected ?? mc.state?.inGame);
       const pos = mc.game?.pos ?? mc.state?.pos ?? null;
       const imp = live.imp ?? {};
       const cardCounts = live.card?.status?.counts ?? live.card?.counts ?? {};
@@ -54,12 +57,14 @@
         Pill("QQ 桥接 " + (svcOf("bridge").alive ? "在线" : "离线"), !!svcOf("bridge").alive),
         Pill("本地音色 " + (svcOf("tts-edge").alive ? "在线" : "离线"), !!svcOf("tts-edge").alive),
         Pill("云端音色 " + (svcOf("tts-breeze").alive ? "在线" : "离线"), !!svcOf("tts-breeze").alive),
+        Pill(running ? ("MC 唤醒器" + (agent.pid ? " #" + agent.pid : "")) : "MC 唤醒器停", running),
+        Pill(inGame ? "游戏已连接" : "游戏未连接", inGame),
       ];
       return h("div", null,
         Card("运行状态", [
           "记忆卡：" + (cardCounts.records ?? "?") + " 条 · 一级印象 " + (imp.level1 ?? cardCounts.impressions ?? 0) + " 人（亲近 " + (imp.levels?.close ?? 0) + "/10 · 熟悉 " + (imp.levels?.familiar ?? 0) + "/50 · 认识 " + (imp.levels?.acquaintance ?? 0) + "/60 · 知道 " + (imp.levels?.known ?? 0) + "/60）",
           "云端音色额度：" + (breeze.configured ? ((breeze.creditsToday ?? 0) + " / " + (breeze.maxCreditsPerDay ?? 400) + " credits（今天）") : "还没配 key（state/breeze-token）"),
-          "服务启停：会话标题栏的胶囊（SnowLuma / QQ 桥接 / QQ 语音 / 游戏操控），或到「语音」页逐项启动/停止。",
+          "服务启停：到「语音」页逐项启动/停止（SnowLuma / QQ 桥接 / QQ 语音 / 游戏操控）。",
         ], h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "4px" } }, svcPills)),
         Card("QQ 聊天（45 个工具）", [
           "发送：qq_send_message（单发/多条）/ qq_send_burst（真人化分条）/ qq_reply（引用回复）/ qq_send_poke（拍一拍）",
@@ -97,12 +102,12 @@
           "qq_send_voice：text 现场合成 / voice 用语音库文件；qq_list_voices 看库里有什么",
           "云端 BreezeBlue（机灵版 voc_u3nxkd5578wc / 迷糊版 voc_8yud7hz7c9q2）：随机底噪 + 低通 + 响度归一到 −22 LUFS；每天 400 credits 上限，账本 state/breeze-usage.json",
           "免费兜底：edge-tts（14 个中文音色）；云端 401 / 429 / 额度超限都会自动回落",
-          "四个服务（SnowLuma 3000 / 桥接 3100 / 本地音色 8765 / 云端音色 8767）都能在「语音」页或标题栏四个胶囊里分别启停，全程无窗口",
+          "四个服务（SnowLuma 3000 / 桥接 3100 / 本地音色 8765 / 云端音色 8767）都能在「语音」页里分别启停，全程无窗口",
         ]),
         Card("记忆", [
           "一级：memory_impressions —— 对人的印象与感觉，永不淡忘、每次聊天强制读，上限 40 人；可在「记忆」页增删并同步进卡片",
           "二级：memory-card 自动维护（上限 3000 条，注入 3600 字），按重要度 + 时间衰减淘汰",
-          "轻量：进行中的话题 / 想说没说的话 / 对群友的印象标签；黑话：qq_slang_query / qq_slang_submit",
+          "轻量：进行中的话题 / 想说没说的话 / 对群友的印象标签",
         ]),
         Card("梗百科", [
           "search_meme_wiki：本地 6792 条梗库，毫秒级返回（看到不懂的词先查，别硬猜）",
@@ -130,12 +135,107 @@
     // ── 会话标题栏开关：SnowLuma / QQ 桥接 / QQ 语音 / MC 操控 ─────────────
     // 挂 conversation.session.header.utilities（和 dsh-better-sidebar 同一个插槽）：
     // 侧边栏没有宽度变量，用 shell.overlay 定位会压到它，所以不放浮层。
+    const BRIDGE_PILL_SERVICE_NAMES = {
+      snowluma: "SnowLuma 网关",
+      bridge: "QQ 桥接",
+      "tts-edge": "本地兜底音色",
+      "tts-breeze": "云端音色（BreezeBlue）",
+      "mc-agent": "MC 唤醒器",
+    };
+    async function runBridgePillSteps(steps, request, notify) {
+      const results = [];
+      for (const step of steps) {
+        const name = BRIDGE_PILL_SERVICE_NAMES[step.id] ?? step.id;
+        const verb = step.action === "start" ? "启动" : step.action === "stop" ? "停止" : "操作";
+        try {
+          const response = await request(step);
+          if (response?.ok === false) {
+            results.push({ ...step, ok: false, error: String(response.error ?? "操作失败"), code: String(response.code ?? ""), hint: String(response.hint ?? "") });
+          } else {
+            results.push({ ...step, ok: true, name, verb });
+          }
+        } catch (error) {
+          results.push({
+            ...step,
+            ok: false,
+            error: String(error?.message ?? error?.error ?? error),
+            code: String(error?.code ?? ""),
+            hint: String(error?.hint ?? "操作失败；查看服务状态与日志后重试"),
+          });
+        }
+      }
+      const lines = results.map((result) => {
+        const name = BRIDGE_PILL_SERVICE_NAMES[result.id] ?? result.id;
+        const verb = result.action === "start" ? "启动" : result.action === "stop" ? "停止" : "操作";
+        return result.ok
+          ? `✓ ${name}${verb}成功`
+          : `✗ ${name}${verb}失败${result.code ? `（${result.code}）` : ""}：${result.error || "未知错误"}；建议：${result.hint || "查看服务状态与日志后重试"}`;
+      });
+      const outcome = { ok: results.every((result) => result.ok), results, message: lines.join("；") };
+      notify?.(outcome);
+      return outcome;
+    }
+    async function readBridgePillStatus(read, update) {
+      const failures = [];
+      const readOne = async (label, route, key, optional = false) => {
+        try {
+          const response = await read(route);
+          if (response?.ok === false) {
+            if (optional && response.code === "module.disabled") { update(key, null); return; }
+            failures.push(`✗ ${label}读取失败${response.code ? `（${response.code}）` : ""}：${response.error || "操作失败"}；建议：${response.hint || "确认 SurfCore 服务已启动后重试"}`);
+          } else {
+            update(key, response);
+          }
+        } catch (error) {
+          if (optional && error?.code === "module.disabled") { update(key, null); return; }
+          failures.push(`✗ ${label}读取失败${error?.code ? `（${error.code}）` : ""}：${error?.message || error?.error || String(error)}；建议：${error?.hint || "确认 SurfCore 服务已启动后重试"}`);
+        }
+      };
+      await Promise.all([
+        readOne("桥接服务状态", "/services", "services"),
+        readOne("MC 状态", "/mc/status", "mc", true),
+      ]);
+      return failures;
+    }
+    // 仅供设置页契约测试运行真实服务步骤处理逻辑。
+    exports.__testBridgePillSteps = runBridgePillSteps;
+    exports.__testBridgePillStatus = readBridgePillStatus;
+
     function BridgePills() {
       useStyleOnce();
       const [svc, setSvc] = useState(null);
+      const [mc, setMc] = useState(null);
       const [busy, setBusy] = useState("");
+      const [notice, setNotice] = useState(null);
+      const noticeRef = useRef(null);
+      const noticeTimer = useRef(null);
+      const statusFailureRef = useRef("");
+      const showNotice = (next, durationMs = 8000) => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current);
+        noticeRef.current = next;
+        setNotice(next);
+        noticeTimer.current = durationMs > 0 ? setTimeout(() => {
+          noticeRef.current = null;
+          setNotice(null);
+          noticeTimer.current = null;
+        }, durationMs) : null;
+      };
+      useEffect(() => () => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      }, []);
       const loadAll = useCallback(async () => {
-        try { setSvc(await api("/services")); } catch { /* 桥接没起也要能点 */ }
+        const failures = await readBridgePillStatus(api, (key, response) => {
+          if (key === "services") setSvc(response);
+          else setMc(response);
+        });
+        const signature = failures.join("；");
+        if (signature && signature !== statusFailureRef.current) showNotice({ ok: false, source: "status", message: signature }, 0);
+        if (!signature && statusFailureRef.current && noticeRef.current?.source === "status") {
+          if (noticeTimer.current) clearTimeout(noticeTimer.current);
+          noticeRef.current = null;
+          setNotice(null);
+        }
+        statusFailureRef.current = signature;
       }, []);
       useEffect(() => {
         loadAll();
@@ -150,13 +250,16 @@
       const edgeOn = Boolean(svcOf("tts-edge").alive);
       const breezeOn = Boolean(svcOf("tts-breeze").alive);
       const voiceOn = edgeOn || breezeOn;
+      const mcOn = Boolean(mc?.agent?.alive);
       const runSteps = async (tag, steps) => {
         if (busy) return;
         setBusy(tag);
         try {
-          for (const [id, action] of steps) {
-            try { await api("/services", { method: "POST", body: { id, action } }); } catch { /* 单个失败不挡后面 */ }
-          }
+          await runBridgePillSteps(
+            steps.map(([id, action]) => ({ id, action })),
+            ({ id, action }) => api("/services", { method: "POST", body: { id, action } }),
+            showNotice,
+          );
         } finally {
           setBusy("");
           await loadAll();
@@ -167,6 +270,21 @@
       const toggleVoice = () => runSteps("voice", voiceOn
         ? [["tts-breeze", "stop"], ["tts-edge", "stop"]]
         : [["tts-edge", "start"], ["tts-breeze", "start"]]);
+      const toggleMc = async () => {
+        if (busy) return;
+        setBusy("mc");
+        const action = mcOn ? "stop" : "start";
+        try {
+          await runBridgePillSteps(
+            [{ id: "mc-agent", action }],
+            () => api(`/mc/${action}`, { method: "POST", body: {} }),
+            showNotice,
+          );
+        } finally {
+          setBusy("");
+          await loadAll();
+        }
+      };
       const pill = (key, on, text, title, onClick, loading) => h("button", {
         key,
         onClick,
@@ -194,5 +312,22 @@
       return h("div", { style: { display: "inline-flex", gap: "6px", marginLeft: "8px", flexWrap: "wrap" } },
         pill("snow", snowOn, "SnowLuma", snowOn ? "点击停止 SnowLuma 网关（3000）" : "点击启动 SnowLuma 网关（3000）；桥接和语音都靠它", toggleSnow, busy === "snow"),
         pill("bridge", bridgeOn, "QQ 桥接", bridgeOn ? "点击停止 QQ 桥接（3100）" : "点击启动 QQ 桥接（3100）；需要 SnowLuma 已在线", toggleBridge, busy === "bridge"),
-        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"));
+        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"),
+        pill("mc", mcOn, "MC 操控", mcOn ? "点击停止 MC 唤醒器" : "点击启动 MC 唤醒器", toggleMc, busy === "mc"),
+        notice ? h("div", {
+          role: notice.ok ? "status" : "alert",
+          style: {
+            position: "fixed",
+            right: "16px",
+            bottom: "16px",
+            zIndex: 10000,
+            width: "min(520px, calc(100vw - 32px))",
+            padding: "4px 8px",
+            borderRadius: "6px",
+            whiteSpace: "normal",
+            overflowWrap: "anywhere",
+            color: notice.ok ? "#5bc97f" : "#ff8b82",
+            background: notice.ok ? "rgba(91,201,127,.12)" : "rgba(255,92,92,.12)",
+          },
+        }, notice.message) : null);
     }

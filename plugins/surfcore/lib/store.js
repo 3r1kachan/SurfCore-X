@@ -172,6 +172,11 @@ export const SECRET_PATHS = new Set([
   'snowluma.accessToken',
   'webSearch.apiKey',
   'consoleToken',
+  'agent.apiKey',
+  // LLBot（外部 OneBot 11 后端）的凭据：/config 读取时同样只显示掩码。
+  'qq.llbot.accessToken',
+  'qq.llbot.httpToken',
+  'qq.llbot.wsToken',
 ]);
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -584,7 +589,9 @@ export function readAll() {
   return {
     qq: redactForUi(qq.config),
     bili: redactForUi(bili.config),
-    unified: unifiedWithAdmin,
+    // standalone-audit P1-1：合体层与 QQ 配置在独立模式是同一个文件，
+    // 原样返回会把 dsh.authToken / snowluma.accessToken / webSearch.apiKey / consoleToken / agent.apiKey 明文给 UI。
+    unified: redactForUi(unifiedWithAdmin),
     hasUserFile: { qq: qq.hasUserFile, bili: bili.hasUserFile, unified: unified.hasUserFile },
   };
 }
@@ -609,7 +616,9 @@ export function saveBiliConfig(incoming) {
 
 export function saveUnified(incoming) {
   const current = readUnified().config;
-  const next = deepMerge(current, clone(incoming ?? {}));
+  // 入站先还原 ******** 掩码，否则脱敏后的回传会把真密钥覆盖成 mask（standalone-audit P1-1）。
+  const restored = restoreMaskedSecrets(clone(incoming ?? {}), current);
+  const next = deepMerge(current, restored);
   next.version = 1;
   // 记忆卡上限必须按引擎的边界收敛：否则输入 999999 会原样落盘，界面显示 999999、
   // 实际注入/容量按 100000 算，用户会以为「改了没生效」。
@@ -626,7 +635,7 @@ export function saveUnified(incoming) {
   next.bridge.autoStart = next.platforms.start.qq;
   const backup = backupFile(UNIFIED_FILE, 'unified-config');
   writeJsonAtomic(UNIFIED_FILE, next);
-  return { config: next, backup };
+  return { config: redactForUi(next), backup };
 }
 
 export function pathSummary() {

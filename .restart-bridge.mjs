@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 
-const token = fs.readFileSync('<本机>/surfcore/state/console-token', 'utf8').trim();
+const token = fs.readFileSync('E:/项目（DeepSeek Harness）/001/surfcore/state/console-token', 'utf8').trim();
 
 const res = await fetch('http://127.0.0.1:3100/api/restart', {
   method: 'POST',

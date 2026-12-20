@@ -30,7 +30,7 @@ function writeGreetingsState(patch) {
 }
 
 // 好友列表缓存：QQ 对「非好友」的私聊一律 result=16（请先添加对方为好友）。
-// 2026-10-23 实测：问候目标 1000100007 根本不在好友列表 —— 提示词修好了、工具也调了，
+// 2026-10-23 实测：问候目标 3362299430 根本不在好友列表 —— 提示词修好了、工具也调了，
 // 仍然发不出去，而且只在日志里留一行。所以发之前先查一次，并把原因推给管理员。
 let friendListCache = { at: 0, ids: null };
 async function greetingFriendCheck(uin) {

@@ -85,6 +85,8 @@ cd plugins/surfcore && npm test # 必须 0 失败
 
 | 版本 | 日期 | 仓库 | main | Release |
 | --- | --- | --- | --- | --- |
+| v3.0.0 | 2026-12-19 | SurfCore-X | 未发布/进行中（工作区未提交；全量测试通过，`privacy-scan` 失败为基线既有 + desktop 误报） | — |
+| v2.3.0 | 2026-12-13 | SurfCore-X | a94c88e | https://github.com/3r1kachan/SurfCore-X/releases/tag/v2.3.0 |
 | v0.6.22 | 2026-10-28 | surfcore / surfvoicelocal / surfvoicecloud | d7f6b33 / d739c30 / f0d94d7 | https://github.com/Mieksido/surfcore/releases/tag/v0.6.22 |
 | v0.6.21 | 2026-10-28 | surfcore / surfvoicelocal / surfvoicecloud | e2bae36 / a1e24be / e914462 | https://github.com/Mieksido/surfcore/releases/tag/v0.6.21 |
 | v0.6.20 | 2026-10-28 | surfcore | 12975a3 | https://github.com/Mieksido/surfcore/releases/tag/v0.6.20 |

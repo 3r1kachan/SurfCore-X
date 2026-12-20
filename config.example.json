@@ -9,6 +9,35 @@
     "authPrefix": "Bearer",
     "allowRemote": false
   },
+  "agent": {
+    "enabled": false,
+    "baseUrl": "",
+    "chatUrl": "",
+    "apiKey": "",
+    "apiKeyEnv": "DEEPSEEK_API_KEY",
+    "model": "",
+    "reasoningEffort": "",
+    "provider": ""
+  },
+  "qq": {
+    "backend": "llbot",
+    "enabled": true,
+    "llbot": {
+      "autoStart": true,
+      "webuiPort": 3080,
+      "installDir": "",
+      "dataDir": "",
+      "httpUrl": "",
+      "wsUrl": "",
+      "accessToken": "",
+      "httpToken": "",
+      "wsToken": "",
+      "instance": "",
+      "uin": "",
+      "allowLaunch": false,
+      "launcherPath": ""
+    }
+  },
   "role": {
     "maxInjectChars": 6000
   },
@@ -120,20 +149,6 @@
     "bypassDirectAddress": true,
     "blockSends": true
   },
-  "slang": {
-    "enabled": true,
-    "extractMinMessages": 10,
-    "extractCooldownMs": 300000,
-    "inferenceThresholds": [
-      2,
-      4,
-      8
-    ],
-    "injectMax": 8,
-    "learnerPreset": "qq-chat",
-    "workspaceTitle": "QQ 黑话学习",
-    "autoResearch": true
-  },
   "social": {
     "enabled": true,
     "maxReplyChars": 500,
@@ -195,8 +210,6 @@
       "markRead": true,
       "closeConversation": true,
       "memory": true,
-      "slangQuery": true,
-      "slangSubmit": true,
       "getImages": true,
       "getForwardMsg": true,
       "sendPoke": true,
@@ -212,7 +225,7 @@
     "wake": {
       "defaultMode": "diving",
       "preSleepWaitEnabled": true,
-      "preSleepWaitMs": 300000,
+      "preSleepWaitMs": 12000,
       "recommendedDefaultInfinite": true,
       "sleepMinMs": 60000,
       "sleepMaxMs": 0,
@@ -241,7 +254,7 @@
       "recommendedNameMention": true,
       "recommendedQuestion": true,
       "recommendedPoke": true,
-      "recommendedHint": "如果你要潜水，推荐先调用 qq_wait_for_messages(timeoutMs=300000) 完成一次沉睡前观察：5 分钟内没人说话就可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看 newMessages，判断不需要你参与可直接沉睡，若参与了则下次想睡需再等观察窗口。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@/名字/关键词/提问唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。",
+      "recommendedHint": "如果你要潜水，推荐先调用 qq_wait_for_messages(timeoutMs=12000) 完成一次沉睡前观察：12 秒内没人说话就可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看 newMessages，判断不需要你参与可直接沉睡，若参与了则下次想睡需再等观察窗口。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@/名字/关键词/提问唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。",
       "batchWindowMs": 8000,
       "maxWakePerMinute": 1,
       "maxWakePerHour": 12,
@@ -412,7 +425,8 @@
     "enabled": {
       "voice": true,
       "bili": true,
-      "memory": true
+      "memory": true,
+      "minecraft": false
     },
     "config": {}
   }

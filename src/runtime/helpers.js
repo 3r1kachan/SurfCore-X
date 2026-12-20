@@ -9,7 +9,6 @@ import { execFileSync } from 'node:child_process';
 import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from '../preset-prompt.js';
 import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from '../role-card.js';
 import { fileURLToPath } from 'node:url';
-import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
 import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from '../dsh-client.js';
 import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from '../md-to-plain.js';
 import { SENSITIVE_RE } from '../sensitive.js';
@@ -19,7 +18,6 @@ import { historyWatermark, normalizeHistoryConfig, selectMissedHistory, summariz
 
 import { createVoicePacks } from '../voice-packs.js';
 import { ImportError } from '../voice-pack-import.js';
-import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from '../snowluma-conn.js';
 import { synthesizeToFile } from '../voice-tts.js';
 import { classifyVoiceError, pickFallbackRoute } from '../voice-diagnostics.js';
 import { hardenDir, manualDirCommand } from '../state-acl.mjs';
@@ -57,7 +55,7 @@ import { normalizeAllowlist, pickBacklogSessions } from '../allowlist.js';
 import { pickPeerAlias, buildPeerAliasTag } from '../callname.js';
 import { evaluateWakeBudget, evaluateOutbound, localDayStart } from '../token-guard.js';
 // 阶段 7：状态文件版本迁移（只做加法 + 形状守卫）。
-import { migrateState } from '../../plugins/surfcore/lib/config/migrate.js';
+import { migrateState } from '../../plugins/SurfCore-X/lib/config/migrate.js';
 import {
   blockMessage, evaluateBudget, localDayKey, readBudget, readDailyUsage,
 } from '../token-budget.js';
@@ -75,20 +73,6 @@ import { createBiliDynamicsSync } from '../bili-dynamics.js';
 import { createBiliShareScheduler } from '../bili-share-scheduler.js';
 import { createBiliCardSender, normalizeCardMode } from '../bili-card.js';
 import { fetchVideoInfo } from '../bili-api.js';
-import {
-  loadSlang,
-  saveSlang,
-  upsertSlangEntry,
-  buildSlangContext,
-  buildExtractionPrompt,
-  buildResearchPrompt,
-  parseExtractionJson,
-  parseResearchJson,
-  createSlangEntry,
-  mergeEvidence,
-  SLANG_STATUS,
-  SLANG_MAX_ENTRIES
-} from '../slang-learner.js';
 import {
   loadStickerStore,
   saveStickerStore,
@@ -127,8 +111,6 @@ export const ROOT = path.resolve(__dirname, '../..');
 export const STATE_DIR = path.join(ROOT, 'state');
 export const STATE_FILE = path.join(STATE_DIR, 'sessions.json');
 export const ROLE_STATE_FILE = path.join(STATE_DIR, 'current-role.json');
-export const SLANG_FILE = path.join(STATE_DIR, 'slang.json');
-export const SLANG_SESSION_FILE = path.join(STATE_DIR, 'slang-session.json');
 export const SOCIAL_V2_FILE = path.join(STATE_DIR, 'social-v2.json');
 // 操作者为每个会话预写的「初始提示词」（见 main() 里的 initialPrompts）。
 // 单独一个文件：它属于操作者配置，不能随 social-v2.json 的会话状态一起被重置清掉。
@@ -152,7 +134,13 @@ export const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 // 插件（SurfCore 宿主）与桥接共享的额度目录。插件写 token-usage-daily.json，
 // 桥接读它做「QQ 今日额度 / 总额度」闸门；插件没跑时回落到自己的 ledger。
 // 路径用桥接自己的 DSH_HOME 拼，别在 VM 测试里落到真实 ~/.dsh。
-export const SURFCORE_DIR = path.join(DSH_HOME, 'surfcore');
+// 与插件 paths.js 的 SURFCORE_DATA_DIR 保持一致（独立桌面版可把数据根指到自己的目录）。
+export const SURFCORE_DIR = process.env.SURFCORE_DATA_DIR
+  ? path.resolve(String(process.env.SURFCORE_DATA_DIR))
+  : path.join(DSH_HOME, 'surfcore');
+// QQ 拓展模块（插件侧）写的提示词：动态自我判断 / 群管理原则 / 待审入群申请。
+// 插件写、桥接在每次唤醒时读；用 SURFCORE_DIR 与插件 paths.js 的 STATE_DIR 对齐。
+export const QQ_EXTRA_PROMPT_QQ = path.join(SURFCORE_DIR, 'qq-extra-prompt-qq.md');
 // 角色人格：桥接进程启动时解析一次当前角色。切换角色由插件完成「停桥接 → 换指针 → 启桥接」，
 // 所以这里不需要在运行中动态换路径；任务开始后也只写自己捕获的这一份目录。
 export const ACTIVE_CHARACTER = readCurrentCharacter();
@@ -825,6 +813,22 @@ export function alignmentBriefBlock() {
   }
 }
 
+// QQ 拓展提示词块：文件由 qq-extra 模块写（~/.dsh/surfcore/qq-extra-prompt-qq.md），桥接只读。
+// 模块停用时写空文件；这里按 mtime 缓存，每轮不重复读盘。
+export let qqExtraPromptCache = { mtime: -1, text: '' };
+export function qqExtraPromptBlock() {
+  try {
+    const stat = fs.statSync(QQ_EXTRA_PROMPT_QQ);
+    if (stat.mtimeMs === qqExtraPromptCache.mtime) return qqExtraPromptCache.text;
+    const raw = fs.readFileSync(QQ_EXTRA_PROMPT_QQ, 'utf8').trim();
+    const capped = raw.length > 4000 ? `${raw.slice(0, 4000)}\n（后略：QQ 拓展提示词过长）` : raw;
+    qqExtraPromptCache = { mtime: stat.mtimeMs, text: capped };
+    return capped;
+  } catch {
+    return '';
+  }
+}
+
 // 读取角色/模式状态：{"role": "傲娇助手", "mode": "active"|"silent"}
 // 角色人格系统激活时，角色名以当前角色为准；mode 仍由这里保存（与角色无关）。
 export function readRoleState() {
@@ -857,11 +861,60 @@ export function normalizeIdList(value) {
   return value.map((v) => String(v).trim()).filter((v) => /^\d+$/.test(v));
 }
 
+// ── QQ 运行闸门（W1-03）─────────────────────────────────────────────────────
+// 契约：只有**显式** `qq.enabled === false` 才关闭 QQ；缺字段（旧配置）或其它值一律按
+// 启用处理（与引入开关以前的旧行为一致，存量配置不误关）。布尔之外的取值由
+// qq-runtime/contract.js 的 validateQQConfig 报字段级错误，这里不做类型强转。
+export const QQ_RUNTIME_DISABLED = 'QQ_RUNTIME_DISABLED';
+// 文案与 qq-runtime/contract.js 的 QQ_RUNTIME_ERROR_CATALOG.DISABLED 保持一致（单一事实源）。
+export const QQ_DISABLED_HINT = '请到「设置 → QQ 桥接」启用 QQ 运行时（把 qq.enabled 设为 true）后重试。';
+
+/** 配置里的 QQ 是否启用：仅显式 false 视为禁用；缺 qq 段/缺 enabled 保持旧行为（启用）。 */
+export function isQQEnabled(cfg) {
+  const qq = cfg && typeof cfg === 'object' ? cfg.qq : undefined;
+  if (!qq || typeof qq !== 'object' || Array.isArray(qq)) return true;
+  return qq.enabled !== false;
+}
+
+/** 禁用闸门的结构化失败结果（ok:false + code/error/hint 永远非空）。 */
+export function qqDisabledResult(extra = {}) {
+  return {
+    ...extra,
+    ok: false,
+    code: QQ_RUNTIME_DISABLED,
+    error: 'QQ 运行时已被配置禁用（qq.enabled=false）',
+    hint: QQ_DISABLED_HINT
+  };
+}
+
+// W1-02：@snowluma/sdk 是可选依赖（用户自行安装的 SnowLuma 运行时，不随包分发）。
+// 只有 legacy-snowluma 真正要用 SDK 客户端时才 import；缺失时给这个结构化错误
+// （与 qq-runtime/contract.js 的 LEGACY_SDK_MISSING 同一个 code，文案保持一致）。
+export const QQ_RUNTIME_LEGACY_SDK_MISSING = 'QQ_RUNTIME_LEGACY_SDK_MISSING';
+export const QQ_LEGACY_SDK_HINT = '旧后端（legacy-snowluma）需要用户自行安装的 SnowLuma SDK，本程序不随包分发；请改用 Native 后端（qq.backend="native"），或在已安装 SnowLuma 的机器上重试。';
+export function qqLegacySdkMissingResult(extra = {}) {
+  return {
+    ...extra,
+    ok: false,
+    code: QQ_RUNTIME_LEGACY_SDK_MISSING,
+    error: '未找到可选的 SnowLuma 旧后端 SDK（@snowluma/sdk）',
+    hint: QQ_LEGACY_SDK_HINT
+  };
+}
+
 // ── 配置 ────────────────────────────────────────────────────────────────────
 export function loadConfig() {
   const p = path.join(ROOT, 'config.json');
   const file = readJsonSafe(p, null, true);
   if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error(`配置格式错误：${p}`);
+  const qqFile = file.qq && typeof file.qq === 'object' && !Array.isArray(file.qq) ? file.qq : {};
+  const llbotFile = qqFile.llbot && typeof qqFile.llbot === 'object' && !Array.isArray(qqFile.llbot) ? qqFile.llbot : {};
+  // 桌面宿主（desktop/main.cjs）会设 SURFCORE_DESKTOP=1：没写 qq.llbot.dataDir 时默认指向内置底座
+  // 的 LLBot 数据目录（<数据根>/state/llbot/data，即 CLI cwd=<数据根>/state/llbot 下的 data/）。
+  // 非桌面（DSH 插件 / 测试）不设默认，避免把插件引到不存在的目录。
+  const desktopLLBotDataDir = process.env.SURFCORE_DESKTOP === '1' && !llbotFile.dataDir
+    ? path.join(SURFCORE_DIR, 'state', 'llbot', 'data')
+    : '';
   const cfg = {
     dsh: {
       baseUrl: 'http://127.0.0.1:3080',
@@ -880,6 +933,48 @@ export function loadConfig() {
       ...(file.dsh ?? {})
     },
     snowluma: { wsUrl: 'ws://127.0.0.1:3001', accessToken: '', ...(file.snowluma ?? {}) },
+    // 独立模式（脱离 DSH）：本地 LLM 直连。字段与 src/agent/provider.js 的
+    // resolveAgentEndpointConfig 对齐；model/reasoningEffort/provider 留空时回落 dsh.* 或默认。
+    // 默认 enabled:false —— 旧配置没有这一段时行为不变。只收普通对象，避免字符串/数组把键展开成怪值。
+    agent: {
+      enabled: false,
+      baseUrl: '',
+      chatUrl: '',
+      apiKey: '',
+      apiKeyEnv: 'DEEPSEEK_API_KEY',
+      model: '',
+      reasoningEffort: '',
+      provider: '',
+      ...(file.agent && typeof file.agent === 'object' && !Array.isArray(file.agent) ? file.agent : {})
+    },
+    // QQ 传输后端：backend 默认 legacy-snowluma（旧行为，不静默迁移存量配置）。
+    // 新安装的 config.example.json 显式写 "llbot"（桌面版自带 LLBot v9.0.13 底座）。
+    // enabled 缺省为 true：存量旧配置没有这个字段时保持原来的行为（不误关 QQ）；
+    // 只有显式写 false 才进入禁用闸门（QQ_RUNTIME_DISABLED）。可选值见 README「独立模式配置」。
+    qq: {
+      backend: 'legacy-snowluma',
+      enabled: true,
+      ...qqFile,
+      // 内置 LLBot 的默认值（桌面版）：autoStart/webuiPort 由 desktop/host/llbot.mjs 使用；
+      // dataDir 在桌面宿主且用户没写时指向 <数据根>/state/llbot/data —— 这是 LLBot CLI 的 cwd
+      // 下的 data/，也是 src/qq-runtime/llbot.js 的 discoverLLBot 扫描 instances 的数据目录来源。
+      llbot: {
+        installDir: '',
+        dataDir: desktopLLBotDataDir,
+        httpUrl: '',
+        wsUrl: '',
+        accessToken: '',
+        httpToken: '',
+        wsToken: '',
+        instance: '',
+        uin: '',
+        allowLaunch: false,
+        launcherPath: '',
+        autoStart: true,
+        webuiPort: 3080,
+        ...llbotFile
+      }
+    },
     // 空 => 每个会话在 state/agents/<key> 下建独立工作目录
     sessionCwd: file.sessionCwd ?? '',
     agentPreset: file.agentPreset ?? 'qq-chat',
@@ -915,17 +1010,6 @@ export function loadConfig() {
     },
     // QQ 群「鱼群保护」：多个同类 bot 同群时避免集体刷屏（设置页可关）。
     fishGuard: normalizeQqFishGuard(file.fishGuard),
-    slang: {
-      enabled: true,
-      extractMinMessages: 10,
-      extractCooldownMs: 5 * 60 * 1000,
-      inferenceThresholds: [2, 4, 8],
-      injectMax: 8,
-      learnerPreset: 'qq-chat',
-      workspaceTitle: 'QQ 黑话学习',
-      autoResearch: true,
-      ...(file.slang ?? {})
-    },
     social: {
       enabled: true,
       // 启动阶段（观望）
@@ -1004,7 +1088,7 @@ export function loadConfig() {
       wake: {
         defaultMode: 'diving',
         preSleepWaitEnabled: true,      // 沉睡前强制观察窗口开关：防止 AI 聊两句就潜水
-        preSleepWaitMs: 300000,          // 默认沉睡前至少等待/观察 5 分钟（后台可调）
+        preSleepWaitMs: 12000,           // 默认沉睡前至少等待/观察 12 秒（后台可调）
         recommendedDefaultInfinite: true, // 默认下一次唤醒是否无限期（true=永久潜水等条件；false=有限时长）
         sleepMinMs: 60000,
         sleepMaxMs: 0,
@@ -1016,7 +1100,7 @@ export function loadConfig() {
         recommendedNameMention: false, // 2026-11-22 用户要求禁用「叫名字」唤醒
         recommendedQuestion: true,
         recommendedPoke: true,
-        recommendedHint: '如果你要潜水，推荐先调用 qq_wait_for_messages(timeoutMs=300000) 完成一次沉睡前观察：5 分钟内没人说话就可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看 newMessages，判断不需要你参与可直接沉睡，若参与了则下次想睡需再等观察窗口。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@/名字/关键词/提问唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。',
+        recommendedHint: '如果你要潜水，推荐先调用 qq_wait_for_messages(timeoutMs=12000) 完成一次沉睡前观察：12 秒内没人说话就可以设置下一次唤醒并沉睡；若期间有人发新消息，先查看 newMessages，判断不需要你参与可直接沉睡，若参与了则下次想睡需再等观察窗口。潜水时长推荐 5~120 分钟，普通消息概率 0.05；@/名字/关键词/提问唤醒建议保持开启。需要等特定某人/某几人时，可额外设置 triggers.speakerIds。',
         batchWindowMs: 8000,
         maxWakePerMinute: 1,
         maxWakePerHour: 12,
@@ -1152,8 +1236,6 @@ export function loadConfig() {
     setWakeConfig: true,
     markRead: true,
     memory: true,
-    slangQuery: true,
-    slangSubmit: true,
     getImages: true,
     getForwardMsg: true,
     sendPoke: true,
@@ -1366,7 +1448,7 @@ export let state = { sessions: {} };
 // sessions.json 读不动/读坏时必须**大声失败**，不能静默回落成空映射：
 // 那会让每个 QQ 会话都拿到一个全新的 DSH 会话（上下文全丢），而紧接着的
 // saveState() 会把这份空映射原子写回磁盘 —— 一次截断/占用/写满就变成永久丢失。
-// 与表情库、黑话库一样走「只读不写」降级：保留原文件，等人来处理。
+// 与表情库一样走「只读不写」降级：保留原文件，等人来处理。
 export let stateWritable = true;
 export function loadState() {
   let raw;

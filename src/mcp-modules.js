@@ -26,7 +26,10 @@ import { discoverDshBaseUrl } from './dsh-port.js';
 import { discoverDshSessionCookie } from './dsh-client.js';
 
 const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-const SURF_ROOT = path.join(DSH_HOME, 'surfcore');
+// 独立桌面版：数据根在 SURFCORE_DATA_DIR（插件 STATE_DIR 即它），工具快照在 <数据根>/modules/tools.json。
+// DSH 插件模式没有这个变量，保持老的 ~/.dsh/surfcore 路径。
+const SURFCORE_DATA_ROOT = String(process.env.SURFCORE_DATA_DIR || '').trim();
+const SURF_ROOT = SURFCORE_DATA_ROOT ? path.resolve(SURFCORE_DATA_ROOT) : path.join(DSH_HOME, 'surfcore');
 const TOOLS_FILE = path.join(SURF_ROOT, 'modules', 'tools.json');
 const TOOL_TIMEOUT_MS = Number(process.env.SURFCORE_TOOL_TIMEOUT_MS || 540_000);
 

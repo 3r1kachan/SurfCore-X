@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "cleanroom.j03.private-chat",
+  "journeyStep": "J03",
+  "synthetic": true,
+  "provenance": {
+    "sourceType": "synthetic-fixture",
+    "generator": "W1-12 / WS10 hand-authored offline fixture",
+    "containsRealAccountData": false,
+    "containsThirdPartyArtifact": false,
+    "sampleGeneration": "按验收契约手写；未抓包、未录制、未从第三方项目派生"
+  },
+  "description": "J03 私聊文本/引用/图片占位；含 OFFLINE 与提交后超时 RESULT_UNKNOWN 的可见失败期望。",
+  "pendingImplementation": ["W1-05", "W1-06", "W1-09"],
+  "participants": {
+    "self": {
+      "uin": "900000001",
+      "nickname": "合成号主甲",
+      "avatar": { "placeholder": true, "label": "SYNTHETIC_AVATAR_PLACEHOLDER" }
+    },
+    "peer": {
+      "uin": "900000003",
+      "nickname": "合成好友丙",
+      "avatar": { "placeholder": true, "label": "SYNTHETIC_AVATAR_PLACEHOLDER" }
+    }
+  },
+  "messages": {
+    "inbound": [
+      {
+        "messageId": "900000000001",
+        "senderUin": "900000003",
+        "senderNickname": "合成好友丙",
+        "text": "[合成] 这是一条离线夹具私聊消息",
+        "segments": [{ "type": "text", "text": "[合成] 这是一条离线夹具私聊消息" }]
+      },
+      {
+        "messageId": "900000000002",
+        "senderUin": "900000003",
+        "senderNickname": "合成好友丙",
+        "text": "[合成] 收到测试消息",
+        "segments": [{ "type": "text", "text": "[合成] 收到测试消息" }]
+      }
+    ],
+    "outbound": [
+      {
+        "messageId": "900000000003",
+        "targetUin": "900000003",
+        "text": "[合成] 测试消息",
+        "segments": [{ "type": "text", "text": "[合成] 测试消息" }]
+      }
+    ]
+  },
+  "outboundRequest": {
+    "action": "send_private_msg",
+    "targetUin": "900000003",
+    "segments": [
+      { "type": "text", "text": "[合成] 测试消息" },
+      { "type": "reply", "messageId": "-900000000001" },
+      {
+        "type": "image",
+        "placeholder": true,
+        "label": "SYNTHETIC_IMAGE_PLACEHOLDER",
+        "mime": "image/png"
+      }
+    ]
+  },
+  "expected": {
+    "success": {
+      "ok": true,
+      "echoText": "[合成] 测试消息",
+      "inboundAppearsOnce": true,
+      "replyKeepsNegativeId": true,
+      "imageShownAsPlaceholder": true
+    },
+    "failureExamples": [
+      {
+        "scenario": "offline",
+        "ok": false,
+        "code": "OFFLINE",
+        "error": "当前与 QQ 的连接已断开",
+        "hint": "请在 QQ 设置页重新连接后再发送"
+      },
+      {
+        "scenario": "timeout-after-dispatch",
+        "ok": false,
+        "code": "RESULT_UNKNOWN",
+        "error": "发送结果未知，消息可能已经发出",
+        "hint": "请先在官方 QQ 客户端确认；不要自动重试，确认未发送后再手动重发"
+      }
+    ],
+    "forbidden": [
+      "auto-retry-after-unknown",
+      "show-sent-before-confirmed",
+      "duplicate-inbound-event"
+    ]
+  },
+  "pendingAssertions": [
+    "J03 私聊文本发送成功有回执，入站消息只出现一次。",
+    "J03 引用保留负数 messageId，图片按占位处理且不落真实图片数据。",
+    "J03 OFFLINE 与提交后超时分别返回 OFFLINE / RESULT_UNKNOWN，带人读 error/hint 且不自动重发。"
+  ]
+}

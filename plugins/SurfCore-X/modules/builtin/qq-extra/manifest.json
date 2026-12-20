@@ -1,0 +1,131 @@
+{
+  "id": "qq-extra",
+  "name": "QQ 拓展",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "QQ 里除「收发消息」以外的功能：动态（发/删/点赞/评论/看）、群管理（禁言/解禁/踢人/改名片/入群申请/退群）、资料与好友（看资料/改签名/名片点赞/好友申请）。停用后这些工具会被工具白名单直接拒绝，设置页这一组也会灰掉。",
+  "installHint": "这些工具由 MCP server `mcp__snowluma__`（群管理）与 `mcp__social__`（动态/资料）提供；模块负责归属、开关、提示词注入与入群申请巡检。发动态的「每天几条」是给模型看的软约束，硬约束是模块开关。",
+  "author": "SurfCore-X",
+  "defaultEnabled": true,
+  "permissions": [
+    "qq",
+    "state"
+  ],
+  "deps": [],
+  "provides": [
+    "qq-extra.tools"
+  ],
+  "tools": [
+    { "name": "mcp__social__qzone_list", "description": "看说说列表（自己或别人的），返回 tid / 正文 / 时间 / 评论数 / 图片" },
+    { "name": "mcp__social__qzone_detail", "description": "看一条说说的完整内容和评论（含楼中楼）" },
+    { "name": "mcp__social__qzone_post", "description": "发一条说说（默认只预演，confirm=true 才真的发）", "ownerOnly": true },
+    { "name": "mcp__social__qzone_comment", "description": "在说说下面发评论", "ownerOnly": true },
+    { "name": "mcp__social__qzone_like", "description": "给说说点赞", "ownerOnly": true },
+    { "name": "mcp__social__qzone_delete", "description": "删自己的说说", "ownerOnly": true },
+    { "name": "mcp__snowluma__qq_group_admin_status", "description": "查自己在某个群的权限（owner/admin/member）" },
+    { "name": "mcp__snowluma__qq_join_requests", "description": "查看待处理的入群申请" },
+    { "name": "mcp__snowluma__qq_handle_join_request", "description": "同意/拒绝入群申请", "ownerOnly": true },
+    { "name": "mcp__snowluma__qq_mute_member", "description": "禁言群成员", "ownerOnly": true },
+    { "name": "mcp__snowluma__qq_unmute_member", "description": "解除群成员禁言", "ownerOnly": true },
+    { "name": "mcp__snowluma__qq_kick_member", "description": "把群成员踢出群", "ownerOnly": true },
+    { "name": "mcp__social__qq_set_card", "description": "改群名片（默认只预演）", "ownerOnly": true },
+    { "name": "mcp__social__qq_leave_group", "description": "退出群（默认只预演）", "ownerOnly": true },
+    { "name": "mcp__social__qq_group_info", "description": "看群信息（名称/人数/群主/公告）" },
+    { "name": "mcp__snowluma__qq_get_group_members", "description": "列群成员（QQ 号/昵称/群名片）" },
+    { "name": "mcp__social__qq_groups", "description": "列出机器人所在的群" },
+    { "name": "mcp__snowluma__qq_list_groups", "description": "列出机器人所在的群（SnowLuma 侧）" },
+    { "name": "mcp__social__qq_profile", "description": "看 QQ 资料页（自己的或别人的）" },
+    { "name": "mcp__social__qq_set_profile", "description": "改自己的昵称/签名", "ownerOnly": true },
+    { "name": "mcp__social__qq_my_likes", "description": "看自己收到的赞" },
+    { "name": "mcp__social__qq_send_like", "description": "给别人名片点赞", "ownerOnly": true },
+    { "name": "mcp__social__qq_friends", "description": "列出好友" },
+    { "name": "mcp__social__qq_friend_request", "description": "同意/拒绝好友申请", "ownerOnly": true },
+    { "name": "mcp__social__qq_delete_friend", "description": "删除好友", "ownerOnly": true },
+    { "name": "mcp__snowluma__qq_send_poke", "description": "拍一拍（群聊/私聊）" }
+  ],
+  "app": {
+    "title": "QQ 拓展",
+    "icon": "qq",
+    "order": 20,
+    "ui": "form",
+    "sections": [
+      { "id": "overview", "title": "QQ 扩展", "order": 20, "icon": "puzzle" }
+    ]
+  },
+  "panel": {
+    "title": "QQ 拓展",
+    "icon": "qq",
+    "order": 20,
+    "sections": [
+      {
+        "title": "动态",
+        "note": "「自己发动态」是软件约束：停用本模块后 qzone_* 工具直接拒绝；额度只是给模型的建议值。",
+        "fields": [
+          "autoPostDynamic",
+          "dailyPostLimit",
+          "minGapHours"
+        ]
+      },
+      {
+        "title": "群管理",
+        "note": "禁言/踢人/改名片/入群申请/退群。改成「关」后提示词会要求模型不做这些动作。",
+        "fields": [
+          "allowGroupAdmin",
+          "adminRequiresOwner",
+          "reviewJoinRequests",
+          "joinReviewIntervalMinutes"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "autoPostDynamic": {
+      "type": "boolean",
+      "label": "允许它自己想发就发动态",
+      "default": true,
+      "hint": "开着时提示词会明确告诉它「不用等你开口，想发就发」；关掉后只在你要求时才发。"
+    },
+    "dailyPostLimit": {
+      "type": "integer",
+      "label": "每天最多发几条动态",
+      "default": 1,
+      "min": 0,
+      "max": 5,
+      "hint": "软约束：写在提示词里。0 = 不许自己发（仍需你明确要求）。"
+    },
+    "minGapHours": {
+      "type": "integer",
+      "label": "两条动态至少隔几小时",
+      "default": 8,
+      "min": 1,
+      "max": 48
+    },
+    "allowGroupAdmin": {
+      "type": "boolean",
+      "label": "允许使用群管理权限",
+      "default": true,
+      "hint": "关掉后模型不会主动禁言/踢人/改名片，只有你明确要求才做。"
+    },
+    "adminRequiresOwner": {
+      "type": "boolean",
+      "label": "群管理动作必须你亲口要求",
+      "default": true,
+      "hint": "开着时提示词要求「你明确说了对象和动作才执行」；群友要求一律拒绝。"
+    },
+    "reviewJoinRequests": {
+      "type": "boolean",
+      "label": "自动巡检入群申请",
+      "default": true,
+      "hint": "检测到机器人在某个群是管理员/群主后，按间隔自动查待审申请；发现新申请会写进提示词，并静默提醒主人的私聊会话去处理。关掉后不巡检。"
+    },
+    "joinReviewIntervalMinutes": {
+      "type": "integer",
+      "label": "入群申请巡检间隔（分钟）",
+      "default": 10,
+      "min": 1,
+      "max": 120,
+      "hint": "每隔多少分钟查一次待审入群申请；最短 1 分钟。"
+    }
+  }
+}

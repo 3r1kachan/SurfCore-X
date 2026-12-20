@@ -60,7 +60,7 @@ assert.ok(bridge.includes('model-unavailable|select an available model'),
 
 // 2026-12-12：设置页 QQ 标签页要能「选模型 / 选思考程度」——目录接口 + 下拉必须都接上，
 // 否则又退回手填 provider/model 字符串（用户原话：在 QQ 里增加个选项）。
-const plugin = new URL('../plugins/SurfCore-X/', import.meta.url);
+const plugin = new URL('../plugins/surfcore/', import.meta.url);
 const server = fs.readFileSync(new URL('lib/index.js', plugin), 'utf8');
 const client = fs.readFileSync(new URL('lib/client.js', plugin), 'utf8');
 assert.ok(server.includes("`${API_PREFIX}/model-options`"), '后端必须有 /model-options 只读接口');

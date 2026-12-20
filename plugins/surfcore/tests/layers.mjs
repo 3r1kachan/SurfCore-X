@@ -16,6 +16,7 @@ export const LAYERS = {
     'plugins/surfcore/scripts/test-module-selfcheck.mjs',
     'plugins/surfcore/scripts/test-qq-extra.mjs',
     'plugins/surfcore/scripts/test-client-parts.mjs',
+    'plugins/surfcore/scripts/test-client-contract.mjs',
     'plugins/surfcore/scripts/test-shared-session.mjs',
     'plugins/surfcore/scripts/test-config-migrate.mjs',
     'plugins/surfcore/scripts/test-release-manifest-crlf.mjs',
@@ -35,6 +36,8 @@ export const LAYERS = {
     'scripts/test-persona-wake-injection.mjs',
     'scripts/test-dsh-health.mjs',
     'scripts/test-token-budget.mjs',
+    'plugins/surfcore/scripts/test-memory-impressions-api.mjs',
+    'plugins/surfcore/scripts/test-platform-start-host.mjs',
   ],
   e2e: [
     'plugins/surfcore/tests/e2e/plugin-e2e.test.mjs',

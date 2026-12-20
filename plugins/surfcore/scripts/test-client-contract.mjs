@@ -44,6 +44,68 @@ await import('../lib/client.js');
 assert.ok(client, 'client.js 没有被 ModuleLoader 加载');
 assert.ok(Array.isArray(client.BILI_FIELDS), 'BILI_FIELDS 没有导出');
 assert.ok(Array.isArray(client.QQ_BILI_SHARE_FIELDS), 'QQ_BILI_SHARE_FIELDS 没有导出');
+assert.equal(typeof client.__testBridgePillSteps, 'function', 'BridgePills 服务步骤处理器没有暴露给契约测试');
+
+// BridgePills：业务失败和 thrown error 都必须可见；语音两步动作一项失败仍继续，最终汇总结果。
+{
+  const notices = [];
+  const calls = [];
+  const result = await client.__testBridgePillSteps(
+    [{ id: 'tts-edge', action: 'start' }, { id: 'tts-breeze', action: 'start' }],
+    async ({ id, action }) => {
+      calls.push(`${id}:${action}`);
+      if (id === 'tts-edge') return { ok: false, code: 'SERVICE_START_TIMEOUT', error: '端口仍不可用', hint: '查看本地音色日志后重试' };
+      return { ok: true };
+    },
+    (notice) => notices.push(notice),
+  );
+  assert.deepEqual(calls, ['tts-edge:start', 'tts-breeze:start'], '语音第一步失败后仍须执行第二步');
+  assert.equal(result.ok, false, '任一步失败时整体结果必须失败');
+  assert.match(result.message, /本地兜底音色启动失败（SERVICE_START_TIMEOUT）：端口仍不可用；建议：查看本地音色日志后重试/);
+  assert.match(result.message, /云端音色（BreezeBlue）启动成功/, '最终消息必须汇总成功的语音步骤');
+  assert.equal(notices[0], result, 'UI 提示应收到汇总结果及失败状态');
+}
+{
+  const notices = [];
+  const result = await client.__testBridgePillSteps(
+    [{ id: 'bridge', action: 'stop' }],
+    async () => { throw Object.assign(new Error('连接被拒绝'), { code: 'ECONNREFUSED', hint: '确认 DSH 插件服务已启动' }); },
+    (notice) => notices.push(notice),
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.message, /QQ 桥接停止失败（ECONNREFUSED）：连接被拒绝；建议：确认 DSH 插件服务已启动/);
+  assert.equal(notices[0], result);
+}
+{
+  const notices = [];
+  const result = await client.__testBridgePillSteps(
+    [{ id: 'snowluma', action: 'start' }],
+    async () => ({ ok: true }),
+    (notice) => notices.push(notice),
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.message, '✓ SnowLuma 网关启动成功');
+  assert.equal(notices[0], result);
+}
+
+// 可选模块关闭是正常状态；真实读取失败仍要显示机器码和下一步。
+{
+  const status = client.__testBridgePillStatus;
+  const optionalRoutePresent = Boolean(client.__test.SETTINGS_GROUPS.some(([, keys]) => keys.includes('mc')));
+  const updated = new Map();
+  const messages = await status(async (route) => {
+    if (route === '/services') return { ok: true, items: [] };
+    throw Object.assign(new Error('模块已停用'), { code: 'module.disabled' });
+  }, (key, value) => updated.set(key, value));
+  assert.deepEqual(messages, []);
+  assert.equal(updated.get('services').ok, true);
+  if (optionalRoutePresent) assert.equal(updated.get('mc'), null, '停用模块必须清除旧状态');
+  const failed = await status(async (route) => {
+    if (route === '/services') throw Object.assign(new Error('连接失败'), { code: 'STATUS_UNAVAILABLE', hint: '启动插件后重试' });
+    return { ok: true };
+  }, idle);
+  assert.deepEqual(failed, ['✗ 桥接服务状态读取失败（STATUS_UNAVAILABLE）：连接失败；建议：启动插件后重试']);
+}
 
 const biliPaths = client.BILI_FIELDS.flatMap((group) => group.fields.map((field) => field.path.join('.')));
 for (const wanted of [
@@ -84,6 +146,11 @@ for (const wanted of [
 }
 
 const source = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'client.js'), 'utf8');
+const statusbarSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'lib', 'client', 'parts', '19-ui-statusbar.js'), 'utf8');
+assert.ok(statusbarSource.includes('response?.ok === false'), 'BridgePills 必须检查 HTTP 200 内的业务失败');
+assert.ok(statusbarSource.includes('await runBridgePillSteps('), '标题栏服务动作必须使用有结果反馈的步骤处理器');
+assert.ok(statusbarSource.includes('role: notice.ok ? "status" : "alert"'), '标题栏服务结果必须在当前 UI 可访问地显示');
+assert.ok(statusbarSource.includes('position: "fixed"'), '标题栏服务结果必须以可见 toast 显示，而非依赖设置页浮层');
 assert.ok(source.includes('"/bili/automation"'), '设置页没有调用 /bili/automation');
 assert.ok(source.includes('AutomationCard'), '设置页没有今天用量卡片');
 assert.ok(source.includes('QqShareSection'), '设置页没有 QQ 分享段');
@@ -198,7 +265,7 @@ for (const action of ['purpose-status', 'purpose-preview', 'purpose-run']) {
 // 平台启动开关（2026-10-24 用户要求：不是所有用户都想同时开 QQ / B站）：
 //   · QQ / B站 页各一个「是否启动」开关，写合体层 platforms.start.{qq,bili}；
 //   · 概览启动卡整合成「一键启动 SurfCore / 一键停止（全部）」：
-//     多选 QQ（含 SnowLuma）/ B站 / 桌宠 / 语音；语音有本地/云端分支；
+//     多选 QQ（含 SnowLuma）/ B站 / 语音；语音有本地/云端分支；桌宠已移除；
 //   · 人格卡不再在概览重复显示（统一到「角色」页，和角色包在一起）。
 assert.ok(source.includes('function PlatformStartCard'), '缺少平台启动开关卡片');
 assert.ok(source.includes('"platforms", "start", "qq"'), 'QQ 启动开关没有绑定 platforms.start.qq');
@@ -346,7 +413,7 @@ assert.ok(source.includes('不读浏览器登录的账号'), '抓取说明没有
 assert.ok(source.includes('function BiliQrModal'), '缺少扫码登录弹窗');
 assert.ok(source.includes('"/bili/qr/start"'), '扫码弹窗没有调用 /bili/qr/start');
 assert.ok(source.includes('/bili/qr/poll'), '扫码弹窗没有轮询 /bili/qr/poll');
-assert.ok(source.includes('扫码登录示例账号'), 'B站 凭据卡缺少「扫码登录示例账号」');
+assert.ok(source.includes('扫码登录小肥鱼'), 'B站 凭据卡缺少「扫码登录小肥鱼」');
 assert.ok(source.includes('扫码登录主人的 B站 账号'), '主人扫码弹窗标题缺失');
 assert.ok(source.includes('抓取主人'), '抓取目标缺少「抓取主人」');
 assert.ok(source.includes('["preferences", "weights"]'), '口味权重没有落到 preferences.weights');
@@ -368,7 +435,7 @@ const platformsSource = fs.readFileSync(path.join(import.meta.dirname, '..', 'li
 assert.ok(!/weibo/.test(platformsSource), 'platforms.js 里还留着 weibo 占位');
 assert.ok(!/微博/.test(source), '设置页还在提微博（用户明确不做）');
 
-// 2026-10-23 用户要求：设置页「早安」处要写明「示例账号需要与问候对象互为 QQ 好友」。
+// 2026-10-23 用户要求：设置页「早安」处要写明「小肥鱼需要与问候对象互为 QQ 好友」。
 // QQ 对陌生人/单向好友的私聊会直接拒绝（result=16），不写清楚就会重演「到点没收到」。
 assert.ok(source.includes('互为 QQ 好友'), '早安卡片没有写明「必须互为 QQ 好友」');
 assert.ok(source.includes('result=16'), '早安卡片没有说明非好友私聊会被 QQ 拒绝（result=16）');

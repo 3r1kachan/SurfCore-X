@@ -256,7 +256,7 @@
           h("label", { className: "qbw-admin-field" },
             h("span", null, "管理员 QQ"),
             h("input", {
-              className: "qbw-input", inputMode: "numeric", placeholder: "例如 1000100001",
+              className: "qbw-input", inputMode: "numeric", placeholder: "例如 3287064288",
               value: value.qq ?? "",
               onChange: (e) => set("qq", digits(e.target.value)),
             }),
@@ -264,7 +264,7 @@
           h("label", { className: "qbw-admin-field" },
             h("span", null, "管理员 B站 UID（mid）"),
             h("input", {
-              className: "qbw-input", inputMode: "numeric", placeholder: "例如 1000100011",
+              className: "qbw-input", inputMode: "numeric", placeholder: "例如 37634003",
               value: value.biliMid ?? "",
               onChange: (e) => set("biliMid", digits(e.target.value)),
             }),

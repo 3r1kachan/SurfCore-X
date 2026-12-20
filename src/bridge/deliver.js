@@ -20,7 +20,7 @@ export function createDeliverer(deps = {}) {
     isSessionAllowedInCurrentMode, disarmPendingWakeLease, maybeRollSessionV2, ensureSession,
     enqueueForRetry, buildWakePrompt, consumeHandoff, buildWakeSnapshot, wakeFoldedNotice,
     pickAutoEffort, ensureChatModel, resolveMediaList, shouldAuditKey, noteModelMessages,
-    withAlignmentContext, withSlangContext, saveSocialV2State, auditAndSend, mdToPlain,
+    withAlignmentContext, withTimeContext, saveSocialV2State, auditAndSend, mdToPlain,
     canonicalKey, log, getSocialV2State, isCurrentSession, groupWakeAllowed,
   } = deps;
   for (const [name, value] of Object.entries({
@@ -29,7 +29,7 @@ export function createDeliverer(deps = {}) {
     getLastWakePromptMeta, bumpTelemetryWakeSeq, isSessionAllowedInCurrentMode, disarmPendingWakeLease,
     maybeRollSessionV2, ensureSession, enqueueForRetry, buildWakePrompt, consumeHandoff, buildWakeSnapshot,
     wakeFoldedNotice, pickAutoEffort, ensureChatModel, resolveMediaList, shouldAuditKey, noteModelMessages,
-    withAlignmentContext, withSlangContext, saveSocialV2State, auditAndSend, mdToPlain, canonicalKey,
+    withAlignmentContext, withTimeContext, saveSocialV2State, auditAndSend, mdToPlain, canonicalKey,
     log, getSocialV2State, isCurrentSession, groupWakeAllowed,
   })) {
     if (typeof value === 'undefined') throw new Error(`投递缺少依赖：${name}`);
@@ -143,10 +143,10 @@ export function createDeliverer(deps = {}) {
         }
       }
     }
-    let content = [{ type: 'text', text: withAlignmentContext(key, withSlangContext(promptText)) }];
+    let content = [{ type: 'text', text: withAlignmentContext(key, withTimeContext(promptText)) }];
     if (Array.isArray(opts.media) && opts.media.length > 0) {
       const imageParts = await resolveMediaList(opts.media);
-      content = [{ type: 'text', text: withAlignmentContext(key, withSlangContext(promptText)) }, ...imageParts];
+      content = [{ type: 'text', text: withAlignmentContext(key, withTimeContext(promptText)) }, ...imageParts];
     }
     // 媒体解析成功后再标记退场，避免解析异常时残留退场标记。
     if (!isCurrentSession(key, sessionId)) throw new Error('投递前会话已重置或权限已变化');

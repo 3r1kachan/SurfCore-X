@@ -1,0 +1,50 @@
+# `mc-chat` agent preset：她在 Minecraft 里的身体。
+# 与 QQ 的两个 preset 完全隔离：只允许 minecraft MCP 工具，没有 QQ 工具、没有本地工具。
+#
+# 2026-11-08：去掉这份 preset 自带的「人格」内容。
+#   人格/三法则/游戏规则统一由 mc-agent 的唤醒 prompt 注入（同一份角色卡 + LAWS.md），
+#   这里只保留一行中性说明，避免和 QQ 侧人格打架（左右脑互搏）。
+#   现在 MC 会话默认复用的也是 qq-chat-v2（见 mc-agent.mjs 的 PRESET），本 preset 仅作后备。
+
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    suffix: This conversation happens inside Minecraft.
+    prefix: >-
+      You are a coding agent powered by the {{model}} model.
+
+- id: tool-ask-user
+  name: '@deepseek-ai/dsh-tool-ask-user'
+
+- id: tool-todo
+  name: '@deepseek-ai/dsh-tool-todo'
+  config:
+    allowParallelInProgress: true
+
+# ── MC 安全硬边界：只放行 minecraft MCP，QQ 工具与本地工具一律拒绝 ──────────
+- id: qq-tool-restrict
+  name: ./qq-tool-restrict.mjs
+  config:
+    allowedPrefixes:
+      - 'mcp__minecraft__'
+
+# ── 上下文管理（长时间在游戏里也需要压缩） ──────────────────────────────────
+- id: compaction
+  name: cordis:group
+  group: true
+  isolate:
+    compaction: true
+    toolResultPruner: true
+  config:
+    - id: compaction-basic
+      name: '@deepseek-ai/dsh-compaction-basic'
+
+    - id: command-compact
+      name: '@deepseek-ai/dsh-command-compact'
+
+    - id: tool-result-pruner
+      name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+      config:
+        thresholdChars: 50000
+        headChars: 45000
+        tailChars: 2000

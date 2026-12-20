@@ -85,7 +85,7 @@ assert.match(buildHistoryCatchupLine({ incoming: 2, self: 1 }), /1 条你自己�
 assert.equal(buildHistoryCatchupLine({ incoming: 0, self: 0 }), '');
 
 // ── 桥接接线（夹具网关）────────────────────────────────────────────────────
-const SELF_ID = '1000100014';
+const SELF_ID = '3760717363';
 const GROUP = 'group:456';
 const toSeconds = (ms) => Math.floor(ms / 1000);
 const fixture = (messageId, atMs, userId, text, card = '') => ({
@@ -103,7 +103,7 @@ const history = {
     fixture(9000, now - 2 * 3600_000, '2001', '很久以前'),
     // 真正错过的两条群友消息 + 一条自己以前发的消息。
     fixture(9001, now - 40 * 60_000, '2001', '你们刚才说的那个我错过了'),
-    fixture(9002, now - 20 * 60_000, SELF_ID, '我上次说了一半就掉线了', '卡哇伊的示例账号'),
+    fixture(9002, now - 20 * 60_000, SELF_ID, '我上次说了一半就掉线了', '卡哇伊的小肥鱼'),
     fixture(9003, now - 5 * 60_000, '2002', '回来没'),
     // 重复 id 必须只入一次。
     fixture(9003, now - 5 * 60_000, '2002', '回来没'),
@@ -142,7 +142,7 @@ const h = await bridgeHarness({
 });
 try {
   h.setMode('reserved2');
-  h.setSelfIdentity('卡哇伊的示例账号', SELF_ID);
+  h.setSelfIdentity('卡哇伊的小肥鱼', SELF_ID);
 
   // 关闭时不得请求历史接口。
   const conf = h.historyCatchUpConfig();
@@ -216,7 +216,7 @@ const h2 = await bridgeHarness({
 });
 try {
   h2.setMode('reserved2');
-  h2.setSelfIdentity('卡哇伊的示例账号', SELF_ID);
+  h2.setSelfIdentity('卡哇伊的小肥鱼', SELF_ID);
   const result = await h2.runHistoryCatchUp('test', { force: true });
   assert.equal(result.incoming, 2);
   assert.equal(result.results.find((item) => item.key === GROUP)?.wakeScheduled, false, '关掉 wake 后不得主动醒');
@@ -231,7 +231,8 @@ const bridgeCode = bridgeSource();
 assert.match(bridgeCode, /runHistoryCatchUp\('connect'\)/, '连接成功后必须触发首次补历史');
 assert.match(bridgeCode, /setAccountOnline\(event\.status\.online, 'heartbeat'\)/, '心跳 online 边沿必须触发补历史');
 assert.match(bridgeCode, /setAccountOnline\(sub === 'online', 'bot_status'\)/, 'bot_status 上线必须触发补历史');
-assert.match(bridgeCode, /setAccountOnline\(body\.data\.online, 'get_status'\)/, 'get_status 兜底轮询也必须触发补历史');
+// 统一 QQEngine 后 request() 直接 resolve data；旧直连兜底仍解包 body.data。两条路径都必须转发 online。
+assert.match(bridgeCode, /setAccountOnline\((?:body\.data|data)\.online, 'get_status'\)/, 'get_status 兜底轮询也必须触发补历史');
 assert.match(bridgeCode, /\/api\/socialV2\/history-catchup/, '控制台必须有手动检查接口');
 assert.match(bridgeCode, /adminOnlyV2Paths[\s\S]{0,400}\/api\/socialV2\/history-catchup/, '补历史接口不得暴露给 agent token');
 const example = JSON.parse(fs.readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'));

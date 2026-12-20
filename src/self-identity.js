@@ -27,7 +27,7 @@ function clean(value, max) {
   return String(value ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
 }
 
-/** QQ 号打码：保留前 3 后 3（`1000100001` → `328****288`）。认自己够用，又不至于被抄进公开内容。 */
+/** QQ 号打码：保留前 3 后 3（`3287064288` → `328****288`）。认自己够用，又不至于被抄进公开内容。 */
 export function maskQqUin(uin) {
   const s = String(uin ?? '').trim();
   if (!/^\d{5,12}$/.test(s)) return '';

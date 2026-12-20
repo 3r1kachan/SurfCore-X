@@ -14,9 +14,9 @@ const ok = (cond, label, extra = '') => {
   else { failures += 1; console.error(`❌ ${label} ${extra}`); }
 };
 
-const OWNER = '1000100003';
-const SELF = '1000100002';
-const FRIEND = '1000100004';
+const OWNER = '1609302529';
+const SELF = '2708810079';
+const FRIEND = '2602648498';
 
 // 1) 事故现场：私聊白名单只有机器人自己 → 必须换成主人，并给出警告
 {
@@ -29,10 +29,10 @@ const FRIEND = '1000100004';
 
 // 2) 用户已有白名单：保留，只追加主人（install-apply 事故）
 {
-  const r = normalizeAllowlist({ allow: { private: [FRIEND], groups: [1000100005] }, ownerQQ: OWNER, selfUserId: SELF });
+  const r = normalizeAllowlist({ allow: { private: [FRIEND], groups: [175982093] }, ownerQQ: OWNER, selfUserId: SELF });
   ok(r.allow.private[0] === Number(FRIEND), '保留用户加的人', JSON.stringify(r.allow.private));
   ok(r.allow.private.includes(Number(OWNER)), '同时补上主人');
-  ok(r.allow.groups.length === 1 && r.allow.groups[0] === 1000100005, '群白名单不变');
+  ok(r.allow.groups.length === 1 && r.allow.groups[0] === 175982093, '群白名单不变');
 }
 
 // 3) 幂等：同一份再跑一次不应再变
@@ -45,7 +45,7 @@ const FRIEND = '1000100004';
 
 // 4) 去重 / 非法值 / 群里的机器人自己
 {
-  const r = normalizeAllowlist({ allow: { private: [FRIEND, FRIEND, 'abc', '123'], groups: [SELF, 1000100005] }, ownerQQ: OWNER, selfUserId: SELF });
+  const r = normalizeAllowlist({ allow: { private: [FRIEND, FRIEND, 'abc', '123'], groups: [SELF, 175982093] }, ownerQQ: OWNER, selfUserId: SELF });
   ok(r.allow.private.filter((x) => x === Number(FRIEND)).length === 1, '私聊去重');
   ok(!r.allow.private.includes(NaN) && r.allow.private.every((x) => Number.isFinite(x)), '丢掉非法值');
   ok(!r.allow.groups.includes(Number(SELF)), '群白名单移除机器人自己');
@@ -77,7 +77,7 @@ const FRIEND = '1000100004';
   ok(bridge.includes('reconcileAllowlist'), '桥接启动自愈接线');
   ok(bridge.includes('wakeBacklogConversations'), '桥接启动补唤醒接线');
   ok(/normalizeAllowlist\(\{\s*allow,\s*ownerQQ,\s*selfUserId: deps\.selfUserId/.test(bridge), '控制台白名单保存也归一化');
-  const index = fs.readFileSync(path.resolve('plugins/SurfCore-X/lib/index.js'), 'utf8');
+  const index = fs.readFileSync(path.resolve('plugins/surfcore/lib/index.js'), 'utf8');
   ok(index.includes('normalizeAllowlist'), '插件写入使用同一套归一化');
   ok(!/const priv = owner \\? \\[owner\\]/.test(index), 'install-apply 不再用 [owner] 整体替换');
   const guard = fs.readFileSync(path.resolve('src/token-guard.js'), 'utf8');

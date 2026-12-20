@@ -715,9 +715,9 @@ byReason/groups/policyVersion`（`:112-123`）。
 
 ### 7.2 分类归属
 
-`classify(header, summary)`（`:188-205`）按顺序判定：黑话学习会话 id → `other`（`:191-192`）；
+`classify(header, summary)`（`:188-205`）按顺序判定：
 id 匹配 `^bili-whale(?:-|$)` → `bili`（`:193`）；有父会话 → 继承父分类（`:194-198`）；
-`agentPreset` 以 `qq-chat` 开头且标题含「黑话」→ `other`，否则 → `qq`（`:199-202`）；在
+`agentPreset` 以 `qq-chat` 开头 → `qq`（`:199-202`）；在
 `state/sessions.json` 的映射里 → `qq`（`:203`）。
 6. 其余返回 `null`，**不计入**（`:204`，注释 `:21`）。
 

@@ -24,7 +24,10 @@ import path from 'node:path';
 export const CHARACTER_VERSION = 1;
 export const HOME = process.env.USERPROFILE || os.homedir();
 export const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh');
-export const SURFCORE_DIR = path.join(DSH_HOME, 'surfcore');
+// 和插件 paths.js 的 SURFCORE_DATA_DIR 保持一致：独立桌面版可把数据根指到自己的目录。
+export const SURFCORE_DIR = process.env.SURFCORE_DATA_DIR
+  ? path.resolve(String(process.env.SURFCORE_DATA_DIR))
+  : path.join(DSH_HOME, 'surfcore');
 export const CHARACTERS_DIR = path.join(SURFCORE_DIR, 'characters');
 export const CURRENT_FILE = path.join(CHARACTERS_DIR, 'current.json');
 export const INDEX_FILE = path.join(CHARACTERS_DIR, 'index.json');

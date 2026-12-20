@@ -3,7 +3,7 @@
  *
  * 它把原来两个插件的能力装进一个进程：
  *   · QQ 侧：读/写 <surfcore>/config.json、桥接探活/启停/重启、模式与 ownerQQ、
- *            白名单、social/socialV2/chat/slang/webSearch 等全部参数；
+ *            白名单、social/socialV2/chat/webSearch 等全部参数；
  *   · B站侧：读/写 ~/.dsh/surfcore/bili.config.json、cookie 写入、依赖体检、
  *            待审回复、通知测试、生物钟（scheduler.js）；
  *   · 合体层：统一人设卡、QQ→B站 脱敏记忆、身份对齐、扩展接口、平台适配器
@@ -32,6 +32,8 @@ import { resolvePersonaFile } from './persona.js';
 import { unwrapSchemaValue } from '../../../src/schema-values.js';
 import { discoverSnowLumaConnection } from '../../../src/snowluma-conn.js';
 import { findSnowLumaInstall as findSnowLumaInstallIn, normalizeSnowLumaInstall, snowLumaMissingReport } from './snowluma-install.js';
+import { createSnowLumaApi, sanitizeSnowLuma } from './snowluma-api.js';
+import { createQQBackendApiService } from './qq-backend-api.js';
 import { buildInstallChecks, installOk, planDoctorFix } from './doctor.js';
 import { VOICE_PORTS, readPackCharacters, validateCharacter } from './voice-health.js';
 import {
@@ -65,7 +67,7 @@ import {
   consoleBase, consoleToken } from './bridge.js';
 import { PlatformRegistry } from './platforms.js';
 import { ExtensionHost } from './extensions.js';
-import { createModuleHost } from './modules/registry.js';
+import { createModuleHost, API_VERSION as MODULE_API_VERSION } from './modules/registry.js';
 import { isLoopbackReq, json, readBody, sameOrigin } from './http-guard.js';
 import { createRoute } from './http/router.js';
 import { createOverview } from './services/overview.js';
@@ -74,6 +76,7 @@ import { createPurposeService } from './services/purpose.js';
 import { createModeService } from './services/mode.js';
 import { createPersonaService } from './services/persona.js';
 import { createServicesStatusService } from './services/services-status.js';
+import { createDashboardService } from './services/dashboard.js';
 import { createBridgeControlService } from './services/bridge-control.js';
 import { createGroupPolicyService } from './services/group-policy.js';
 import { createWakeConfigService } from './services/wake-config.js';
@@ -84,6 +87,7 @@ import { scanPluginCompatibility } from './compat.js';
 import { createGateEventStore } from '../../../src/gate-events.js';
 import { normalizeAllowlist } from '../../../src/allowlist.js';
 import { createPetChatService } from './pet-chat.js';
+import { createRemovedPetApi, PET_REMOVED } from './pet-removed.js';
 import { createUpdatesService, resumePendingApply } from './updates.js';
 import {
   adminFromSources, adminSummary, normalizeAdmin, projectAdminSave,
@@ -91,7 +95,7 @@ import {
 import {
   applyMemoryCardAction, compactMemoryCardNow, fullMemoryCardSnapshot, memoryCardIdle, memoryCardSnapshot,
   memoryCardPaths, memoryCardStatusNow, notifyOwnerIfNeeded, restoreMemoryCardBackup, runMemoryCardMaintenance,
-  startMemoryCardTimer,
+  startMemoryCardTimer, withMemoryCardWriteLock,
 } from './memory-card.js';
 import { readWatchHistory } from '../tools/lib/watch-history.mjs';
 import { enrichWatchHistory } from '../tools/lib/watch-actions.mjs';
@@ -123,6 +127,12 @@ function readOwnVersion() {
 
 const VERSION = readOwnVersion();
 const API_PREFIX = '/dsh-surfcore/api';
+// 顶部快捷开关的全局项（不属于任何模块）。模块自己声明的开关在 manifest.app.switches 里，
+// 由 /app/modules 合并返回，桌面端/宿主端只按返回的动态渲染，不再各自硬编码。
+const APP_GLOBAL_SWITCHES = Object.freeze([
+  { id: 'snowluma', label: 'SnowLuma', kind: 'services', services: ['snowluma'], title: 'SnowLuma 网关（3000）：桥接与语音都靠它' },
+  { id: 'bridge', label: 'QQ 桥接', kind: 'services', services: ['bridge'], title: 'QQ 桥接（3100）：收发 QQ 消息；需要 SnowLuma 已在线' },
+]);
 const EXT_PREFIX = '/dsh-surfcore/ext';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -206,6 +216,7 @@ export function apply(ctx) {
 
 function applyBody(ctx) {
   ensureDirs();
+  const snowlumaControl = typeof ctx?.get === 'function' ? ctx.get('snowlumaControl') : undefined;
 
   // 上次的"退出后应用"可能没跑起来（Electron 宿主没带 ELECTRON_RUN_AS_NODE）：
   // 这里重新排队，用户下次退出 DSH 就会应用（2026-10-28 反馈：点几次都还是旧版本）。
@@ -235,7 +246,7 @@ function applyBody(ctx) {
   });
 
   // ── 模块系统（2026-11-29 用户要求：核心之外的都做成可装卸模块）──────────────
-  // 核心 = QQ 收发/身份/会话/配置读写（本文件）；其余（语音、B站、陪伴、记忆）
+  // 核心 = QQ 收发/身份/会话/配置读写（本文件）；其余（语音、B站、陪伴、记忆、Minecraft…）
   // 都在 plugins/surfcore/modules/ 下，可以随时启用/停用、单独配置、单独管工具白名单。
   // 「停用」是真停用：对应 API 前缀直接 409，模块声明的工具进 qq-tool-restrict 黑名单。
   // 内置模块要用到的内核实例。用户模块别依赖这里（那是内部通道，见 docs/guides/MODULES.md）。
@@ -319,7 +330,7 @@ function applyBody(ctx) {
   let characterTimer = null;
 
   // ── 每日 token 额度 / 用量采集（2026-10-23 用户要求）────────────────────
-  // 插件是唯一能同时看到 QQ、B站、黑话学习会话的地方：用 session/event 实时累计，
+  // 插件是唯一能同时看到 QQ、B站、后台会话的地方：用 session/event 实时累计，
   // 设置页展示、B站 调度器拦截、QQ 桥接（读 daily 快照）都共用这一份。
   const tokenBudget = createTokenBudgetService({
     ctx,
@@ -342,15 +353,7 @@ function applyBody(ctx) {
   });
 
   const petChat = createPetChatService({ ctx, stateDir: STATE_DIR, pluginLog, tokenBudget });
-  // 桌宠宿主 / 桌宠本地接口 / 桌宠载体三个实现已删除（2026-12-11 用户要求）。
-  // 这里保留同名占位，只为让「还没改完的前端」拿到结构化错误而不是 500；
-  // 下一轮会把 /api/pet/* 端点与 PetTab 一起换掉（见 docs/REFACTOR.md）。
-  const PET_REMOVED = Object.freeze({
-    ok: false,
-    code: 'pet.removed',
-    error: '桌宠栏目已移除（2026-12-11）',
-    hint: '陪伴能力已并入 QQ：用「陪伴」页的「试一句」，或直接让它私聊你',
-  });
+  // 保留旧 pet-api 前缀的 410 兼容响应，让仍在运行的旧桌宠客户端得到明确迁移提示。
   const petService = {
     status: () => ({ installed: false, running: false, removed: true, dir: '', electronPath: '' }),
     start: async () => PET_REMOVED,
@@ -365,12 +368,7 @@ function applyBody(ctx) {
     start() {},
     stop() {},
   };
-  const petApi = {
-    prefix: '/dsh-surfcore/pet-api',
-    handle: async (req, res) => { json(res, 410, PET_REMOVED); },
-    writeHostFile() {},
-    hostFile: '',
-  };
+  const petApi = createRemovedPetApi();
 
   // ── 组件更新（2026-10-26 用户要求）──────────────────────────────────────
   // 检查 SurfCore 本体 + 语音包 + 桌宠 + 未来登记的扩展：只读 git fetch，更新只允许 --ff-only。
@@ -989,6 +987,8 @@ function applyBody(ctx) {
     json(res, 400, { ok: false, error: '未知 action' });
   }
 
+  // ── MC 唤醒器控制（2026-11-14 新设置页用）────────────────────────────────
+
   // ── 全量记忆卡（只存档；不参与日常提示词）───────────────────────────────
   // 一级记忆：对人的印象／感觉。文件是唯一来源，维护时同步进卡片（tier=l1，永不淡忘）。
 function impressionsPath() {
@@ -1000,42 +1000,58 @@ function readImpressionsDoc() {
   const file = impressionsPath();
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const entries = Array.isArray(raw) ? raw : (Array.isArray(raw?.entries) ? raw.entries : []);
+    if (!Array.isArray(raw) && (!raw || typeof raw !== 'object' || !Array.isArray(raw.entries))) {
+      const error = new Error('一级记忆文件结构无效');
+      error.code = 'IMPRESSION_DOC_INVALID';
+      throw error;
+    }
+    const entries = Array.isArray(raw) ? raw : raw.entries;
     return { file, doc: Array.isArray(raw) ? { version: 1, entries } : { version: 1, ...raw, entries } };
-  } catch {
-    return { file, doc: { version: 1, entries: [] } };
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { file, doc: { version: 1, entries: [] } };
+    if (error?.code === 'IMPRESSION_DOC_INVALID') throw error;
+    const wrapped = new Error(`读取一级记忆文件失败：${error?.message ?? error}`);
+    wrapped.code = 'IMPRESSION_DOC_READ_FAILED';
+    throw wrapped;
   }
 }
 
 function writeImpressionsDoc(file, doc) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(doc, null, 2), 'utf8');
-  fs.renameSync(tmp, file);
+  writeJsonAtomic(file, doc);
 }
 
 async function handleImpressions(req, res) {
   const config = readUnified().config.memoryCard;
-  const { file, doc } = readImpressionsDoc();
-  const entries = Array.isArray(doc.entries) ? doc.entries : [];
   const levelCaps = config?.impressionLevels ?? {
     close: { max: 10, maxChars: 300 },
     familiar: { max: 50, maxChars: 150 },
     acquaintance: { max: 60, maxChars: 60 },
     known: { max: 60, maxChars: 40 },
   };
-  const countByLevel = () => {
+  const countByLevel = (entries) => {
     const out = { close: 0, familiar: 0, acquaintance: 0, known: 0 };
     for (const item of entries) { const lv = String(item?.level ?? 'close'); if (out[lv] != null) out[lv] += 1; }
     return out;
   };
+  const sendReadError = (error) => {
+    const code = error?.code === 'IMPRESSION_DOC_INVALID' ? error.code : 'IMPRESSION_DOC_READ_FAILED';
+    json(res, 500, {
+      ok: false,
+      code,
+      error: String(error?.message ?? error),
+      hint: '一级记忆文件读取失败；先备份 memory-impressions.json，再修复 JSON 后重试，原文件已保留。',
+    });
+  };
   if (req.method === 'GET') {
+    let snapshot;
+    try { snapshot = readImpressionsDoc(); } catch (error) { sendReadError(error); return; }
+    const entries = snapshot.doc.entries;
     const status = memoryCardStatusNow(config);
     json(res, 200, {
       ok: true,
-      file,
+      file: snapshot.file,
       entries,
-      levels: countByLevel(),
+      levels: countByLevel(entries),
       levelCaps,
       level1: status?.counts?.impressions ?? 0,
       maxImpressions: config?.maxImpressions ?? 40,
@@ -1044,53 +1060,100 @@ async function handleImpressions(req, res) {
     });
     return;
   }
-  const body = JSON.parse((await readBody(req)) || '{}');
+  let body;
+  try {
+    body = JSON.parse((await readBody(req)) || '{}');
+  } catch (error) {
+    json(res, 400, {
+      ok: false,
+      code: 'IMPRESSION_REQUEST_INVALID',
+      error: `一级记忆请求内容不是有效 JSON：${error?.message ?? error}`,
+      hint: '检查请求内容格式后重试；当前没有修改一级记忆文件。',
+    });
+    return;
+  }
   const action = String(body.action ?? 'upsert');
   const who = String(body.target ?? '').trim();
   const level = ['close', 'familiar', 'acquaintance', 'known'].includes(String(body.level ?? '')) ? String(body.level) : '';
   if (action === 'sync') {
-    const result = await runMemoryCardMaintenance({ config });
-    const next = readImpressionsDoc().doc.entries ?? [];
-    json(res, 200, { ok: true, entries: next, level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0, changed: result?.changed ?? false });
+    try {
+      const result = await runMemoryCardMaintenance({ config });
+      const next = readImpressionsDoc().doc.entries ?? [];
+      json(res, 200, { ok: true, entries: next, level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0, changed: result?.changed ?? false });
+    } catch (error) {
+      const invalid = error?.code === 'IMPRESSION_DOC_INVALID' || /读取一级记忆文件失败|一级记忆文件结构无效/.test(String(error?.message ?? error));
+      json(res, 500, {
+        ok: false,
+        code: invalid ? 'IMPRESSION_DOC_INVALID' : 'IMPRESSION_SYNC_FAILED',
+        error: `同步一级记忆失败：${error?.message ?? error}`,
+        hint: invalid
+          ? 'memory-impressions.json 结构无效；先备份原文件，再修复 JSON 结构后重试。'
+          : '检查一级记忆文件与记忆卡目录的读写权限和磁盘空间；原一级记忆文件已保留，修复后可重试同步。',
+      });
+    }
     return;
   }
-  if (action === 'set-level') {
-    if (!who) { json(res, 400, { ok: false, error: '要改谁？请给 target' }); return; }
-    if (!level) { json(res, 400, { ok: false, error: '请给 level：close/familiar/acquaintance/known' }); return; }
-    const idx = entries.findIndex((item) => String(item?.target ?? '').trim() === who);
-    if (idx < 0) { json(res, 404, { ok: false, error: `没找到「${who}」` }); return; }
-    entries[idx] = { ...entries[idx], level, levelSource: 'self', levelTouchedAt: Date.now(), updatedAt: new Date().toISOString() };
-    doc.entries = entries;
-    writeImpressionsDoc(file, doc);
-    json(res, 200, { ok: true, entries: doc.entries, levels: countByLevel(), level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0 });
+  if (!['set-level', 'upsert', 'remove'].includes(action)) {
+    json(res, 400, { ok: false, error: `未知 action：${action}` });
     return;
   }
-  if (action === 'upsert') {
-    const text = String(body.text ?? '').trim();
-    if (!who || !text) { json(res, 400, { ok: false, error: 'target 和 text 都不能为空' }); return; }
-    const prev = entries.find((item) => String(item?.target ?? '').trim() === who);
-    const entry = {
-      target: who,
-      text,
-      importance: Math.min(100, Math.max(1, Math.round(Number(body.importance) || 70))),
-      updatedAt: new Date().toISOString(),
-      level: level || prev?.level || 'close',
-    };
-    if (level) { entry.levelSource = 'self'; entry.levelTouchedAt = Date.now(); }
-    // 一个人只留一条：同一 target 的旧记录替换掉，避免卡片里堆重复。
-    doc.entries = [...entries.filter((item) => String(item?.target ?? '').trim() !== who), entry];
-    writeImpressionsDoc(file, doc);
-    json(res, 200, { ok: true, entries: doc.entries, levels: countByLevel(), level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0 });
-    return;
+  // 先消费并校验请求体，再取得与维护器共用的写锁；锁内读最新文件，杜绝旧快照覆盖。
+  try {
+    await withMemoryCardWriteLock(async () => {
+      let file;
+      let doc;
+      try {
+        ({ file, doc } = readImpressionsDoc());
+      } catch (error) {
+        sendReadError(error);
+        return;
+      }
+      const entries = doc.entries;
+      const countByLevelNow = () => countByLevel(doc.entries);
+      if (action === 'set-level') {
+        if (!who) { json(res, 400, { ok: false, error: '要改谁？请给 target' }); return; }
+        if (!level) { json(res, 400, { ok: false, error: '请给 level：close/familiar/acquaintance/known' }); return; }
+        const idx = entries.findIndex((item) => String(item?.target ?? '').trim() === who);
+        if (idx < 0) { json(res, 404, { ok: false, error: `没找到「${who}」` }); return; }
+        entries[idx] = { ...entries[idx], level, levelSource: 'self', levelTouchedAt: Date.now(), updatedAt: new Date().toISOString() };
+        doc.entries = entries;
+        writeImpressionsDoc(file, doc);
+        json(res, 200, { ok: true, entries: doc.entries, levels: countByLevelNow(), level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0 });
+        return;
+      }
+      if (action === 'upsert') {
+        const text = String(body.text ?? '').trim();
+        if (!who || !text) { json(res, 400, { ok: false, error: 'target 和 text 都不能为空' }); return; }
+        const prev = entries.find((item) => String(item?.target ?? '').trim() === who);
+        const entry = {
+          target: who,
+          text,
+          importance: Math.min(100, Math.max(1, Math.round(Number(body.importance) || 70))),
+          updatedAt: new Date().toISOString(),
+          level: level || prev?.level || 'close',
+        };
+        if (level) { entry.levelSource = 'self'; entry.levelTouchedAt = Date.now(); }
+        // 一个人只留一条：同一 target 的旧记录替换掉，避免卡片里堆重复。
+        doc.entries = [...entries.filter((item) => String(item?.target ?? '').trim() !== who), entry];
+        writeImpressionsDoc(file, doc);
+        json(res, 200, { ok: true, entries: doc.entries, levels: countByLevelNow(), level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0 });
+        return;
+      }
+      if (action === 'remove') {
+        if (!who) { json(res, 400, { ok: false, error: '要删谁？请给 target' }); return; }
+        doc.entries = entries.filter((item) => String(item?.target ?? '').trim() !== who);
+        writeImpressionsDoc(file, doc);
+        json(res, 200, { ok: true, entries: doc.entries, level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0 });
+      }
+    });
+  } catch (error) {
+    json(res, 500, {
+      ok: false,
+      code: 'IMPRESSION_DOC_WRITE_FAILED',
+      error: `保存一级记忆失败：${error?.message ?? error}`,
+      hint: '检查 memory-impressions.json 所在目录是否可写与磁盘空间，再重试；如文件内容异常，先备份原文件。',
+    });
   }
-  if (action === 'remove') {
-    if (!who) { json(res, 400, { ok: false, error: '要删谁？请给 target' }); return; }
-    doc.entries = entries.filter((item) => String(item?.target ?? '').trim() !== who);
-    writeImpressionsDoc(file, doc);
-    json(res, 200, { ok: true, entries: doc.entries, level1: memoryCardStatusNow(config)?.counts?.impressions ?? 0 });
-    return;
-  }
-  json(res, 400, { ok: false, error: `未知 action：${action}` });
 }
 
 async function handleMemoryCardFull(req, res, url) {
@@ -1597,13 +1660,137 @@ async function handleMemoryCardFull(req, res, url) {
     const cfg = readQqConfig().config?.snowluma ?? {};
     let port = 5100;
     try {
-      const root = String(cfg.launcherPath ?? '').trim();
-      if (root) {
-        const runtime = JSON.parse(fs.readFileSync(path.join(root, 'app', 'config', 'runtime.json'), 'utf8'));
-        if (Number(runtime?.webuiPort) > 0) port = Number(runtime.webuiPort);
+      const configured = String(cfg.homeDir ?? cfg.launcherPath ?? '').trim();
+      const root = configured && fs.existsSync(configured) && fs.statSync(configured).isFile() ? path.dirname(configured) : configured;
+      const installRoot = findSnowLumaInstall()?.root ?? '';
+      const roots = [...new Set([root, installRoot].filter(Boolean))];
+      const candidates = roots.flatMap((base) => [
+        path.join(base, 'config', 'runtime.json'),
+        path.join(base, 'app', 'config', 'runtime.json'),
+        path.join(path.dirname(base), 'config', 'runtime.json'),
+        path.join(path.dirname(base), 'app', 'config', 'runtime.json'),
+      ]);
+      for (const file of candidates) {
+        try {
+          const runtime = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const n = Number(runtime?.webuiPort);
+          if (Number.isInteger(n) && n >= 1 && n <= 65535) { port = n; break; }
+        } catch {}
       }
     } catch {}
     return { port, url: `http://127.0.0.1:${port}` };
+  }
+
+  const snowLumaApi = createSnowLumaApi({ getBaseUrl: () => snowLumaWebui().url });
+  async function handleSnowLuma(req, res, url) {
+    const prefix = `${API_PREFIX}/snowluma`;
+    const pathname = url.pathname.slice(prefix.length) || '/';
+    const send = (r) => json(res, r.ok ? 200 : (r.code === 'SNOWLUMA_INVALID_REQUEST' ? 400 : r.code === 'SNOWLUMA_AUTH_REQUIRED' ? 401 : r.code === 'SNOWLUMA_LOCKED' ? 429 : 502), r);
+    const fail = (status, code, error, hint) => json(res, status, { ok: false, code, error, hint });
+    if (req.method !== 'GET') {
+      const origin = String(req.headers?.origin ?? '');
+      if (!origin || !sameOrigin(req)) return fail(403, 'SNOWLUMA_ORIGIN_REJECTED', '拒绝跨源或缺少来源的写请求', '从本机 SurfCore 页面发起操作，并确保浏览器提供同源 Origin。');
+      if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers?.['content-type'] ?? ''))) return fail(415, 'SNOWLUMA_JSON_REQUIRED', '请求必须使用 JSON', '将 Content-Type 设置为 application/json。');
+    }
+    const body = async () => {
+      const maxBytes = 64 * 1024;
+      const length = Number(req.headers?.['content-length']);
+      if (Number.isFinite(length) && length > maxBytes) { const error = new Error('BODY_TOO_LARGE'); error.code = 'SNOWLUMA_BODY_TOO_LARGE'; throw error; }
+      const chunks = []; let size = 0;
+      try {
+        const raw = await new Promise((resolve, reject) => {
+          req.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > maxBytes) { const error = new Error('BODY_TOO_LARGE'); error.code = 'SNOWLUMA_BODY_TOO_LARGE'; reject(error); return; }
+            chunks.push(chunk);
+          });
+          req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+          req.on('error', reject);
+        });
+        const parsed = JSON.parse(raw || '{}');
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('INVALID_BODY');
+        return parsed;
+      } catch (error) {
+        if (error?.code === 'SNOWLUMA_BODY_TOO_LARGE') throw error;
+        const invalid = new Error('INVALID_BODY'); invalid.code = 'SNOWLUMA_INVALID_REQUEST'; throw invalid;
+      }
+    };
+    const bodyError = (error, fallback) => error?.code === 'SNOWLUMA_BODY_TOO_LARGE'
+      ? fail(413, 'SNOWLUMA_BODY_TOO_LARGE', '请求体超过 64KB 限制', '缩短请求内容后重新提交。')
+      : fail(400, 'SNOWLUMA_INVALID_REQUEST', fallback, '发送有效的 JSON 对象后重试。');
+    const validDebugParams = (value, depth = 0) => {
+      if (depth > 6) return false;
+      if (value === null || typeof value === 'string' || typeof value === 'boolean') return typeof value !== 'string' || value.length <= 4096;
+      if (typeof value === 'number') return Number.isFinite(value);
+      if (Array.isArray(value)) return value.length <= 100 && value.every((item) => validDebugParams(item, depth + 1));
+      if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return false;
+      const entries = Object.entries(value);
+      return entries.length <= 100 && entries.every(([key, item]) => !['__proto__', 'constructor', 'prototype'].includes(key) && key.length <= 128 && validDebugParams(item, depth + 1));
+    };
+    const stateFile = path.join(STATE_DIR, 'snowluma-desktop.json');
+    const desktopState = readJson(stateFile, {}) ?? {};
+    if (pathname === '/status' && req.method === 'GET') {
+      const webui = snowLumaWebui();
+      const install = findSnowLumaInstall();
+      const running = await portOpen(webui.port);
+      const auth = await snowLumaApi.authState();
+      json(res, 200, { ok: true, data: { installed: install?.ok === true, install: install?.ok ? { root: install.root } : null, running, webui: webui.url, auth: { authenticated: snowLumaApi.authStateLocal.authenticated, required: snowLumaApi.authStateLocal.authRequired, upstream: auth.ok ? auth.data : auth }, desktop: sanitizeSnowLuma(desktopState) } }); return;
+    }
+    if (pathname === '/login' && req.method === 'POST') {
+      try { const b = await body(); send(await snowLumaApi.login({ password: b.password, ...(b.totp ? { totp: b.totp } : {}), ...(b.recoveryCode ? { recoveryCode: b.recoveryCode } : {}) }, req.socket?.remoteAddress)); }
+      catch (error) { bodyError(error, '登录请求无效'); } return;
+    }
+    if (pathname === '/logout' && req.method === 'POST') { try { await body(); send(await snowLumaApi.logout()); } catch (error) { bodyError(error, '请求无效'); } return; }
+    if (pathname === '/overview' && req.method === 'GET') {
+      const names = ['status', 'system', 'qqList', 'connections', 'processes', 'updateCheck'];
+      const results = await Promise.all(names.map((name) => snowLumaApi[name]()));
+      const data = {}; const partialErrors = {};
+      names.forEach((name, i) => results[i].ok ? data[name] = results[i].data : partialErrors[name] = results[i]);
+      json(res, 200, { ok: true, data, partialErrors }); return;
+    }
+    const actionMatch = pathname.match(/^\/processes\/([^/]+)\/([^/]+)$/);
+    if (actionMatch && req.method === 'POST') {
+      if (!['load', 'unload', 'refresh'].includes(actionMatch[2])) return fail(400, 'SNOWLUMA_INVALID_REQUEST', '不支持的进程动作', 'action 仅支持 load、unload 或 refresh。');
+      try { await body(); send(await snowLumaApi.processAction(actionMatch[1], actionMatch[2])); } catch (error) { bodyError(error, '请求参数无效'); } return;
+    }
+    if (pathname === '/processes' && req.method === 'GET') { send(await snowLumaApi.processes()); return; }
+    const configMatch = pathname.match(/^\/config\/([^/]+)$/);
+    if (configMatch && ['GET', 'POST'].includes(req.method)) {
+      let uin;
+      try { uin = decodeURIComponent(configMatch[1]); } catch { return fail(400, 'SNOWLUMA_INVALID_REQUEST', '账号 ID 编码无效', '使用纯数字 QQ 账号 ID。'); }
+      if (!/^\d{5,20}$/.test(uin)) return fail(400, 'SNOWLUMA_INVALID_REQUEST', '账号 ID 无效', '使用纯数字 QQ 账号 ID。');
+      if (req.method === 'GET') { send(await snowLumaApi.config(uin)); return; }
+      try { send(await snowLumaApi.saveConfig(uin, await body())); } catch (error) { bodyError(error, '配置请求无效'); } return;
+    }
+    if (pathname === '/global-config' && req.method === 'GET') { send(await snowLumaApi.globalConfig()); return; }
+    if (pathname === '/global-config' && req.method === 'POST') { try { send(await snowLumaApi.saveGlobalConfig(await body())); } catch (error) { bodyError(error, '配置请求无效'); } return; }
+    const endpoints = {
+      '/system': 'system', '/system/settings': 'settings', '/system/storage': 'storage', '/update/check': 'updateCheck',
+      '/notifications/recent': 'notifications', '/debug/actions': 'debugActions',
+    };
+    if (req.method === 'GET' && endpoints[pathname]) { send(await snowLumaApi[endpoints[pathname]]()); return; }
+    if (pathname === '/logs' && req.method === 'GET') { send(await snowLumaApi.logs(Object.fromEntries(url.searchParams))); return; }
+    if (pathname === '/debug/invoke' && req.method === 'POST') {
+      try {
+        const b = await body();
+        if (!b || typeof b.action !== 'string' || b.action.length > 120 || !b.params || typeof b.params !== 'object' || Array.isArray(b.params) || !validDebugParams(b.params) || Object.keys(b.params).length > 20) return fail(400, 'SNOWLUMA_INVALID_REQUEST', '调试调用参数无效', '提供 action 和有限深度、大小的普通 JSON params 对象。');
+        const actionResult = await snowLumaApi.debugActions();
+        const actions = Array.isArray(actionResult.data) ? actionResult.data : Array.isArray(actionResult.data?.actions) ? actionResult.data.actions : [];
+        const definition = actions.find((item) => String(item?.id ?? item?.name ?? item?.action ?? '') === b.action);
+        if (!actionResult.ok) { send(actionResult); return; }
+        if (!definition) return fail(400, 'SNOWLUMA_INVALID_REQUEST', '未知的调试动作', '先读取 /debug/actions，选择 SnowLuma 明确列出的动作。');
+        const isReadOnly = definition.readOnly === true || definition.readonly === true || definition.type === 'read';
+        const isWrite = definition.write === true || definition.mutating === true || definition.type === 'write';
+        if (!isReadOnly && !isWrite) return fail(403, 'SNOWLUMA_CONSENT_REQUIRED', '动作未声明为只读或写入类型', '该动作已被拒绝；请使用 WebUI 明确标注类型的调试动作。');
+        if (isWrite && b.confirm !== true) return fail(403, 'SNOWLUMA_CONSENT_REQUIRED', '写动作需要显式确认', '确认操作影响后再次提交 confirm=true。');
+        const rawAllowed = definition.params;
+        const allowedParams = Array.isArray(rawAllowed) ? new Set(rawAllowed.filter((item) => typeof item === 'string'))
+          : rawAllowed && typeof rawAllowed === 'object' ? new Set(Object.keys(rawAllowed)) : new Set();
+        if (Object.keys(b.params).some((key) => !allowedParams.has(key))) return fail(400, 'SNOWLUMA_INVALID_REQUEST', '包含未声明的调试参数', '仅提交该动作定义的参数；缺少参数白名单时只能传空对象。');
+        send(await snowLumaApi.debugInvoke({ action: b.action, params: b.params, ...(isWrite ? { confirm: true } : {}) }));
+      } catch (error) { bodyError(error, '调试请求无效'); } return;
+    }
+    fail(404, 'SNOWLUMA_NOT_FOUND', 'SnowLuma 接口不存在', '检查请求路径与 HTTP 方法。');
   }
 
   // 只用系统默认浏览器打开本地回环地址；URL 由端口拼出，不接受外部输入。
@@ -1640,6 +1827,19 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   async function launchSnowLuma() {
+    if (snowlumaControl) {
+      try {
+        const state = await snowlumaControl.snapshot?.();
+        if (state?.state === 'external' || (state?.state === 'needs-login' && !state?.owned)) {
+          return { ok: true, already: true, external: true, state, message: 'SnowLuma 已由外部程序运行，不会由 SurfCore 停止' };
+        }
+        if (state?.state === 'running' && state?.owned) return { ok: true, already: true, state, message: 'SnowLuma 已在运行' };
+        const result = await snowlumaControl.ensure();
+        return { ...result, snapshot: result };
+      } catch (error) {
+        return { ok: false, code: 'SNOWLUMA_OPERATION_FAILED', error: String(error?.message ?? error), hint: '检查宿主日志与 SnowLuma 安装后重试。' };
+      }
+    }
     if (process.env.SURFCORE_SKIP_AUTOSTART === '1') {
       return { ok: true, skipped: true, message: '测试环境：跳过打开 SnowLuma' };
     }
@@ -2018,12 +2218,10 @@ async function handleMemoryCardFull(req, res, url) {
         return launchItem(id, true, { message: r.wasRunning ? 'B站生物钟已停止' : 'B站生物钟本来就没在跑', detail: r });
       }
       if (id === 'pet') {
-        const r = await petService.stop();
-        return launchItem(id, r?.ok !== false, {
-          code: r?.ok === false ? 'PET_STOP_FAILED' : '',
-          error: r?.ok === false ? (r.error || '桌宠停止失败') : '',
-          hint: r?.ok === false ? '在「桌宠」页重试，或手动结束进程' : '',
-          detail: r,
+        return launchItem(id, true, {
+          skipped: true,
+          message: '桌宠组件已移除，无需停止',
+          detail: { ...PET_REMOVED, skipped: true },
         });
       }
       if (id === 'voice') {
@@ -2120,10 +2318,10 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   // 2026-11-29：模块化搬迁把 readJsonFileSafe / pidAlive 一起搬进了
-  // 某个模块的 feature.js，但「服务总览」(handleServices) 还要用它们，
+  // modules/builtin/minecraft/feature.js，但「服务总览」(handleServices) 还要用它们，
   // 结果 /api/services 抛 `readJsonFileSafe is not defined`，概览顶部三个状态点全灰。
   // 这里恢复成内核通用小工具：只读 pid 文件、只判进程存活，不参与 mc 的启停
-  //（启停归对应模块）。
+  //（启停仍归 minecraft 模块）。
   function readJsonFileSafe(file) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
   }
@@ -2134,7 +2332,7 @@ async function handleMemoryCardFull(req, res, url) {
     try { process.kill(n, 0); return true; } catch { return false; }
   }
 
-  // 模块写的 pid 文件；内核只读来显示，不写。
+  // minecraft 模块写的 pid 文件；内核只读来显示，不写。
   const MC_AGENT_PID_FILE = path.join(STATE_DIR, 'mc-agent.pid');
 
   function servicePidFile(svc) {
@@ -2190,6 +2388,14 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   async function serviceState(svc) {
+    if (svc.id === 'snowluma' && snowlumaControl) {
+      try {
+        const state = await snowlumaControl.snapshot();
+        return { id: svc.id, label: svc.label, port: svc.port, desc: svc.desc, kind: svc.kind, alive: ['running', 'external'].includes(state?.state), pid: Number(state?.pid) || 0, state: state?.state || 'failed', owned: state?.owned === true, webuiUrl: state?.webuiUrl || null };
+      } catch (error) {
+        return { id: svc.id, label: svc.label, port: svc.port, desc: svc.desc, kind: svc.kind, alive: false, pid: 0, state: 'failed', owned: false, error: String(error?.message ?? error), hint: '检查宿主 SnowLuma 状态后重试。' };
+      }
+    }
     const alive = await portOpen(svc.port, 400);
     let pid = readServicePid(svc);
     if (!pidAlive(pid)) pid = alive ? await portPid(svc.port) : 0;
@@ -2290,6 +2496,10 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   async function startLocalService(svc) {
+    if (svc.id === 'snowluma' && snowlumaControl) {
+      try { return await snowlumaControl.ensure(); }
+      catch (error) { return { ok: false, code: 'SNOWLUMA_OPERATION_FAILED', error: String(error?.message ?? error), hint: '检查宿主日志与 SnowLuma 安装后重试。' }; }
+    }
     if (await portOpen(svc.port, 400)) {
       return { ok: true, already: true, message: `${svc.label} 已在运行（端口 ${svc.port}）` };
     }
@@ -2351,6 +2561,13 @@ async function handleMemoryCardFull(req, res, url) {
   }
 
   async function stopLocalService(svc) {
+    if (svc.id === 'snowluma' && snowlumaControl) {
+      try {
+        const state = await snowlumaControl.snapshot();
+        if (state?.state === 'external' || (state?.state === 'needs-login' && !state?.owned)) return { ok: false, code: 'SNOWLUMA_EXTERNAL_RUNNING', error: '检测到外部 SnowLuma，未停止它', hint: '外部实例不会被 SurfCore 关闭；请在其所属程序中手动停止。' };
+        return await snowlumaControl.stop();
+      } catch (error) { return { ok: false, code: 'SNOWLUMA_OPERATION_FAILED', error: String(error?.message ?? error), hint: '检查宿主日志与 SnowLuma 安装后重试。' }; }
+    }
     const pid = readServicePid(svc) || await portPid(svc.port);
     try { fs.rmSync(servicePidFile(svc), { force: true }); } catch { /* ignore */ }
     if (!pid || !pidAlive(pid)) {
@@ -2366,7 +2583,14 @@ async function handleMemoryCardFull(req, res, url) {
     return { ok: false, pid, code: 'SERVICE_STOP_TIMEOUT', error: `${svc.label} 进程已结束但端口 ${svc.port} 仍被占用`, hint: '可能有另一个同名进程在监听这个端口' };
   }
 
-  const { handleServices } = createServicesStatusService({ json, readBody, bridgeStatus, startBridge, serviceState, pidAlive, platformStartEnabled, currentDshUrl, startLocalService, stopLocalService, SERVICE_DEFS, fetchJsonShort, readJsonFileSafe, MC_AGENT_PID_FILE, snowlumaLaunchSpec, hideServiceWindowsNow, serviceById });
+  const { handleServices } = createServicesStatusService({ json, readBody, bridgeStatus, startBridge, stopBridge, restartBridge, serviceState, pidAlive, platformStartEnabled, currentDshUrl, startLocalService, stopLocalService, SERVICE_DEFS, fetchJsonShort, readJsonFileSafe, MC_AGENT_PID_FILE, snowlumaLaunchSpec, hideServiceWindowsNow, serviceById, snowlumaControl });
+
+  // ── 桌面主页面仪表盘（core/modules/qq/notices 聚合 + 通知确认）────────────────
+  // 只读：用户配置、state 缓存；写入仅限 state/dashboard-notices-ack.json。
+  const { handleDashboard, handleNoticesAck } = createDashboardService({
+    readUnified, readQqConfig, bridgeStatus, callBridge, currentDshUrl, VERSION, moduleHost,
+    stateDir: QQ_STATE_DIR(), readJson, writeJsonAtomic, json, readBody,
+  });
 
   // ── 语音设置（桥接真正读取的是 <surfcore>/config.json）────────────────────
   function voiceSettingsSnapshot() {
@@ -2377,7 +2601,14 @@ async function handleMemoryCardFull(req, res, url) {
     };
   }
 
-  const { handleBridge } = createBridgeControlService({ json, callBridge, readBody, bridgeStatus, startBridge, restartBridge, normalizeSnowLumaInstall, snowLumaMissingReport, platformStartEnabled, currentDshUrl, launchSnowLuma, startSchedulerNow, runLaunchAction, getScheduler: () => scheduler, getSchedulerStatus: () => schedulerStatus, platformStartState, bridgeStaleReason, watchStartupCompletion, findSnowLumaInstall });
+  const { handleBridge } = createBridgeControlService({
+    json, callBridge, readBody, bridgeStatus, startBridge, stopBridge, restartBridge,
+    normalizeSnowLumaInstall, snowLumaMissingReport, findSnowLumaInstall, saveQqConfig,
+    platformStartEnabled, platformStartState, currentDshUrl, launchSnowLuma, snowlumaControl,
+    startSchedulerNow, runLaunchAction, getScheduler: () => scheduler,
+    getSchedulerStatus: () => schedulerStatus, idleSchedulerStatus,
+    bridgeStaleReason, watchStartupCompletion, refreshBiliToQq,
+  });
 
   // ── B站动作：依赖体检 / cookie / 待审 / 通知测试 ────────────────────────
   function runBili(args, timeoutMs = 120_000) {
@@ -2889,6 +3120,7 @@ async function handleMemoryCardFull(req, res, url) {
     { prefix: '/bili', module: 'bili', label: 'B站' },
     { prefix: '/pet', module: 'pet', label: '陪伴' },
     { prefix: '/memory', module: 'memory', label: '记忆' },
+    { prefix: '/mc/', module: 'minecraft', label: 'Minecraft' },
   ]);
   function featureGate(pathname) {
     const relative = pathname.slice(API_PREFIX.length);
@@ -2907,6 +3139,14 @@ async function handleMemoryCardFull(req, res, url) {
     return null;
   }
 
+  // QQ 后端选择 / LLBot 配置与只读连接测试（不启停桥接、不启动 LLBot）。
+  const qqBackendApi = createQQBackendApiService({
+    json, readBody, sameOrigin, readQqConfig, saveQqConfig, bridgeStatus,
+    overviewFile: path.join(QQ_STATE_DIR(), 'qq-overview.json'),
+    env: process.env,
+    homeDir: os.homedir(),
+  });
+
   // ── 路由：API 前缀 ──────────────────────────────────────────────────────
   route('prefix', API_PREFIX, async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -2917,8 +3157,33 @@ async function handleMemoryCardFull(req, res, url) {
     // 模块可以接管原路径（/api/memory、/api/voice…）：停用模块后这些接口就不存在了。
     const moduleRoute = moduleHost.matchTopRoute(req.method, pathname);
     if (moduleRoute) { await moduleRoute.handler(req, res, url); return; }
+    if (pathname === `${API_PREFIX}/qq-backend` || pathname === `${API_PREFIX}/qq-backend/`
+      || pathname === `${API_PREFIX}/qq-backend/test` || pathname === `${API_PREFIX}/qq-backend/test/`) {
+      await qqBackendApi.handle(req, res, url);
+      return;
+    }
+    if (pathname === `${API_PREFIX}/snowluma` || pathname.startsWith(`${API_PREFIX}/snowluma/`)) { await handleSnowLuma(req, res, url); return; }
     if (pathname === `${API_PREFIX}/dsh/repair`) { await handleDshRepair(req, res); return; }
     if (pathname === `${API_PREFIX}/billing`) { await handleBilling(req, res); return; }
+    // 应用程序视图的模块列表（不暴露日志/目录/工具；读写仍走 /modules/*）。
+    if (pathname === `${API_PREFIX}/app/modules`) {
+      if (req.method !== 'GET') {
+        json(res, 405, { ok: false, code: 'method.not-allowed', error: '只支持 GET', hint: '用 GET /dsh-surfcore/api/app/modules' });
+        return;
+      }
+      const modules = moduleHost.appModules();
+      const switches = [
+        ...APP_GLOBAL_SWITCHES,
+        ...modules.flatMap((m) => (m.app?.switches ?? []).map((sw) => ({
+          ...sw,
+          module: m.id,
+          moduleLabel: m.name,
+          moduleEnabled: m.enabled === true,
+        }))),
+      ];
+      json(res, 200, { ok: true, apiVersion: MODULE_API_VERSION, pluginVersion: VERSION, switches, modules });
+      return;
+    }
     if (pathname === `${API_PREFIX}/modules` || pathname.startsWith(`${API_PREFIX}/modules/`)) { await handleModules(req, res, url); return; }
     if (pathname === `${API_PREFIX}/overview`) { json(res, 200, await overview()); return; }
     if (pathname === `${API_PREFIX}/config`) { await handleConfig(req, res); return; }
@@ -2935,6 +3200,8 @@ async function handleMemoryCardFull(req, res, url) {
     if (pathname === `${API_PREFIX}/memory-card`) { await handleMemoryCard(req, res); return; }
     if (pathname === `${API_PREFIX}/memory-impressions`) { await handleImpressions(req, res); return; }
     if (pathname === `${API_PREFIX}/services`) { await handleServices(req, res); return; }
+    if (pathname === `${API_PREFIX}/dashboard`) { await handleDashboard(req, res); return; }
+    if (pathname === `${API_PREFIX}/dashboard/notices/ack`) { await handleNoticesAck(req, res); return; }
     if (pathname === `${API_PREFIX}/wake`) { await handleWakeSettings(req, res, url); return; }
     if (pathname === `${API_PREFIX}/group-policy`) { await handleGroupPolicy(req, res); return; }
     if (pathname === `${API_PREFIX}/align`) { await handleAlign(req, res); return; }
@@ -3058,8 +3325,7 @@ async function handleMemoryCardFull(req, res, url) {
     await record.handler(req, res, { url, extensionId: id });
   });
 
-  // 桌宠专用本地接口：独立前缀 + 自己的回环/令牌校验。
-  // 不能塞进 /dsh-surfcore/api：那里有 DSH 的 connection.requestRejection（桌宠进程没有会话 Cookie，会 401）。
+  // 旧桌宠接口前缀只返回 410，供已安装的旧客户端看到结构化移除提示。
   disposers.push(ctx.webServer.register({
     kind: 'prefix',
     path: petApi.prefix,
@@ -3078,10 +3344,6 @@ async function handleMemoryCardFull(req, res, url) {
     json(res, 200, { ok: true, name, version: VERSION, privacyPolicyVersion: PRIVACY_POLICY_VERSION });
   });
 
-  // 桌宠发现文件（端口漂移 / 令牌轮换都由它兜底）：启动写一次，之后每 2 分钟对一次。
-  try { petApi.writeHostFile(true); } catch (error) { pluginLog('[pet-api] 启动写 host.json 失败：', String(error?.message ?? error)); }
-  const petHostTimer = setInterval(() => { try { petApi.writeHostFile(false); } catch {} }, 120_000);
-  petHostTimer.unref?.();
   // 目的机制（桌宠载体）：carrier=pet 时由这里每 60 秒 tick；carrier=qq 时它自己会退出。
   try { petPurpose.start(); } catch (error) { pluginLog('[pet-purpose] 启动失败：', String(error?.message ?? error)); }
 
@@ -3112,6 +3374,11 @@ async function handleMemoryCardFull(req, res, url) {
   // 保存设置后如果开启了“随插件自动启动”，这里也覆盖一次。
   ctx.effect(() => () => {
     try { scheduler?.stop?.(); } catch {}
+    // 独立桌面模式：应用退出时顺带停掉自己拉起的 QQ 桥接，否则后台 node 进程会变成孤儿（standalone-audit P1-4）。
+    // DSH 插件模式保持原行为：宿主重载插件时不杀桥接。
+    if (process.env.SURFCORE_AGENT_LOCAL === '1' || process.env.SURFCORE_AGENT_LOCAL === 'true') {
+      try { void stopBridge(); } catch {}
+    }
     try { updates.dispose(); } catch {}
     try { petPurpose.stop?.(); } catch {}
     if (petHostTimer) clearInterval(petHostTimer);

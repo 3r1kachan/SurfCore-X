@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "cleanroom.j02.qr-login",
+  "journeyStep": "J02",
+  "synthetic": true,
+  "provenance": {
+    "sourceType": "synthetic-fixture",
+    "generator": "W1-12 / WS10 hand-authored offline fixture",
+    "containsRealAccountData": false,
+    "containsThirdPartyArtifact": false,
+    "sampleGeneration": "按验收契约手写；未抓包、未录制、未从第三方项目派生"
+  },
+  "description": "J02 扫码登录：状态序列与可见失败路径的期望投影；二维码只用占位对象表示。",
+  "pendingImplementation": ["W1-05", "W1-08"],
+  "account": {
+    "uin": "900000002",
+    "nickname": "合成扫码号乙",
+    "maskedUin": "9000****02",
+    "avatar": { "placeholder": true, "label": "SYNTHETIC_AVATAR_PLACEHOLDER" }
+  },
+  "qr": { "placeholder": true, "label": "SYNTHETIC_QR_PLACEHOLDER", "containsQrPayload": false },
+  "expected": {
+    "loginStateSequence": ["qr-ready", "scanned", "confirmed", "logged-in"],
+    "lifecycleAfterLogin": "running",
+    "transportAfterLogin": "connected",
+    "healthAfterLogin": { "healthy": true, "selfUinMatches": true },
+    "identityVisible": {
+      "nickname": "合成扫码号乙",
+      "maskedUin": "9000****02",
+      "avatarLabel": "SYNTHETIC_AVATAR_PLACEHOLDER"
+    },
+    "failureExamples": [
+      {
+        "scenario": "expired",
+        "state": "expired",
+        "ok": false,
+        "code": "QR_EXPIRED",
+        "error": "二维码已过期",
+        "hint": "请点刷新重新获取二维码"
+      },
+      {
+        "scenario": "cancelled",
+        "state": "failed",
+        "ok": false,
+        "code": "QR_CANCELLED",
+        "error": "已取消扫码登录",
+        "hint": "需要时重新点击登录"
+      },
+      {
+        "scenario": "confirm-failed",
+        "state": "failed",
+        "ok": false,
+        "code": "LOGIN_FAILED",
+        "error": "登录确认失败",
+        "hint": "请在官方 QQ 客户端完成验证后重试"
+      },
+      {
+        "scenario": "verification-required",
+        "state": "failed",
+        "ok": false,
+        "code": "VERIFICATION_REQUIRED",
+        "error": "需要完成安全验证",
+        "hint": "请在官方 QQ 客户端完成验证后重试"
+      }
+    ],
+    "forbidden": [
+      "logged-in-before-confirmed",
+      "auto-refresh-without-user-action",
+      "qr-payload-or-image-bytes"
+    ]
+  },
+  "pendingAssertions": [
+    "J02 依次经历 qr-ready → scanned → confirmed → logged-in，scanned 后不得提前 logged-in。",
+    "J02 过期/取消/确认失败返回 ok:false 且有 error/hint，可从登录页刷新或重走。",
+    "J02 身份显示使用脱敏 UIN、合成昵称与头像占位，不落二维码原图或内容。"
+  ]
+}

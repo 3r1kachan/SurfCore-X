@@ -60,7 +60,7 @@ test('重要度：和主人的情绪互动最重，第一次见面是永久锚�
 test('QQ inbox：投递一次就入库；重复不重复占容量；第一句主人消息被钉成锚点', () => {
   const card = createEmptyCard(NOW);
   const lines = [
-    JSON.stringify({ at: '2026-10-20T10:00:00+08:00', kind: 'group', sender: 'omm', senderId: '1000100008', text: '角色在吗', isOwner: false, direct: true }),
+    JSON.stringify({ at: '2026-10-20T10:00:00+08:00', kind: 'group', sender: 'omm', senderId: '2373982492', text: '角色在吗', isOwner: false, direct: true }),
     JSON.stringify({ at: '2026-10-20T10:01:00+08:00', kind: 'private', sender: '主人', senderId: '10001', text: '角色，今天过得怎么样呀', isOwner: true, private: true, direct: true }),
     // 同一句话隔天重复：不重复占容量（同一段 2 天窗口内按文本去重）
     JSON.stringify({ at: '2026-10-21T10:01:00+08:00', kind: 'private', sender: '主人', senderId: '10001', text: '角色，今天过得怎么样呀', isOwner: true, private: true, direct: true }),
@@ -83,7 +83,7 @@ test('QQ inbox：投递一次就入库；重复不重复占容量；第一句主
 test('B站摄取出模块，且 sourceId 去重；时政/八卦只留在本地不进提示词', () => {
   const card = createEmptyCard(NOW);
   const entries = [
-    { id: 'bv:BV1aaa', type: 'video', title: '鲸鱼娘学黑话', text: '有趣', reason: 'AI 运营号自己学黑话，诚实又好笑', score: 14, favorite: false, at: '2026-10-21T20:00:00+08:00' },
+  { id: 'bv:BV1aaa', type: 'video', title: '鲸鱼娘学说话', text: '有趣', reason: 'AI 运营号自己学说话，诚实又好笑', score: 14, favorite: false, at: '2026-10-21T20:00:00+08:00' },
     { id: 'bv:BV1bbb', type: 'dynamic', title: '午mer', text: '今天看到一条很好笑的二创', score: 12, favorite: true, at: '2026-10-22T09:00:00+08:00' },
     { id: 'bv:BV1ccc', type: 'video', title: '某国大选新闻', text: '时政', reason: '新闻', score: 3, at: '2026-10-22T08:00:00+08:00' },
   ];
@@ -93,7 +93,7 @@ test('B站摄取出模块，且 sourceId 去重；时政/八卦只留在本地�
   const again = ingestBiliEntries(card, entries, CFG, NOW);
   assert.equal(again.added, 0);
   const biliPrompt = renderMemoryCard(card, { config: CFG, platform: 'bili', maxChars: 2000, now: NOW });
-  assert.match(biliPrompt, /鲸鱼娘学黑话/);
+assert.match(biliPrompt, /鲸鱼娘学说话/);
   assert.doesNotMatch(biliPrompt, /某国大选新闻/);
   const full = renderMemoryCard(card, { config: CFG, full: true, now: NOW + 10 * DAY_MS });
   assert.match(full, /B站（冲浪）/);
@@ -332,7 +332,7 @@ test('全量卡：按关键词召回，容量按 JSONL 字节数算', () => {
     createdAt: NOW - 2 * DAY_MS,
   }, CFG, NOW);
   addMemoryRecord(card, {
-    source: 'bili-video', sourceId: 'bili:recall', text: '在 B站 看了《鲸鱼娘学黑话》，很好笑', title: '鲸鱼娘学黑话', score: 12, scope: 'bili', platform: 'bili',
+  source: 'bili-video', sourceId: 'bili:recall', text: '在 B站 看了《鲸鱼娘学说话》，很好笑', title: '鲸鱼娘学说话', score: 12, scope: 'bili', platform: 'bili',
     createdAt: NOW - DAY_MS,
   }, CFG, NOW);
   assert.equal(archiveDecayedToFull(paths, card, CFG, NOW), 2);

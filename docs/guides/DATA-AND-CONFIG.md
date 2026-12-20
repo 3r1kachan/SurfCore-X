@@ -114,25 +114,19 @@
 `namePrefixes/Suffixes/Contains`（怎么算"鱼"）、`groupNameSuffixes`（"肥鱼"群整体降权）、
 `exemptIds/exemptNames/fishIds`（白/黑名单）、`bypassDirectAddress`（被 @ 时绕过）、`blockSends`（触发后是否拦发送）。
 
-### 1.9 黑话学习（`slang`）
-
-`enabled`、`extractMinMessages`（攒够多少条才提炼）、`extractCooldownMs`、`inferenceThresholds`（出现几次才敢用）、
-`injectMax`（注入几条）、`learnerPreset`、`workspaceTitle`、`autoResearch`（是否允许把词条交给搜索后端——
-关掉可减少出机数据）。
-
-### 1.10 一代仿真（`social`）
+### 1.9 一代仿真（`social`）
 
 观望/活跃/试探/退场状态机：`triggerProbability`（0.1）、`activeCheckMinMs/MaxMs`、`idleWindowMs`、
 `mustReplyKeywords`（必须回的词）、`contextWindow`、`burstEnabled` + 分条间隔、`skipProbability`、
 `proactiveEnabled` + 空闲阈值与主动搭话概率。**分条规则**：一代按空格分句。
 
-### 1.11 二代仿真（`socialV2`）
+### 1.9 二代仿真（`socialV2`）
 
 | 子段 | 关键键 | 作用 |
 | --- | --- | --- |
 | 总开关 | `enabled`、`autoReplyCheckMs`、`agentPreset`（`qq-chat-v2`）、`provideRecommendations` | 二代是"一切皆工具"，文本不自动发送 |
-| `tools` | 31 个布尔开关 | **逐个工具的开关**：发消息/引用/分条/等待/表情/语音/记忆/黑话/收尾…默认全开，`setStickerRemark` 与 `sendVoice` 默认**关** |
-| `wake` | `defaultMode`（diving）、`preSleepWaitEnabled`、`preSleepWaitMs`（300000）、`batchWindowMs`、`maxWakePerMinute/Hour`、`noActionLimit`、`recommended*` | 唤醒调度与"沉睡前观察"的强制窗口 |
+| `tools` | 29 个布尔开关 | **逐个工具的开关**：发消息/引用/分条/等待/表情/语音/记忆/收尾…默认全开，`setStickerRemark` 与 `sendVoice` 默认**关** |
+| `wake` | `defaultMode`（diving）、`preSleepWaitEnabled`、`preSleepWaitMs`（12000）、`batchWindowMs`、`maxWakePerMinute/Hour`、`noActionLimit`、`recommended*` | 唤醒调度与"沉睡前观察"的强制窗口 |
 | `closure` | `enabled`、`cooldownMs`（20 分钟）、`requireNoOpenQuestion`、`promptInWake`、`maxSummaryChars`、`maxNextOpeningChars` | 对话收尾：冷却只压普通概率唤醒，@/提问/私聊不压 |
 | `send` | `burstMaxMessages`（8）、`maxSendPerMinute/Hour`、`maxMessageChars`（500）、`gap*` | 发送节流与硬上限（超长 400、超条数 429） |
 | `tokenGuard` | `maxWakesPerDay`（群 20 / 私聊 10）、`minWakeGapMs`（2 分钟）、`directBypassGap`、`maxOutboundPerTurn`、`maxDailyCostCNY` | 防爆破：@/引用/拍一拍可越过 2 分钟间隔，但每日次数仍生效 |
@@ -164,7 +158,7 @@
 | `tts.route` + `tts.endpoints` | `local` / 8765+8767 | **本地 / 云端切换**；桌宠每次合成前重读磁盘，**桥接要重启才生效**（见 §1.11.1 末注） |
 | `trigger.who` / `groups` / `members` | `owner` / `[]` / `[]` | 谁能触发语音（默认只主人） |
 
-### 1.12 联网搜索 / 目的 / 问候
+### 1.9 联网搜索 / 目的 / 问候
 
 - `webSearch`：`provider`（`auto` → DeepSeek 优先、Bing 兜底）、`apiKey` / `apiKeyEnv`（默认 `DEEPSEEK_API_KEY`）、
   `model`、`maxUses`、`maxTokens`、`maxResults`、`timeoutMs`。
@@ -174,7 +168,7 @@
   ⚠️ 新版本还有 `carrier`（qq/pet）、`petModality`、`petFallbackToQQ`，**模板里没有**。
 - `greetings.morning`：`time`（08:00）、`uin`、`name`；默认整体关。
 
-### 1.13 ⚠️ 模板缺的四段
+### 1.9 ⚠️ 模板缺的四段
 
 `config.example.json` **没有** `chat`、`platforms.start`、`pet`、`tokenBudget` 四段。
 功能不受影响（代码各处有 `??` 兜底），但这意味着"模板即默认层"这一层缺键，新装用户从模板看不到这些能力。
@@ -249,7 +243,7 @@
 | `console-token` 🔒 | 桥接 | 控制台 | 自动生成的控制台令牌 |
 | `bridge.lock` | 桥接 | 桥接 | 单实例锁（PID + 端口二次判据） |
 | `bridge.log` / `.log.1` | 桥接 | 控制台 | 运行日志（滚一代）；`qq-activity.log` 是"说了什么"的活动日志（500 行） |
-| `slang.json` / `stickers.json` | 桥接 | 桥接/控制台 | 黑话库、表情库（含语义标注） |
+| `stickers.json` | 桥接 | 桥接/控制台 | 表情库（含语义标注） |
 | `tool-calls.jsonl` | 桥接 | 控制台 | 工具调用审计（按时间追加） |
 | `token-usage.jsonl` | 桥接 | 控制台 | 逐轮 token 用量明细（看板数据源） |
 | `greetings.json` | 桥接 | 桥接 | 早安问候状态（今天发没发、重试次数） |

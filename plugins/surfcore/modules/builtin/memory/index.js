@@ -56,6 +56,37 @@ export async function setup(ctx) {
       policy: { autoSummary: cfg.autoSummary, minTurns: cfg.minTurns, scope: cfg.scope, keepDays: cfg.keepDays, maxItems: cfg.maxItems },
     });
   }));
+  // 主页面分区：只读统计 stateDir/memory 与模块 dataDir 的文件数/大小；目录不存在或读不了记 missing，不抛错。
+  try {
+    ctx.dashboard?.register({
+      id: 'overview',
+      title: '记忆',
+      order: 70,
+      icon: 'book',
+      kind: 'status',
+      collect: async () => {
+        const cfg = ctx.config.get() ?? {};
+        const root = ctx.paths?.stateDir ?? '';
+        const memoryDir = root ? path.join(root, 'memory') : '';
+        const ms = memoryDir ? dirStats(memoryDir) : { files: 0, bytes: 0, newest: 0, missing: true };
+        const ds = ctx.dataDir ? dirStats(ctx.dataDir) : { files: 0, bytes: 0, newest: 0, missing: true };
+        return {
+          enabled: true,
+          running: true,
+          files: ms.files + ds.files,
+          bytes: ms.bytes + ds.bytes,
+          updatedAt: ms.newest ? new Date(ms.newest).toISOString() : null,
+          stateDir: { files: ms.files, bytes: ms.bytes, missing: ms.missing },
+          dataDir: { files: ds.files, bytes: ds.bytes, missing: ds.missing },
+          engine: cfg.engine ?? 'keyword',
+          scope: cfg.scope ?? 'all',
+          keepDays: cfg.keepDays ?? 30,
+        };
+      },
+    });
+  } catch (error) {
+    ctx.log('记忆模块：注册主页面分区失败：%s', String(error?.message ?? error));
+  }
   // 检索引擎：向量是「第二引擎」，默认关；配置成 vector 但索引/模型没就绪时如实回落关键词。
   ctx.route('GET', '/engine', wrap(async (req, res) => {
     const cfg = ctx.config.get();

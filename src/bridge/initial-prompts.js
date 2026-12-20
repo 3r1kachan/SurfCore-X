@@ -1,7 +1,7 @@
 // 会话初始提示词（阶段 3-7 会话记忆域第一块）：从 src/bridge.js 的 main() 搬出。
 //
 // 一份 map：key（group:xxx / private:xxx）→ { text, createdAt, updatedAt }，落盘 state/initial-prompts.json。
-// 口径（与 sessions.json / 表情库 / 黑话库一致）：文件读不动或读坏就降级「只读不写」，
+// 口径（与 sessions.json / 表情库一致）：文件读不动或读坏就降级「只读不写」，
 // 绝不拿内存里的空 map 覆盖磁盘；写入失败的改动一律回滚。
 // 上限只在「保存」与「注入」两个出口生效：加载时不截断，否则调小上限会静默丢数据。
 

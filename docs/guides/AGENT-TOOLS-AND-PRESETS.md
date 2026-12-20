@@ -87,15 +87,14 @@
 | `qq_close_conversation` | **自然收尾**：不发消息，记录"收在哪/下次怎么接"，保持唤醒配置 | `closeConversation` |
 | `qq_set_wake_config` | 设置唤醒条件（@/名字/关键词/提问/拍一拍/概率/任意消息/指定成员）与潜水时长 | `setWakeConfig` |
 
-> **沉睡前观察**是硬约束：决定潜水/收尾前必须先用 `qq_wait_for_messages(timeoutMs=300000)` 完成一次
+> **沉睡前观察**是硬约束：决定潜水/收尾前必须先用 `qq_wait_for_messages(timeoutMs=12000)` 完成一次
 > 静默观察，桥接会校验；`purpose="reply"` 的短静默**不能**代替它。
 
-### 2.5 记忆、黑话、表情管理、反馈
+### 2.5 记忆、表情管理、反馈
 
 | 工具 | 作用 | 开关 |
 | --- | --- | --- |
 | `qq_memory_append` / `qq_memory_query` / `qq_memory_remove` / `qq_memory_clear` | 轻量记忆（进行中的话题 / 想说的话 / 对某人的印象） | `memory` |
-| `qq_slang_query` / `qq_slang_submit` | 查已确认的群聊黑话 / 提交候选词 | `slangQuery` / `slangSubmit` |
 | `qq_collect_sticker` | 收藏别人发的表情，并写情绪/内容/关键词 | `collectSticker` |
 | `qq_sticker_note` | 给自己的收藏表情写语义（本地记忆，不改 QQ 备注） | `stickerNote` |
 | `qq_get_sticker_image` | 看某个收藏表情长什么样 | `getStickerImage` |
@@ -163,7 +162,7 @@
 
 | | `qq-chat`（order 10） | `qq-chat-v2`（order 11） |
 | --- | --- | --- |
-| 用在哪 | 一代 `social` / 普通 `chat` / 黑话学习会话 | 二代 `reserved2`（DSH 里默认） |
+| 用在哪 | 一代 `social` / 普通 `chat` | 二代 `reserved2`（DSH 里默认） |
 | 文本输出 | **就是消息**（桥接直接发） | **只是思考**，发言必须调工具 |
 | 分条 | 按空格分句 | 用 `qq_send_message` 的数组 |
 | 唤醒 | 桥接按概率/关键词唤醒 | 模型自己 `qq_set_wake_config` 决定下次怎么醒 |
@@ -217,7 +216,7 @@ plugins/surfcore/presets/<preset>.patch.yml                    ← 生成物（�
 | 工具名拼错 → 静默失效 | `restrict()` 对未知名字抛错被吞 | 跑 `npm run scan:tool-names` |
 | DSH 升级后工具集体消失 | MCP 配置被覆盖 / preset 行没重建 | 重跑 `setup-dsh.mjs` |
 | `qq_send_voice` 一直 502 | 语音引擎没启动 | 设置页语音页启动对应包 |
-| `qq_wait_for_messages` 报「必须先做沉睡前观察」 | 直接 `set_wake_config` 潜水 | 先 wait 300000 |
+| `qq_wait_for_messages` 报「必须先做沉睡前观察」 | 直接 `set_wake_config` 潜水 | 先 wait 12000 |
 
 ---
 

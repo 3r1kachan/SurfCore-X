@@ -19,11 +19,10 @@ await test('closed-agent session is not reused after switching to chat', async (
   assert.equal(h.calls.created.at(-1).agentPreset, 'qq-chat');
   assert.ok(h.calls.cancelled.includes(privileged));
 });
-await test('unavailable preset catalogue fails closed for QQ and learner sessions', async (h) => {
+await test('unavailable preset catalogue fails closed for QQ sessions', async (h) => {
   h.setPresets([]);
   assert.equal(h.resolvePresetName('missing', { strict: true }), '');
   await assert.rejects(h.ensureSession('group:456'));
-  await assert.rejects(h.ensureSlangLearnerSession());
   assert.equal(h.calls.created.length, 0);
 });
 await test('session creation crossing a mode change never accepts stale permissions', async (h) => {
@@ -472,22 +471,6 @@ await test('fish guard blocks reserved2 sends when the group is overfished', asy
   delete st.fishGuardBypass;
   assert.equal(h.fishGuardSendBlock(key, st), null, '干净窗口应放行');
 });
-
-// 黑话学习会话自愈：磁盘上记着的会话若在 DSH 侧已不存在（工作区被清理、DSH 重置），
-// 以前只会一直往死会话里发 prompt，日志刷 "session/not-found"，学习功能永久停摆。
-await test('slang learner session self-heals when the saved session is gone', async (h) => {
-  h.api.sessions.selectModel = async ({ sessionId }) => {
-    if (sessionId === 'session-dead') throw new Error('session/not-found: session "session-dead" not found');
-    return { result: { ok: true, value: { selected: { provider: 'fixture', model: 'fixture', reasoningEffort: 'max' } } } };
-  };
-  const id = await h.ensureSlangLearnerSession();
-  assert.notEqual(id, 'session-dead', '死会话不能被复用');
-  assert.equal(h.calls.created.length, 1, '应该只重建一个新会话');
-  assert.ok(h.calls.follows.includes(id), '新会话要被 follow');
-  // 再取一次必须复用刚建的那个，不能每次唤醒都再建一个。
-  assert.equal(await h.ensureSlangLearnerSession(), id);
-  assert.equal(h.calls.created.length, 1);
-}, { files: { 'state/slang-session.json': { sessionId: 'session-dead', preset: 'qq-chat' } } });
 
 
 if (failures) process.exitCode = 1;

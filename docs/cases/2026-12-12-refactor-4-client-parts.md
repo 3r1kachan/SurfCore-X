@@ -57,7 +57,7 @@ GitHub 仓库
 ```bash
 node plugins/SurfCore-X/scripts/build-client.mjs --check   # 应输出「client.js 与 parts 一致（6889 行，21 段）」
 node scripts/verify-refactor.mjs                           # 17 通过 / 0 失败
-node <本机>/_dev/_feature-probe.mjs <仓库根>/surfcore   # 五个模块路由全 200
+node E:/项目（DeepSeek Harness）/001/_dev/_feature-probe.mjs D:/才不是大肥鱼/surfcore   # 五个模块路由全 200
 ```
 
 实测：`node --check` 0 问题、`verify-refactor` 17/17、前端一致性通过、双库一致、
@@ -66,7 +66,7 @@ node <本机>/_dev/_feature-probe.mjs <仓库根>/surfcore   # 五个模块路�
 ## 8. 回滚
 
 ```bash
-cd <仓库根>/surfcore
+cd D:/才不是大肥鱼/surfcore
 # 备份里取回旧的 lib/client.js 与 parts
 cp _backups/refactor-2026-12-12T01-51-53/... lib/client.js
 ```

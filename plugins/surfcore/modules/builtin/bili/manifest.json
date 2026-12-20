@@ -23,6 +23,15 @@
       "description": "B站统一入口：search / debrief / subtitles / dynamic / comment / danmaku / dm / feed / likes"
     }
   ],
+  "app": {
+    "title": "B站",
+    "icon": "video",
+    "order": 50,
+    "ui": "bili",
+    "sections": [
+      { "id": "overview", "title": "B站", "order": 50, "icon": "tv" }
+    ]
+  },
   "panel": {
     "title": "B站",
     "icon": "video",

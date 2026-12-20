@@ -189,7 +189,6 @@
 | 二代 · 等待与上下文（12 项） | `socialV2.wait.defaultMs/minMs/maxMs/defaultQuietMs/minQuietAfterNewMs`、`context.recentLimit/unreadLimit/contextWindow/inlineWakeMessages/wakeMessageLimit/wakeRecentLimit/wakeMaxChars` |
 | 二代 · 主动与反馈（10 项） | `socialV2.proactive.enabled/checkIntervalMinMs/checkIntervalMaxMs/idleThresholdMs/probability`、`feedback.maxLength/notifyOwnerOnError`、`media.maxBytes/maxPixels/maxCount` |
 | 群聊（chat 模式，11 项） | `chat.contextMessages`、`chat.groupContextMessages`(json)、`chat.addressFilter.enabled/silenceWhenAddressedToOther`、`chat.presence.enabled/onlineShare/offlineMinMs/wakeWindowMs`、`chat.proactive.enabled/minIntervalMs/minMessages` |
-| 黑话学习（8 项） | `slang.enabled`、`extractMinMessages`、`extractCooldownMs`、`inferenceThresholds`(list)、`injectMax`、`learnerPreset`、`workspaceTitle`、`autoResearch` |
 | 联网搜索（9 项） | `webSearch.provider`(select auto/deepseek/bing)、`apiKeyEnv`、`apiKey`(password)、`baseURL`、`model`、`maxUses`、`maxTokens`、`maxResults`、`timeoutMs` |
 | 二代 · 工具开关（动态） | 由 `cfg.socialV2.tools` 的现有键生成，标签取 `TOOL_LABELS`（27 个中文名映射，`client.js:914-922`），写 `socialV2.tools.<key>`（`client.js:1693-1695`） |
 | 表情包（9 项） | `socialV2.sticker.enabled/syncTtlMs/maxListCount/includeInPrompt/promptMaxStickers/collect.enabled/collect.maxPerMinute/collect.maxPerHour/collect.maxRemarkChars`（`client.js:1696-1706`） |
@@ -203,7 +202,7 @@
 | --- | --- | --- | --- | --- |
 | 平台启动卡 | 是否启动 B站 生物钟 | switch | 读 `overview.platformStart.bili`，写 `unified.platforms.start.bili`（`client.js:2442-2449`） | 否 |
 | 管理员卡 | 同 §2.4② | — | 同一份 `unified.admin`（`client.js:2450`） | 否 |
-| **B站 账号** | 登录态、隐私复检、扫码登录示例账号 | 只读 + 按钮 | `overview.bili.available/briefChars/blocked`；按钮开 `BiliQrModal target="fish"`（`client.js:2451-2457`、`client.js:2501-2509`） | 否 |
+| **B站 账号** | 登录态、隐私复检、扫码登录小肥鱼 | 只读 + 按钮 | `overview.bili.available/briefChars/blocked`；按钮开 `BiliQrModal target="fish"`（`client.js:2451-2457`、`client.js:2501-2509`） | 否 |
 | **定时分享视频到群**（`QqShareSection`，`client.js:1857-1900`） | 开关、分享时间点（HH:MM 列表）、只发这些群、卡片到短评间隔、分享形式（text/miniapp/off）、B站 桥接开关、动态同步开关、动态轮询间隔、动态只发这些群 | switch/times/list/number/select | `biliBridge.*` 9 键（`QQ_BILI_SHARE_FIELDS`，`client.js:925-937`）；写入 QQ 侧 `config.json` | ✅ 默认展开（`client.js:1884`） |
 | 同上 | 状态行（开关/今天最后一班/下一班/群数/形式）+「立即分享一次」 | 只读 + 按钮 | 先 `GET /bridge` 检查 `snowluma.connected`，再 `POST /bili/share-now {action:"share-now"}`（`client.js:1867-1874`） | 同上 |
 | **作息窗口** | 每个窗口：开始 `HH:MM`、结束 `HH:MM`、醒来次数（1–12）；`+ 添加窗口`；删除（只剩 1 个时禁用） | 每行 3 个 input + 按钮 | `night.windows[]`（`WindowsEditor`，`client.js:1056-1076`、挂载 `client.js:2459-2460`） | ✅ 默认展开 |
@@ -211,7 +210,7 @@
 | 高级 → **今天（只读）**（`AutomationCard`，`client.js:1826-1852`） | 普通评论/回找我的人/主动搭话/动态回复四类用量与上限、分享型用量、四类动态状态串、下一类、QQ 分享排班 | 只读 | `GET /bili/automation`（`client.js:2394-2397`）；读不到时提示「重启 DSH 后 /bili/automation 才可用」（`client.js:1839`） | 是 |
 | 高级 → 工具行 | B站 参数搜索、依赖体检、发条通知测试 | input + 2 按钮 | `GET /bili/deps`（`client.js:2408-2417`）；`GET /bili/notify-config` + `POST /bili/notify {action:"notify-test"}`（`client.js:2427-2431`） | 是 |
 | 高级 → 3 张小卡 | B站 状态；手动粘贴凭据（SESSDATA / bili_jct / buvid3 → `POST /bili/cookie`，`client.js:2418-2426`）；待审核队列（`GET /bili/pending`，发/删 → `POST /bili/pending {action,id}`，`client.js:2432-2439`） | 只读 / 3 个凭据输入 / 按钮 | 凭据写 `~/.dsh/surfcore/bili/credentials.json`，**永不回显**（`client.js:2470`） | 是 |
-| 高级 → **口味权重 / 一键抓取**（`TasteEditor`，`client.js:2222-2381`） | 每个「爱看 / 额外关键词」一个 0–5 滑块（0=停用，写 `preferences.weights[label]`）、`×` 删除（同时删权重）、新关键词输入、抓取目标（主人/示例账号/两者）、一键抓取、候选 chips（已有置灰）、加入爱看 / 选前 6 个 / 清空选择 | range/text/select/buttons | `preferences.weights`、`preferences.like`、`preferences.keywords`（`client.js:2234-2314`）；`GET /preferences/scan?sources=history,favorites,local&limit=24&target=`（`client.js:2263`）；账号状态 `GET /bili/accounts`（`client.js:2232`） | 是（组内 `collapsible:false`） |
+| 高级 → **口味权重 / 一键抓取**（`TasteEditor`，`client.js:2222-2381`） | 每个「爱看 / 额外关键词」一个 0–5 滑块（0=停用，写 `preferences.weights[label]`）、`×` 删除（同时删权重）、新关键词输入、抓取目标（主人/小肥鱼/两者）、一键抓取、候选 chips（已有置灰）、加入爱看 / 选前 6 个 / 清空选择 | range/text/select/buttons | `preferences.weights`、`preferences.like`、`preferences.keywords`（`client.js:2234-2314`）；`GET /preferences/scan?sources=history,favorites,local&limit=24&target=`（`client.js:2263`）；账号状态 `GET /bili/accounts`（`client.js:2232`） | 是（组内 `collapsible:false`） |
 | 高级 → 12 组参数（`FieldGroups`，`client.js:2499`） | 见下表 | 混合 | `BILI_FIELDS`（`client.js:939-1052`），写 `bili.config.json` | 是 |
 | 高级 → 依赖体检输出 | 多行文本 | 只读 `qbw-out` | `client.js:2500` | 是 |
 
@@ -232,7 +231,7 @@
 | 日记与推送 | `diary.push`、`diary.enabled`（**`readOnly:true`**，`client.js:1042`）、`notify.type`(none/desktop/dm/webhook/command)、`notify.url`、`notify.template`、`notify.cmd`、`notify.args`(json) |
 | 工具链 | `toolsPath` |
 
-**B站 扫码弹窗**（`BiliQrModal`，`client.js:2118-2216`）：`POST /bili/qr/start {target, allowSameAsOwner}` 拿 `{id, image(dataURI), expected}`；随后每 **1500 ms** 轮询 `GET /bili/qr/poll?id=`（`client.js:2170`），处理 `confirmed / scanned / expired / wrong-account / failed` 五态；关闭或卸载时 `POST /bili/qr/cancel`（`client.js:2174-2185`）。`target="fish"` 时多一个「我只有一个 B站 号（主人=示例账号）」复选框（`client.js:2205-2207`）；扫错号会被拒绝（`client.js:2209-2211`）。客户端**拿不到 cookie**，只拿到 `mid/昵称`（注释 `client.js:2114-2117`）。
+**B站 扫码弹窗**（`BiliQrModal`，`client.js:2118-2216`）：`POST /bili/qr/start {target, allowSameAsOwner}` 拿 `{id, image(dataURI), expected}`；随后每 **1500 ms** 轮询 `GET /bili/qr/poll?id=`（`client.js:2170`），处理 `confirmed / scanned / expired / wrong-account / failed` 五态；关闭或卸载时 `POST /bili/qr/cancel`（`client.js:2174-2185`）。`target="fish"` 时多一个「我只有一个 B站 号（主人=小肥鱼）」复选框（`client.js:2205-2207`）；扫错号会被拒绝（`client.js:2209-2211`）。客户端**拿不到 cookie**，只拿到 `mid/昵称`（注释 `client.js:2114-2117`）。
 
 #### 2.6 语音 `voice`（`VoiceTab`，`client.js:2966-3109`）
 
@@ -453,7 +452,7 @@
 
 ### 1. 导航与页面
 
-侧栏是三段式：品牌 → `nav-label` 分组（工作空间 / 聊天行为 / 管理）→ `#mainNav` 里 11 个按钮（`console.html:1763-1782`）。每个按钮只有 `data-view`，没有路由组件；切换页面 = 给所有 `[data-page]` 元素设 `hidden`（`console.html:4601`）。
+侧栏是三段式：品牌 → `nav-label` 分组（工作空间 / 聊天行为 / 管理）→ `#mainNav` 里 9 个按钮（`console.html:1763-1782`）。每个按钮只有 `data-view`，没有路由组件；切换页面 = 给所有 `[data-page]` 元素设 `hidden`（`console.html:4601`）。
 
 | 顺序 | 按钮（图标） | `data-view` | 页面 key | 该页可见的 section |
 | --- | --- | --- | --- | --- |
@@ -463,13 +462,12 @@
 | 4 | ~~语音 ♪（可选安装）~~ | `voice` | **已删除导航入口**（2026-10-26，RISK R32） | 区块 `#section-voice` 保留但去掉 `data-page` + 加 `hidden`，永不显示 |
 | 5 | 二代仿真 ◈（V2） | `social-v2` | `social-v2` | `#section-social-v2`（`2081`） |
 | 6 | 一代仿真 ◇（V1） | `social-v1` | `social-v1` | `#section-social-v1`（`1900`） |
-| 7 | 黑话词库 ▤ | `slang` | `slang` | `#section-slang`（`2408`） |
-| 8 | 令牌与花费 ◧ | `usage` | `usage` | `#section-usage`（`2661`） |
-| 9 | 访问与安全 ⊙ | `access` | `access` | `#section-whitelist`（`2541`）、`#section-security`（`2579`）、`#section-token`（`2605`） |
-| 10 | 调试与运维 ⌘ | `operations` | `operations` | `#section-test-send`（`2615`）、`#section-maintenance`（`2632`）、`#section-notify`（`2644`） |
-| 11 | 工具参考 ⓘ | `reference` | `reference` | `#section-reference`（`2524`） |
+| 7 | 令牌与花费 ◧ | `usage` | `usage` | `#section-usage`（`2661`） |
+| 8 | 访问与安全 ⊙ | `access` | `access` | `#section-whitelist`（`2541`）、`#section-security`（`2579`）、`#section-token`（`2605`） |
+| 9 | 调试与运维 ⌘ | `operations` | `operations` | `#section-test-send`（`2615`）、`#section-maintenance`（`2632`）、`#section-notify`（`2644`） |
+| 10 | 工具参考 ⓘ | `reference` | `reference` | `#section-reference`（`2524`） |
 
-页面注册表是 `consolePages` 一个对象，共 **10 项**（`console.html:4577-4588`），每项三句话：面包屑标题 / `h1` 主标题 / 副标题——这也是切页时唯一被改的文案（`console.html:4608-4611`）。
+页面注册表是 `consolePages` 一个对象，共 **9 项**（`console.html:4577-4588`），每项三句话：面包屑标题 / `h1` 主标题 / 副标题——这也是切页时唯一被改的文案（`console.html:4608-4611`）。
 
 其他与导航有关的约定：
 
@@ -505,9 +503,6 @@
 | 二代仿真 | 语音库列表 / 试发（走与 AI 相同的校验与限流） | `GET /api/voice/list?probe=1`、`POST /api/voice/send {target,file,dryRun}` | `3308-3337`、`3339-3366` |
 | 二代仿真 | 白名单会话快速选择（把 key 填进 4 个输入框） | `GET /api/status` 的 `allowGroups/allowPrivate` | `3938-3962` |
 | 语音 | 语音包安装/启动/停止/试听/卸载、云端配置与测试、触发规则 | `GET/POST /api/voice/packs*`、`/api/voice/rules` | `5231-5411`（页面不可达，见 §四.1） |
-| 黑话 | 三态列表 + 搜索 + 分页条数 + 全选 + 批量确认/拒绝/删除/恢复/研究 | `GET /api/slang`、`POST /api/slang/research`、`/batch-confirm`、`/batch-reject`、`/batch-delete`、`PATCH /api/slang/<id>` | `4238-4441` |
-| 黑话 | 单条确认/编辑（弹窗）、拒绝、恢复、删除 | `POST /api/slang/<id>/confirm`、`PATCH/DELETE /api/slang/<id>` | `4324-4463` |
-| 黑话 | 手动添加、立即提取、研究全部、参数保存 | `POST /api/slang`、`/extract`、`/config` | `4465-4518` |
 | 访问与安全 | 白名单/黑名单/管理员保存 | `GET/POST /api/whitelist` | `3084-3093`、`3260-3269` |
 | 访问与安全 | 安全拦截通知 + `state/` 权限状态与「重新检测」 | `GET/POST /api/security {interceptNotify\|rehardenStateDir}` | `4520-4550` |
 | 访问与安全 | 控制台令牌：保存 / 生成随机 | `POST /api/console/token {token}` | `4552-4574` |
@@ -520,10 +515,10 @@
 
 端点约定（看代码总结出来的，不是文档承诺）：
 
-- 全部 JSON；除黑话单条用 `PATCH` / `DELETE` 外，其余只用 `GET` / `POST`（`console.html:4297`、`console.html:4304`、`console.html:4449`）。
+- 全部 JSON；只用 `GET` / `POST`。
 - 失败约定是 `{ok:false,error}`；`api()` 本身**不检查 `ok`**，HTTP 200 + `ok:false` 也算「请求到达」，所以每个调用点都要自己判一次（`console.html:2755-2774` 对比 `console.html:3267-3268`）。
 - 前缀统一 `/api/`，无版本号；命名有两种风格：小写连字符（`/api/test-send`、`/api/console/notify-ai`、`/api/workspace/reset`）与驼峰（`/api/socialV2/*`，唯一一组）。
-- 有 3 个端点 GET 同时承担「读配置 + 读列表」：`/api/social`（`console.html:4064`）、`/api/whitelist`（`console.html:3086`）、`/api/slang`（`console.html:4315`、`console.html:4491` 各取一部分）。
+- 有 2 个端点 GET 同时承担「读配置 + 读列表」：`/api/social`（`console.html:4064`）、`/api/whitelist`（`console.html:3086`）。
 - 少数端点把参数放 query 而不是 body：`/api/roles/content?name=`、`/api/socialV2/state?key=`、`/api/socialV2/initial-prompt?key=`、`/api/tokens/turns?key=&limit=`。
 
 ### 3. 鉴权与令牌输入流程
@@ -547,15 +542,15 @@
 
 - **主题**：`<head>` 里先跑一段内联脚本，在样式表之前决定 `data-theme`，避免首屏闪一下浅色（`console.html:8-20`）；浅色变量在 `:root`（`console.html:22-105`），深色在 `[data-theme="dark"]` 整段覆盖（`console.html:1337-1412`）；切换按钮逻辑在 `console.html:5206-5229`：写 `localStorage` 的 `qq-console-theme`，没存过就跟随系统 `prefers-color-scheme` 并监听变化；`aria-pressed` / `aria-label` / `title` 同步更新（`console.html:5213-5221`）。
 - **布局**：固定 234px 侧栏 + `margin-left` 主区（`console.html:183-194`、`console.html:302-305`）；两个断点 1180px / 760px（`console.html:1044-1323`，760px 以下侧栏变成横向滚动导航、`#mainNav` 隐藏图标与计数）；装饰性光斑 `.bg-decor` 固定层 + 内容层 `z-index:1`（`console.html:1414-1458`）；`prefers-reduced-motion` 关掉所有动画（`console.html:1324-1331`、`console.html:1706-1721`）。
-- **搜索**：索引在页面加载时一次性建好——每个 section 的 `h2` + 每个 `details>summary` + 每个 `input/textarea/select`（`console.html:4700-4708`）；匹配串是「页面标题 + 条目文本 + 控件 id」（`console.html:4714`），最多 12 条；点击后：切页 → 逐层展开祖先 `details` → 若是黑话分页则先切 tab → `scrollIntoView` + `focus` + 2 秒高亮（`console.html:4721-4733`）。键盘：`Esc` 关闭，`↓/Enter` 把焦点移进结果（`console.html:4740-4743`）；点空白处关闭（`console.html:4744`）。**按钮文字、表格内容、`<option>` 文本不在索引里**。
-- **键盘与无障碍**：`skip-link`（`console.html:1762`、`console.html:4628-4632`）；加载时给所有没标签的控件自动补 `aria-label`，成对的 min/max 输入还会加「（下限）/（上限）」（`console.html:4675-4690`）；主要动作按钮统一加 `.primary`（`console.html:4692-4693`）；消息元素加 `role="status"`（`console.html:4694`）；黑话弹窗用 `MutationObserver` 管理焦点进出 + `Tab` 循环 + `Esc` 关闭（`console.html:4748-4764`）。
+- **搜索**：索引在页面加载时一次性建好——每个 section 的 `h2` + 每个 `details>summary` + 每个 `input/textarea/select`（`console.html:4700-4708`）；匹配串是「页面标题 + 条目文本 + 控件 id」（`console.html:4714`），最多 12 条；点击后：切页 → 逐层展开祖先 `details` → `scrollIntoView` + `focus` + 2 秒高亮（`console.html:4721-4733`）。键盘：`Esc` 关闭，`↓/Enter` 把焦点移进结果（`console.html:4740-4743`）；点空白处关闭（`console.html:4744`）。**按钮文字、表格内容、`<option>` 文本不在索引里**。
+- **键盘与无障碍**：`skip-link`（`console.html:1762`、`console.html:4628-4632`）；加载时给所有没标签的控件自动补 `aria-label`，成对的 min/max 输入还会加「（下限）/（上限）」（`console.html:4675-4690`）；主要动作按钮统一加 `.primary`（`console.html:4692-4693`）；消息元素加 `role="status"`（`console.html:4694`）。
 - **提示**：全局 toast 固定底部居中、4.2 秒消失（`console.html:4591-4597`、`console.html:997-1010`）；连接类错误走 `#connectionAlert` 横幅（`console.html:4653-4666`）；表单级反馈统一是 `.meta.ok` / `.meta.err` 行内文本；破坏性操作一律 `confirm`，失败用 `alert`（如 `console.html:3109-3113`、`console.html:4288-4292`）。
 - **轮询**：核心 5 个刷新函数每 **3 秒**一次（`console.html:5202`）；用量看板另有一条 3 秒定时器，但只在当前页是 `usage` 时执行（`console.html:5204`）；语音库**不**进轮询，只在首次进二代页或点「刷新语音库」时探测（`console.html:4614-4615`、`console.html:3308-3309`）；轮询时刻意跳过正在编辑的控件（`console.html:2839`、`console.html:4061`、`console.html:4987-4988`）。
 - **图表与安全**：控制台 CSP 是 `default-src 'self'`，所以不引图表库，走势图用 `createElementNS` 手写 SVG（注释 `console.html:4775-4788`）；所有外部数据插值都要过 `esc()`（`console.html:2775`），语音库文件名甚至专门写了注释说明「放一个恶意文件名即可注入」（`console.html:3325-3331`），价目表单价的覆盖值也走 `esc()`（`console.html:5100-5102`）。
 
 ## 三、两套界面的分工与重叠
 
-先给结论：**两套界面写的是同一批配置文件，但覆盖的「面」不同**——设置页是「配置 + 内容管理」，控制台是「运行时观测 + 应急操作 + 黑话/人格/用量」。重叠区集中在「运行模式、白/黑名单、一代/二代参数、人格文件、语音包、重启」。
+先给结论：**两套界面写的是同一批配置文件，但覆盖的「面」不同**——设置页是「配置 + 内容管理」，控制台是「运行时观测 + 应急操作 + 人格/用量」。重叠区集中在「运行模式、白/黑名单、一代/二代参数、人格文件、语音包、重启」。
 
 | 能力 | 插件设置页 | 浏览器控制台 | 权威 / 冲突 |
 | --- | --- | --- | --- |
@@ -568,7 +563,6 @@
 | 语音包 | 安装/启停/云端密钥/试听/触发规则（`client.js:2966-3109`） | 同样一套（`console.html:2002-2079`、`5231-5411`）+ 二代页里的调试面板（`console.html:2138-2157`） | 能力重复度最高；控制台那页**实际打不开**（§四.1），所以运行态权威在设置页 + 二代页调试面板 |
 | 人格提示词 | 编辑当前角色全文 + 历史备份（`client.js:2515-2561`） | 列表/新建/改名/删除/副本 + 注入上限 + **仿真提示词**（`console.html:2827-3234`） | 同一批 `roles/*.md`；控制台多了「仿真提示词」（预设源文件 → DSH preset 目录）与按代分小节；设置页多了备份恢复与「人格卡跟着角色走」的绑定 |
 | 记忆卡 | 衰减卡/全量卡/双向同步/审计（`client.js:2566-2863`、`client.js:3111-3219`） | **完全没有** | 权威在设置页 |
-| 黑话 | 只有「黑话学习」参数组（`client.js:891-900`） | 完整词库：候选/确认/拒绝、批量、深度研究、参数（`console.html:2408-2523`、`4174-4518`） | 词条权威在控制台；参数两边同键（`slang.*`），都可写 |
 | Token | 额度上限（`client.js:3823-3944`） | 用量/花费看板 + 清空账本（`console.html:2661-2712`） | 不同维度、不冲突；命名容易混（控制台还有「控制台访问令牌」） |
 | 重启 | 概览启动/重启/停止 + 底部「保存并重启」+ QQ 页「重启 QQ 桥接」（`client.js:1154-1157`、`client.js:4289`、`client.js:1817-1821`） | 「桥接控制」一个按钮（`console.html:2632-2642`） | 语义相同（`/bridge restart` vs `/api/restart`），三处入口 |
 | B站 自动化/鱼群/分享/桌宠/目的 | 全部在设置页 | 无 | 权威在设置页 |
@@ -582,17 +576,16 @@
 - `mode`：`client.js:1812` ↔ `console.html:2867`（控制台还带 `closedAgentPreset`）。
 - `social.*`：`client.js:729-758` ↔ `console.html:4125-4153`（控制台按 POST body 逐字段提交，`console.html:4123-4157`）。
 - `socialV2.*`：`client.js:759-877` ↔ `console.html:3458-3552`（控制台按 15 个分组整体提交；表单里没有的子键不会出现在 body 里，是否保留取决于后端合并策略，改前先看 `saveV2Config` 的 body 形状）。
-- `slang.*`：`client.js:891-900` ↔ `console.html:4503-4513`。
 - `roles/<name>.md`：`client.js:2524-2531` ↔ `console.html:3163-3164`（同一个文件，后写者覆盖）。
 - 语音包目录与 `voice/rules`：`client.js:3020-3037` ↔ `console.html:5310-5398`。
 
-**一句话权威表**：配置内容（白/黑名单、模式、参数）→ 两处都能写，以最后保存者为准；内容资产（人格卡、记忆卡、角色包、B站 行为账本）→ 设置页；黑话词库、运行观测、会话/审批、用量、应急重启 → 控制台。
+**一句话权威表**：配置内容（白/黑名单、模式、参数）→ 两处都能写，以最后保存者为准；内容资产（人格卡、记忆卡、角色包、B站 行为账本）→ 设置页；运行观测、会话/审批、用量、应急重启 → 控制台。
 
 ## 四、边界与已知问题
 
 1. **控制台的「语音」页打不开（代码级 bug，2026-10-26 已修）**：`#section-voice` 声明 `data-page="voice"`（`console.html:2002`），导航按钮也是 `data-view="voice"`，但 `consolePages` 没有 `voice` 键（`console.html:4577-4588`），而 `setConsolePage()` 对未知 page 直接回退到 `overview`（`console.html:4599`）。结果是点「语音」落到运行总览，`#section-voice` 永远 `hidden`。
    **修法（已采用）**：删掉导航按钮，并把区块改成**没有 `data-page`、自带 `hidden`**——
-   这样 `data-view` 与 `data-page` 仍然一一对应（10/10，控制台静态契约测试要求），
+   这样 `data-view` 与 `data-page` 仍然一一对应（9/9，控制台静态契约测试要求），
    区块也永远不会被 `setConsolePage` 显示出来。
    ⚠️ 区块本身**保留没删**：页内还有 JS 绑在它的元素上（`vpLoad()` 等），删区块会连带坏掉控制台初始化。
 2. **两类 401 互不相通**：控制台 `/api/*` 要 `x-console-token` / `?token=`（`bridge.js:3872-3889`）；设置页 `/dsh-surfcore/api/*` 要 DSH 会话，非 DSH 客户端会被 `connection.requestRejection` 拦成 401（`pet-api.js:5`、`index.js:2151` 注释），所以桌宠改用独立 `pet-api` 令牌口。拿控制台令牌去调设置页 API（或反之）一定失败。
@@ -614,10 +607,9 @@
 12. **控制台搜索覆盖面有限**：只索引 section 标题、`details>summary`、表单控件（`console.html:4700-4708`）；按钮文案、表格内容、`<option>` 文本搜不到，所以搜「立即分享」「分享时间点」多半没结果。
 13. **设置页 dirty 判定过粗**：整串 `JSON.stringify` 比较（`client.js:4170`），服务端回写只要键序或数字格式有差异就会一直显示「有改动还没保存」；没有字段级回滚。
 14. **安装/探测类操作没有超时提示**：语音包安装轮询上限 240 × 1.5 s ≈ 6 分钟，超时后**静默停止**、界面仍显示安装中（`client.js:2989-2991`）。
-15. **控制台 3 秒重绘黑话页**：每次 `refreshSlang()` 都重建表格与事件监听（`console.html:4238-4310`、`console.html:5202`），词条多时是明显性能点，也会打断正在进行的多选（`slangSelected` 是 Set，选中态保留，但滚动位置会跳）。
-16. **插件侧没有本地化**：`locale/zh.json` / `en.json` 只有 `meta.title` 与 `meta.description` 两句（`zh.json:2-5`），标签页标题、导航名（`client.js:4077`、`client.js:4330`）和全部 UI 文案都是硬编码中文；控制台同样零 i18n。
+15. **插件侧没有本地化**：`locale/zh.json` / `en.json` 只有 `meta.title` 与 `meta.description` 两句（`zh.json:2-5`），标签页标题、导航名（`client.js:4077`、`client.js:4330`）和全部 UI 文案都是硬编码中文；控制台同样零 i18n。
 
-17. **两套界面的叫法不统一（会误导排查）**：同一个东西在不同地方叫不同名字——限流/花费那块，设置页叫「Token 额度」、控制台叫「令牌与花费」（且控制台另有「控制台访问令牌」）；模式在代码里是 `reserved`/`reserved2`，控制台显示「一代仿真/二代仿真」；控制台的「会话映射」「工具参考」在设置页完全没有对应页，而设置页的「目的」「桌宠」「观看历史」「对齐」在控制台也没有入口（`client.js:4061-4076` ↔ `console.html:4577-4588`）。报障时先对齐叫法，否则容易两边各改一半。
+16. **两套界面的叫法不统一（会误导排查）**：同一个东西在不同地方叫不同名字——限流/花费那块，设置页叫「Token 额度」、控制台叫「令牌与花费」（且控制台另有「控制台访问令牌」）；模式在代码里是 `reserved`/`reserved2`，控制台显示「一代仿真/二代仿真」；控制台的「会话映射」「工具参考」在设置页完全没有对应页，而设置页的「目的」「桌宠」「观看历史」「对齐」在控制台也没有入口（`client.js:4061-4076` ↔ `console.html:4577-4588`）。报障时先对齐叫法，否则容易两边各改一半。
 
 ## 五、未覆盖与复核建议
 
@@ -664,7 +656,6 @@
 | `fishGuard.*`（QQ 侧：`fishIds/exemptIds/groupNestIds` 等） | QQ | QQ 高级「鱼群判定关键词 / 鱼群保护」（`client.js:766-790`）+ QQ 触发卡（`client.js:1230-1274`） | 触发卡只读 |
 | `fishGuard.*`（B站 侧：`extraFishMids/gather*/like*`） | B站 | B站 高级同名两组（`client.js:991-1022`）+ 运行状态卡（`client.js:1905-2005`） | 两侧同名不同文件 |
 | `chat.*` | QQ | QQ 高级「群聊（chat 模式）」（`client.js:878-890`） | 只在 chat 模式生效 |
-| `slang.*` | QQ | QQ 高级「黑话学习」（`client.js:891-900`）；控制台「黑话系统参数」（`console.html:2492-2522`） | 词条本身只在控制台 |
 | `webSearch.*` | QQ | QQ 高级「联网搜索」（`client.js:901-911`） | — |
 | `biliBridge.*` | QQ（写在 QQ 文件里） | B站 页顶部「定时分享视频到群」（`client.js:925-937`、`client.js:1857-1900`） | 名字像 B站、文件在 QQ |
 | `greetings.*` | QQ | QQ 高级「QQ 早安问候」（`client.js:1776-1805`） | 需要互为好友 |

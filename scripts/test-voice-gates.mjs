@@ -54,7 +54,7 @@ const ok = (cond, label, extra = '') => {
 
 // 4) 服务端保存必须支持并发拒绝（配置双写覆盖）
 {
-  const src = fs.readFileSync(path.resolve('plugins/SurfCore-X/lib/services/config.js'), 'utf8');
+  const src = fs.readFileSync(path.resolve('plugins/surfcore/lib/services/config.js'), 'utf8');
   ok(src.includes('CONFIG_STALE'), '保存冲突返回 CONFIG_STALE');
   ok(src.includes('baseStamp'), '保存读取客户端带来的戳');
   ok(/stamps: \{[\s\S]{0,200}qq: fileStamp\(QQ_CONFIG\)/.test(src), 'GET /config 返回 qq 戳');

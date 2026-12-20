@@ -62,6 +62,31 @@ export async function setup(ctx) {
     });
   }));
 
+  // 主页面分区：端口探测复用上面的 probe()；读配置/探测失败会作为该分区的 error 返回，不影响其它模块。
+  try {
+    ctx.dashboard?.register({
+      id: 'overview',
+      title: '语音合成',
+      order: 40,
+      icon: 'mic',
+      kind: 'status',
+      collect: async () => {
+        const cfg = ctx.config.get() ?? {};
+        const [edgeAlive, breezeAlive] = await Promise.all([probe(cfg.edgePort), probe(cfg.breezePort)]);
+        return {
+          enabled: true,
+          engine: cfg.engine ?? '',
+          edgePort: cfg.edgePort ?? null,
+          breezePort: cfg.breezePort ?? null,
+          edgeAlive,
+          breezeAlive,
+        };
+      },
+    });
+  } catch (error) {
+    ctx.log('语音模块：注册主页面分区失败：%s', String(error?.message ?? error));
+  }
+
   // 示范：模块自己造一个 MCP 工具（经 mcp-modules 暴露，模型能直接调）。
   // 只读、无副作用——任何有副作用的工具都要自己想清楚"群友能不能触发它"。
   ctx.registerTool({

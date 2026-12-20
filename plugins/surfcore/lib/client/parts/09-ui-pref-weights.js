@@ -1,5 +1,5 @@
     // ── 口味权重 / 一键抓取 ─────────────────────────────────────────────────
-    // 用户反馈（2026-10-23）：示例账号总盯着一两个偏好，而且新用户不知道「爱看」填什么。
+    // 用户反馈（2026-10-23）：小肥鱼总盯着一两个偏好，而且新用户不知道「爱看」填什么。
     // 这个组件做两件事：① 每个偏好一个 0~5 的权重；② 从用户自己的 B站 数据里抓候选词，
     // 勾选后填进「爱看」（不自动保存，仍走底部「保存」）。
     function TasteEditor({ cfg, set, toast }) {
@@ -127,19 +127,19 @@
           h(Btn, { kind: "qbw-btn2", onClick: addWord, disabled: !newWord.trim() }, "+ 加到爱看"),
           h("select", { className: "qbw-select", value: target, onChange: (e) => setTarget(e.target.value), title: "抓谁的口味" },
             h("option", { value: "owner" }, "抓取主人"),
-            h("option", { value: "fish" }, "抓取示例账号"),
+            h("option", { value: "fish" }, "抓取小肥鱼"),
             h("option", { value: "both" }, "两者都抓")),
           h(Btn, { onClick: runScan, disabled: scanning }, scanning ? "抓取中…" : "一键抓取我的偏好")),
         accounts ? h("div", { className: "qbw-hint", style: { marginTop: "4px" } },
           "主人账号：", accounts.owner?.configured ? `${accounts.owner.name || "（未取到昵称）"}（${accounts.owner.mid}）已扫码登录` : "未登录（点抓取会弹二维码）",
-          " · 示例账号：", accounts.fish?.configured ? `${accounts.fish.name || "（未取到昵称）"}（${accounts.fish.mid}）已绑定` : "未绑定（B站 页可扫码）") : null,
+          " · 小肥鱼：", accounts.fish?.configured ? `${accounts.fish.name || "（未取到昵称）"}（${accounts.fish.mid}）已绑定` : "未绑定（B站 页可扫码）") : null,
         h("div", { className: "qbw-hint", style: { marginTop: "4px" } },
           "抓取是只读的：读当前选中账号的观看历史 / 收藏夹 + 本地观看记录；不读浏览器登录的账号、不读 QQ 聊天、不点赞、不改账号。",
           "抓主人需要先用主人的 B站 App 扫二维码；扫错号会被拒绝。"),
         scanErr ? h("div", { className: "qbw-err", style: { marginTop: "6px" } }, `✗ ${scanErr}`) : null,
         scan ? h("div", { style: { marginTop: "8px" } },
           (scan.accounts ?? []).length ? h("div", { className: "qbw-hint" },
-            `抓取账号：${(scan.accounts ?? []).map((item) => `${item.role === "owner" ? "主人" : "示例账号"} ${item.name || item.mid}（${item.mid}）`).join(" · ")}`) : null,
+            `抓取账号：${(scan.accounts ?? []).map((item) => `${item.role === "owner" ? "主人" : "小肥鱼"} ${item.name || item.mid}（${item.mid}）`).join(" · ")}`) : null,
           h("div", { className: "qbw-hint" }, `来源：${(scan.sources ?? []).map((item) => `${item.ok ? "✓" : "✗"} ${item.name}${item.items != null ? `（${item.items}）` : ""}${item.error ? ` ${item.error}` : ""}`).join(" · ")}`),
           candidates.length ? h("div", { className: "qbw-chips" }, candidates.map((item) => {
             const already = exists(item.keyword);
@@ -179,7 +179,7 @@
         try {
           const r = await api("/bili/account/verify", { method: "POST", body: { target } });
           setAccountCheck((s) => ({ ...s, [target]: r }));
-          if (r.ok) toast(`✓ ${target === "owner" ? "主人" : "示例账号"} 登录有效：${r.account?.name}（${r.account?.mid}）`);
+          if (r.ok) toast(`✓ ${target === "owner" ? "主人" : "小肥鱼"} 登录有效：${r.account?.name}（${r.account?.mid}）`);
           else toast(`✗ 核查失败：${r.error || "原因不明"}`);
           await loadAccounts();
         } catch (e) {
@@ -207,7 +207,7 @@
         h("h4", null, "B站 登录账号"),
         h("div", { className: "qbw-hint", style: { marginTop: "2px" } },
           "显示扫码登录的账号；「核查」会读凭据文件再问一次 B站，确认登录还有效、mid 没串。"),
-        [["fish", "示例账号"], ["owner", "主人"]].map(([target, label]) => {
+        [["fish", "小肥鱼"], ["owner", "主人"]].map(([target, label]) => {
           const acc = target === "owner" ? accounts?.owner : accounts?.fish;
           const chk = accountCheck[target] || {};
           return h("div", { key: target, style: { marginTop: "8px", padding: "8px 10px", border: "1px solid rgba(127,127,127,.2)", borderRadius: "8px" } },
@@ -275,9 +275,9 @@
           h("h4", null, "B站 账号"),
           h("div", { className: "qbw-kv" }, h("span", null, "登录态"), h("span", null, bili.available ? `记忆已生成 · ${bili.briefChars ?? 0} 字` : "暂无记忆（先扫码登录）")),
           h("div", { className: "qbw-kv" }, h("span", null, "隐私复检"), h("span", null, bili.blocked ? "命中拦截" : "通过")),
-          h("p", null, "推荐扫码登录示例账号（用 B站 App 扫一扫）；手动粘贴 cookie 和待审核队列在「高级设置」里。"),
+          h("p", null, "推荐扫码登录小肥鱼（用 B站 App 扫一扫）；手动粘贴 cookie 和待审核队列在「高级设置」里。"),
           h("div", { className: "qbw-actions", style: { borderTop: "none", marginTop: "6px", paddingTop: "0" } },
-            h(Btn, { onClick: () => setQrFish(true), disabled: !!busy }, "扫码登录示例账号"))),
+            h(Btn, { onClick: () => setQrFish(true), disabled: !!busy }, "扫码登录小肥鱼"))),
         h(QqShareSection, { qq, set: setQqPath, data: automation, busy, setBusy, toast }),
         h(Section, { title: "作息窗口", note: "C 模式：每个窗口至少 1 次；全天上限见「每天最多醒来」，剩余次数按该时段最近评分分配，相邻两次至少隔「最小间隔」", defaultOpen: true },
           h("div", { style: { padding: "6px 0" } }, h(WindowsEditor, { value: cfg?.night?.windows, onChange: (v) => set(["night", "windows"], v) }))),

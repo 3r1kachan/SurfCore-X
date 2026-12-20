@@ -134,7 +134,7 @@ SurfCore-X 让一个 **DeepSeek Harness（DSH）agent** 活在一个真实的人
 
 | 根 | 归属 | 放什么 |
 | --- | --- | --- |
-| `<仓库根>/state/` | **QQ 桥接** | `sessions.json`（QQ 会话 ↔ DSH 会话映射 + 每会话 agentToken）、`mode.json`、`social-v2.json`（二代仿真状态）、`console-token`、`bridge.lock`、`bridge.log`、`qq-activity.log`、`slang.json`、`stickers.json`、`tool-calls.jsonl`、`token-usage.jsonl`、`greetings.json`、`self-identity.json`、`feedback.json`、`voice-packs/`、`voice-tts/` |
+| `<仓库根>/state/` | **QQ 桥接** | `sessions.json`（QQ 会话 ↔ DSH 会话映射 + 每会话 agentToken）、`mode.json`、`social-v2.json`（二代仿真状态）、`console-token`、`bridge.lock`、`bridge.log`、`qq-activity.log`、`stickers.json`、`tool-calls.jsonl`、`token-usage.jsonl`、`greetings.json`、`self-identity.json`、`feedback.json`、`voice-packs/`、`voice-tts/` |
 | `~/.dsh/surfcore/` | **插件** | `config.json`（合体层配置）、`bili.config.json`、`memory/`（记忆卡全套 + 双向记忆 md）、`backups/`、`audit.jsonl`、`plugin.log`、`characters/<id>/`（角色包）、`pet/`（`host.json` / `host-token` / `chat/` / `focus.json`）、`token-budget.json` 等额度文件、`bili/credentials.json`、`bili/owner-credentials.json` |
 | `<仓库根>/roles/*.md` | 用户 | 旧布局人格卡（有角色系统后会自动迁移到角色包） |
 | `<仓库根>/config.json` | 用户 | QQ 桥接配置（模板 `config.example.json`，**它同时是运行时的默认层**） |
@@ -187,7 +187,7 @@ agent 调 qq_send_message / qq_reply / qq_send_burst / qq_send_voice / qq_send_s
 
 - 唤醒配置存在 `social-v2.json`：模式（active/diving）、触发器（@ / 名字 / 关键词 / 提问 / 拍一拍 / 指定成员 / 概率 / 任意消息）、
   批处理窗口、频率上限。
-- **沉睡前观察**：决定潜水/收尾前必须先做一次 `qq_wait_for_messages(timeoutMs=300000)` 的静默观察，
+- **沉睡前观察**：决定潜水/收尾前必须先做一次 `qq_wait_for_messages(timeoutMs=12000)` 的静默观察，
   桥接会校验"确实等够了"。这是防止"刚说完就跑"的硬约束。
 - **对话收尾**：`qq_close_conversation` 不发消息、只记录"收在哪 / 下次怎么接"，并保持唤醒配置；
   对方明确提问/求助时桥接**拒绝**收尾。
@@ -302,7 +302,7 @@ QQ 仍读仓库根的 `config.json`，B站 仍读自己的配置，插件只是�
 | **目标假设** | 目的机制里的结构化念头：归属 + 置信度 + 价值 + 紧迫度 + 风险 |
 | **载体** | 主动搭话由谁执行：QQ 或桌宠（互斥） |
 | **收尾（closure）** | 判断这段对话可以自然结束；不是"永久不理"，下次会带着结束点回来 |
-| **沉睡前观察** | 潜水前必须完成的一次 5 分钟静默等待（桥接校验） |
+| **沉睡前观察** | 潜水前必须完成的一次静默等待（默认 12 秒，preSleepWaitMs 可配）（桥接校验） |
 | **记忆卡 / 全量卡** | 衰减卡（进提示词、会遗忘） / 全量卡（存档、永不遗忘、不进提示词） |
 | **角色包** | `~/.dsh/surfcore/characters/<id>/`：人格卡 + 记忆卡 + B站 行为账本 |
 | **唤醒配置（WakeConfig）** | 什么条件叫醒 agent：@/名字/关键词/提问/拍一拍/概率/指定成员 |

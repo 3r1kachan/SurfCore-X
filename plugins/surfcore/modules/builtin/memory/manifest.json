@@ -30,6 +30,15 @@
       "description": "查当前会话记忆"
     }
   ],
+  "app": {
+    "title": "记忆",
+    "icon": "brain",
+    "order": 70,
+    "ui": "form",
+    "sections": [
+      { "id": "overview", "title": "记忆", "order": 70, "icon": "book" }
+    ]
+  },
   "panel": {
     "title": "记忆",
     "icon": "brain",

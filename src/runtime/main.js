@@ -1,7 +1,6 @@
 // 桥接主流程（阶段 3.5）：从 src/bridge.js 整块搬出，函数体一字未改。
 // 依赖：模块级工具层 ./helpers.js + 各 domain 工厂 ./bridge/*.js
 import fs from 'node:fs';
-import { discoverSnowLumaConnection, persistSnowLumaEndpoint, persistToken } from '../snowluma-conn.js';
 import { classifyVoiceError } from '../voice-diagnostics.js';
 import { manualDirCommand } from '../state-acl.mjs';
 import { extractForwardIds, sanitizeForwardId, formatForwardResponse } from '../forward.js';
@@ -28,7 +27,6 @@ import { createBiliDynamicsSync } from '../bili-dynamics.js';
 import { createBiliShareScheduler } from '../bili-share-scheduler.js';
 import { createBiliCardSender } from '../bili-card.js';
 import { fetchVideoInfo } from '../bili-api.js';
-import { loadSlang, saveSlang, upsertSlangEntry, buildSlangContext, buildExtractionPrompt, buildResearchPrompt, parseExtractionJson, parseResearchJson, createSlangEntry, mergeEvidence, SLANG_STATUS, SLANG_MAX_ENTRIES } from '../slang-learner.js';
 import { loadStickerStore, formatStickerList, buildStickerContext, buildStickerStrategyHint } from '../sticker-lib.js';
 import { ensureStickerIndex } from '../sticker-semantics.js';
 import { createStickerStore } from '../bridge/sticker-store.js';
@@ -57,8 +55,11 @@ import crypto from 'node:crypto';
 import { extractPresetPrefix, presetPromptBlockers, presetPromptWarnings, renderPresetPromptYaml } from '../preset-prompt.js';
 import { GEN1_ROLE_LINE_RE, parseRoleSections, roleCharStats, roleSectionReport, selectRoleText } from '../role-card.js';
 import { inspect } from 'node:util';
-import { SnowLumaWebSocketClient, text } from '@snowluma/sdk';
+import { createLegacySnowLumaClient, text } from './snowluma-compat.js';
+import { createQQEngine } from '../qq-runtime/engine.js';
+import { createEngineBotAdapter } from '../qq-runtime/engine-bot.js';
 import { NodeApiClient, unwrap, createTurnCollector, discoverDshLaunchToken } from '../dsh-client.js';
+import { LocalAgentClient } from '../agent/local-client.js';
 import { mdToPlain, splitForQQ, truncateText, truncateTextTail } from '../md-to-plain.js';
 import { SENSITIVE_RE } from '../sensitive.js';
 import { looksLikeUnfinished } from '../v2-wait.js';
@@ -83,8 +84,6 @@ import {
   ROOT,
   STATE_DIR,
   ROLE_STATE_FILE,
-  SLANG_FILE,
-  SLANG_SESSION_FILE,
   INITIAL_PROMPTS_FILE,
   STICKER_FILE,
   FEEDBACK_FILE,
@@ -187,10 +186,123 @@ import {
   bumpModelSelectionEpoch,
   invalidateStateDirAcl,
   setRoleInjectMaxChars,
+  qqExtraPromptBlock,
+  isQQEnabled,
+  qqDisabledResult,
+  QQ_RUNTIME_LEGACY_SDK_MISSING,
+  QQ_LEGACY_SDK_HINT,
 } from './helpers.js';
 
 // 本文件自己拥有的可变状态（main 里会重新赋值，不能走 helpers 的只读绑定）
 let modelCatalogInFlight = null;
+
+export async function createQQBot({ engine, config, log }) {
+  if (engine.backend !== 'legacy-snowluma') {
+    return createEngineBotAdapter({ engine, config, log });
+  }
+  try {
+    return await createLegacySnowLumaClient({
+      url: config.snowluma.wsUrl,
+      accessToken: config.snowluma.accessToken || undefined,
+      reconnect: true,
+    });
+  } catch (error) {
+    // W1-02：@snowluma/sdk 是可选依赖（不随包分发）。只在 legacy 真正要建客户端时才发现缺失，
+    // 这里把它转成结构化错误（code/hint 非空、去掉模块解析栈）；其它错误原样抛出。
+    const message = String(error?.message ?? '');
+    const code = String(error?.code ?? '');
+    const isResolutionFailure = code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND'
+      || code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
+      || /Cannot find (package|module)|Cannot resolve|Failed to resolve/i.test(message);
+    // try 里只有 `import('@snowluma/sdk')` + new：解析类失败就是 SDK 缺失（测试 loader 抛的
+    // ERR_MODULE_NOT_FOUND 文案未必包含包名，所以不强制要求 message 里出现包名）。
+    if (!isResolutionFailure) throw error;
+    const e = new Error('未找到可选的 SnowLuma 旧后端 SDK（@snowluma/sdk）');
+    e.code = QQ_RUNTIME_LEGACY_SDK_MISSING;
+    e.error = e.message;
+    e.hint = QQ_LEGACY_SDK_HINT;
+    e.ok = false;
+    try { e.stack = `${e.name}: ${e.message} [${e.code}]`; } catch { /* 只读字段跳过 */ }
+    if (typeof log === 'function') log(`[QQ 闸门] ${e.code}：${e.message}（${e.hint}）`);
+    throw e;
+  }
+}
+
+/**
+ * 一次 QQ 发送失败该记到哪个账本（与 main() 里的 noteSendFailure 共用；导出以便离线测试）。
+ * - 'ignore'     发送守卫/审计拒绝（不是通道故障）；
+ * - 'capability' 能力门控拒绝（QQ_RUNTIME_UNSUPPORTED_CAPABILITY）——是后端声明/配置问题，不是通道故障；
+ * - 'channel'    QQ/SnowLuma 通道或其它发送故障。
+ */
+export function classifySendFailure(error) {
+  const message = String(error?.message ?? error ?? '');
+  if (/白名单|不在允许|审计|会话令牌|replyToMessageId|atUserId/.test(message)) return 'ignore';
+  if (error?.code === 'QQ_RUNTIME_UNSUPPORTED_CAPABILITY' || error?.capabilityStatus) return 'capability';
+  return 'channel';
+}
+
+/**
+ * 把一次发送失败写进 health / socialV2 状态账本（不碰 gateEvents / 日志 / 磁盘），返回判定结果。
+ * 能力拒绝只写独立的 lastCapabilityError* 字段并返回 counted:false：绝不累计 sendFailureStreak、
+ * 不设 wakeSuspendedUntil，也不写 lastSendFailAt（避免把能力问题误报成 SEND_RECENTLY_FAILED / 暂停唤醒）。
+ */
+export function applySendFailureLedger({ health, state, error, now = Date.now() } = {}) {
+  const kind = classifySendFailure(error);
+  const message = String(error?.message ?? error ?? '发送失败').slice(0, 200);
+  const code = String(error?.code ?? '').slice(0, 120);
+  const hint = String(error?.hint ?? '').slice(0, 300);
+  const action = String(error?.action ?? error?.capabilityAction ?? '').slice(0, 80);
+  const streak = Number(state?.sendFailureStreak || 0);
+  if (kind === 'ignore' || !health || typeof health !== 'object') {
+    return { kind, counted: false, suspend: false, streak, code, hint, action };
+  }
+  if (kind === 'capability') {
+    health.lastCapabilityFailAt = now;
+    health.lastCapabilityError = message;
+    health.lastCapabilityErrorCode = code || 'QQ_RUNTIME_UNSUPPORTED_CAPABILITY';
+    health.lastCapabilityErrorHint = hint;
+    health.lastCapabilityErrorAction = action;
+    return { kind, counted: false, suspend: false, streak, code, hint, action };
+  }
+  health.lastSendFailAt = now;
+  health.lastSendError = message;
+  health.lastSendErrorCode = code;
+  health.lastSendErrorHint = hint;
+  if (!state || typeof state !== 'object') return { kind, counted: true, suspend: false, streak: 0, code, hint, action };
+  state.sendFailureStreak = streak + 1;
+  state.lastSendFailureAt = now;
+  const suspend = state.sendFailureStreak >= 3 && !(Number(state.wakeSuspendedUntil) > now);
+  return { kind, counted: true, suspend, streak: state.sendFailureStreak, code, hint, action };
+}
+
+/**
+ * 把 sendMessagesV2 里逐条收集到的发送错误聚合为一个 Error 时，保留第一条错误的机器可读字段。
+ * 只保留 message 会让上层（HTTP 响应 / 插件 API / 诊断快照）以为这是普通通道故障；
+ * code / hint / nextStep / reason / action / capabilityStatus 等必须一起被带出去。
+ */
+export function buildSendFailureError(failed = [], sent = []) {
+  const list = Array.isArray(failed) ? failed : [failed];
+  const first = list[0];
+  const total = list.length + (Array.isArray(sent) ? sent.length : 0);
+  const err = new Error(`QQ 发送失败 ${list.length}/${total} 条：${first?.message ?? first ?? '未知错误'}`);
+  err.sent = Array.isArray(sent) ? sent.slice() : [];
+  if (first && typeof first === 'object') {
+    for (const key of Object.keys(first)) {
+      if (key === 'message' || key === 'stack' || key === 'sent' || key === 'cause') continue;
+      if (key in err) continue;
+      try { err[key] = first[key]; } catch { /* 只读字段跳过 */ }
+    }
+    if (first.cause !== undefined) err.cause = first.cause;
+    if (first.extra && typeof first.extra === 'object') {
+      for (const key of Object.keys(first.extra)) {
+        if (key in err || key in first) continue;
+        err[key] = first.extra[key];
+      }
+      err.extra = { ...(first.extra || {}) };
+    }
+  }
+  return err;
+}
 
 export async function main() {
   /** 出站暂存：SnowLuma / OneBot 掉线时先把要发的话收起来，账号上线边沿再补发。 */
@@ -287,7 +399,7 @@ export async function main() {
     shouldAuditKey: (k) => shouldAuditKey(k),
     noteModelMessages: (st2, ms) => noteModelMessagesV2(st2, ms),
     withAlignmentContext: (k, t) => withAlignmentContext(k, t),
-    withSlangContext: (t) => withSlangContext(t),
+    withTimeContext: (t) => withTimeContext(t),
     saveSocialV2State,
     auditAndSend: (k, t) => auditAndSend(k, t),
     mdToPlain: (t) => mdToPlain(t),
@@ -333,9 +445,6 @@ export async function main() {
     get queuedHintAt() { return queuedHintAt; },
     get sessionPromises() { return sessionPromises; },
     get drainPromptQueue() { return drainPromptQueue; },
-    get slangWindows() { return slangWindows; },
-    get slangExtractionCooldowns() { return slangExtractionCooldowns; },
-    get slangSubmitTimes() { return slangSubmitTimes; },
     get cancelSocialTimers() { return cancelSocialTimers; },
     get clearSocialV2Timers() { return clearSocialV2Timers; },
     get pendingWakeKeys() { return pendingWakeKeys; },
@@ -351,7 +460,6 @@ export async function main() {
     get isSpamCommandText() { return isSpamCommandText; },
     get ensureFishGroupName() { return ensureFishGroupName; },
     get extractForwardIds() { return extractForwardIds; },
-    get feedSlangWindow() { return feedSlangWindow; },
     get evaluateConversationFishGuard() { return evaluateConversationFishGuard; },
     get text() { return text; },
     get evaluateWakeTriggerV2() { return evaluateWakeTriggerV2; },
@@ -382,7 +490,7 @@ export async function main() {
     get activeKeyBySession() { return activeKeyBySession; },
     get enqueueForRetry() { return enqueueForRetry; },
     get withAlignmentContext() { return withAlignmentContext; },
-    get withSlangContext() { return withSlangContext; },
+    get withTimeContext() { return withTimeContext; },
     get resolveMediaList() { return resolveMediaList; },
     get isCurrentSession() { return isCurrentSession; },
     get shouldAuditKey() { return shouldAuditKey; },
@@ -441,6 +549,48 @@ export async function main() {
 
 
   const cfg = loadConfig();
+
+  // ── W1-03：qq.enabled 启动闸门 ─────────────────────────────────────────────
+  // 只有「显式 qq.enabled === false」才禁用；缺字段 = 旧配置，保持旧行为（默认启用 legacy-snowluma）。
+  // 禁用时不做任何事（不建 engine、不读锁/状态、不连 DSH/SnowLuma/控制台端口），
+  // 只留一条可读日志并返回结构化结果，调用方（bridge.js / 测试）能直接看到 code + hint。
+  if (!isQQEnabled(cfg)) {
+    const disabled = qqDisabledResult({ scope: 'bridge:main', backend: String(cfg?.qq?.backend ?? 'legacy-snowluma') });
+    log(`[QQ 闸门] ${disabled.code}：${disabled.error}（${disabled.hint}）`);
+    return disabled;
+  }
+
+  // W1-02：snowluma-conn 只在 legacy 路径实际需要（token 自愈/写回）时才加载，顶层不再静态 import。
+  let snowlumaConnMod = null;
+  async function loadSnowlumaConn() {
+    if (!snowlumaConnMod) snowlumaConnMod = await import('../snowluma-conn.js');
+    return snowlumaConnMod;
+  }
+
+  // 所有 QQ HTTP action 统一走 QQEngine；qq.backend 缺省 = legacy-snowluma（行为不变）。
+  // 事件流：legacy-snowluma 仍由本文件用 SDK 客户端维护（needEvents:false 不重复开一条）；
+  // external-onebot / mock 由 engine-bot 适配器把 QQEngine 的事件/动作接成 bot 接口。
+  // fetchImpl 传当前作用域的 fetch：生产环境是全局 fetch，audit harness 的 VM 注入 fakeFetch 时也能接住。
+  const qqEngine = createQQEngine({
+    cfg,
+    log: (...args) => log(...args),
+    needEvents: false,
+    fetchImpl: (url, init) => fetch(url, init)
+  });
+
+  // QQ 侧 bot 在启动早期创建：legacy-snowluma 要在这里按需加载可选 SDK，缺失时在任何
+  // 锁/状态/定时器/连接之前返回结构化 QQ_RUNTIME_LEGACY_SDK_MISSING；其它后端走 engine-bot
+  // 适配器（纯事件接线，不触网、不需要 SDK）。
+  let bot;
+  try {
+    bot = await createQQBot({ engine: qqEngine, config: cfg, log: (...args) => log(...args) });
+  } catch (error) {
+    if (error?.code === QQ_RUNTIME_LEGACY_SDK_MISSING) {
+      log(`[QQ 闸门] ${error.code}：${error.message}（${error.hint ?? ''}）`);
+      return { ok: false, code: error.code, error: error.message, hint: error.hint ?? QQ_LEGACY_SDK_HINT };
+    }
+    throw error;
+  }
   fs.mkdirSync(STATE_DIR, { recursive: true });
   hardenStateDirAcl();
   acquireLock();
@@ -547,32 +697,15 @@ export async function main() {
   let biliDynamics = null;
   let biliShare = null;
 
-  // ── 群聊黑话/网络用语学习（slang） ──────────────────────────────────────
-  let slangEntries = [];
-  // 读失败时（被占用 / 权限 / JSON 损坏）必须**暂停写入**：否则内存里的空数组
-  // 会在下一次 saveSlangStore() 时覆盖掉磁盘上那份数据，学到的词条全丢。
-  let slangStoreWritable = true;
-  try {
-    slangEntries = loadSlang(SLANG_FILE, { onCorrupt: (message) => log(`⚠️ ${message}`) });
-  } catch (error) {
-    slangStoreWritable = false;
-    log(`⚠️ 黑话库加载失败，已暂停写入以免覆盖磁盘数据（修好后重启即可恢复）：${error?.message ?? error}`);
-  }
-  const slangWindows = new Map();       // key -> [{sender,text,time}]：待学习消息窗口
-  const slangExtractionCooldowns = new Map(); // key -> timestamp
-  const slangSubmitTimes = new Map();   // key -> [timestamp]：AI 提交黑话候选限频（内存态）
   const feedbackTimes = new Map();      // key -> [timestamp]：AI 反馈限频（内存态）
-  const slangResearchingIds = new Set(); // 正在研究中的候选 id，防止重复排队
-  const learnerSessions = new Set();    // sessionId -> 学习会话（不映射 QQ，不发送）
+  // 判定会话（gate）只收集 turn 文本、不发送 QQ，用同一套 collector/waiters。
   const learnerCollectors = new Map();  // sessionId -> turn collector
   const learnerWaiters = new Map();     // sessionId -> [{resolve,reject,timer}]
-  let slangLearnerSessionId = null;
-  let slangTaskChain = Promise.resolve();
 
   // ── 表情包体系（二代仿真）本地知识库 ────────────────────────────────────
   // 库文件损坏/读不动时**不能当成空库继续**：下面任何一次 saveStickerStoreSafe 都会把
   // 「空库」写回去，把 AI 学到的 localNote/tags/usage 永久清零。读失败就显式降级为
-  // 「只读不写」，并留下醒目日志（与 loadSlang 的 slangStoreWritable 同一套路）。
+  // 「只读不写」，并留下醒目日志。
   let stickerEntries = [];
   let stickerStoreWritable = true;
   try {
@@ -603,6 +736,7 @@ export async function main() {
 
   const stickerStore = createStickerStore({
     fetchImpl: (...args) => fetch(...args),
+    qqEngine,
     STICKER_FILE,
     getCfg: () => cfg,
     getStickers: () => stickerEntries,
@@ -708,84 +842,6 @@ export async function main() {
 
   // 收藏聊天里的一张表情（add_custom_face），并按 AI 看到的含义写简短备注（modify_custom_face）。
 
-  function saveSlangStore() {
-    if (!slangStoreWritable) {
-      log('⚠️ 黑话库处于只读降级状态（启动时加载失败），本次改动不落盘');
-      return;
-    }
-    try {
-      const result = saveSlang(SLANG_FILE, slangEntries);
-      if (result?.dropped > 0) {
-        slangEntries = result.entries;
-        log(`黑话库超过 ${SLANG_MAX_ENTRIES} 条上限，已按「已确认优先」丢弃 ${result.dropped} 条最不活跃的词条`);
-      }
-    } catch (error) { log('保存黑话库失败:', error?.message ?? error); }
-  }
-
-  function queueSlangTask(fn) {
-    slangTaskChain = slangTaskChain.then(fn).catch((error) => log('黑话学习任务异常:', error?.message ?? error));
-    return slangTaskChain;
-  }
-
-  async function ensureSlangLearnerSession() {
-    const preset = resolvePresetName(cfg.slang?.learnerPreset || cfg.agentPreset, { strict: true });
-    if (!preset) throw new Error('黑话学习缺少已验证的安全 preset，拒绝创建或复用会话');
-    const saved = readJsonSafe(SLANG_SESSION_FILE, null);
-    // 旧记录没有 preset 元数据，无法证明其权限，必须重新创建。
-    if (saved?.preset !== preset) invalidateSlangLearnerSession();
-    if (slangLearnerSessionId) {
-      learnerSessions.add(slangLearnerSessionId);
-      api.events.follow(slangLearnerSessionId);
-      return slangLearnerSessionId;
-    }
-    if (saved?.sessionId && saved.preset === preset) {
-      // 复用前先确认 DSH 侧那个会话还在：工作区被清理、DSH 重置或归档竞态之后，
-      // 这个 id 已经不存在了。以前这里只 follow + selectModel 却**不看返回值**，
-      // 于是每个黑话窗口都往一个死会话里发，日志只剩 "session/not-found"，
-      // 黑话学习等于永久停摆（本机实际发生过：session-a99af7de 被清掉后一直失败）。
-      const candidate = String(saved.sessionId);
-      const applied = await ensureChatModel(candidate);
-      if (applied === 'not-found') {
-        log(`黑话学习会话 ${candidate} 在 DSH 侧已不存在，重建`);
-        invalidateSlangLearnerSession();
-      } else {
-        slangLearnerSessionId = candidate;
-        learnerSessions.add(slangLearnerSessionId);
-        api.events.follow(slangLearnerSessionId);
-        return slangLearnerSessionId;
-      }
-    }
-    const dir = path.join(STATE_DIR, 'slang-agent');
-    fs.mkdirSync(dir, { recursive: true });
-    const wsValue = unwrap(await api.workspace.create({ path: dir }), 'slang workspace.create');
-    const workspaceTitle = cfg.slang?.workspaceTitle || 'QQ 黑话学习';
-    if (wsValue.created && workspaceTitle) {
-      try { await api.workspace.rename({ workspaceId: wsValue.workspace.workspaceId, title: workspaceTitle }); } catch {}
-    }
-    const params = { workspaceId: wsValue.workspace.workspaceId };
-    params.agentPreset = preset;
-    const value = unwrap(await api.sessions.create(params), 'slang session.create');
-    slangLearnerSessionId = value.sessionId;
-    learnerSessions.add(slangLearnerSessionId);
-    api.events.follow(slangLearnerSessionId);
-    await ensureChatModel(slangLearnerSessionId);
-    fs.mkdirSync(STATE_DIR, { recursive: true });
-    atomicWriteJson(SLANG_SESSION_FILE, { sessionId: slangLearnerSessionId, preset });
-    log(`黑话学习会话已创建：${slangLearnerSessionId}`);
-    return slangLearnerSessionId;
-  }
-
-  function invalidateSlangLearnerSession() {
-    // 如果在途任务仍在使用旧会话，先保留 learnerSessions 以便事件继续被消费；
-    // 没有等待/收集中的旧会话才从集合移除。
-    const oldId = slangLearnerSessionId;
-    slangLearnerSessionId = null;
-    if (oldId && !learnerWaiters.has(oldId) && !learnerCollectors.has(oldId)) {
-      learnerSessions.delete(oldId);
-    }
-    try { fs.unlinkSync(SLANG_SESSION_FILE); } catch {}
-  }
-
   function waitLearnerTurn(sessionId, timeoutMs = 120000) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -793,7 +849,7 @@ export async function main() {
         const idx = arr.findIndex((w) => w.timer === timer);
         if (idx >= 0) arr.splice(idx, 1);
         if (arr.length === 0) learnerWaiters.delete(sessionId);
-        reject(new Error(`等待学习会话 turn 超时(${timeoutMs}ms)`));
+        reject(new Error(`等待判定会话 turn 超时(${timeoutMs}ms)`));
       }, timeoutMs);
       const waiter = { resolve, reject, timer };
       const arr = learnerWaiters.get(sessionId) ?? [];
@@ -871,7 +927,7 @@ export async function main() {
     const roleLine = personaWakeBlockV2(key);
     const st = getSocialV2State(key);
     const context = `${roleLine}${selfIdentityTextV2()}【令牌】${st.agentToken}（调工具要带上）\n\n`;
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 12000);
     return `${context}【提醒·未收尾】这轮还没收：调 qq_set_wake_config 设下一次唤醒条件，或调 qq_mark_read 表示看过但不接（防止忘记收尾后永眠）。设睡前先用 qq_wait_for_messages(timeoutMs=${preSleepMs}) 完成观察；期间有人说话就看 newMessages，不需要你参与即可收。`;
   }
 
@@ -984,7 +1040,7 @@ export async function main() {
   // 这些原因没有「一条新消息」可判，仍然放行：私聊必接、调度器、主动机会、启动/历史回填。
   const GATE_NEVER_REASONS = new Set([
     'private', 'bootstrap', 'timeout', 'replyCheck', 'proactiveCheck',
-    'history', 'backlog', 'admin', 'manual', 'direct', 'slang',
+    'history', 'backlog', 'admin', 'manual', 'direct',
   ]);
 
   /**
@@ -999,209 +1055,10 @@ export async function main() {
    * 任何异常/超时都 fail-open 按接处理：宁可多接一句，也不要她突然不理人。
    */
 
-  async function runSlangExtraction(key) {
-    if (cfg.slang?.enabled === false) return;
-    if (!dshReady) return;
-    if (learnerBudgetBlock()) return;
-    const messages = slangWindows.get(key) ?? [];
-    const min = Math.max(1, Number(cfg.slang?.extractMinMessages ?? 10));
-    if (messages.length < min) return;
-
-    let sessionId;
-    try {
-      sessionId = await ensureSlangLearnerSession();
-    } catch (error) {
-      log(`黑话学习会话创建失败 (${key}):`, error?.message ?? error);
-      return;
-    }
-
-    const promptText = buildExtractionPrompt(messages);
-    try {
-      const accepted = await api.sessions.prompt({ sessionId, mode: 'queue', content: [{ type: 'text', text: promptText }] });
-      if (!accepted.result.ok) {
-        const code = String(accepted.result.error?.code ?? '');
-        const message = String(accepted.result.error?.message ?? '');
-        // 会话已不在 DSH 侧：立刻作废本地记录，下一次窗口会重建，而不是一直重试死会话。
-        if (/not[- ]?found/i.test(`${code} ${message}`)) invalidateSlangLearnerSession();
-        log(`黑话提取被拒 (${key}): ${code}: ${message}`);
-        return;
-      }
-      const output = await waitLearnerTurn(sessionId);
-      const items = parseExtractionJson(output);
-      if (!items.length) {
-        log(`黑话提取：${key} 未发现候选`);
-        const win = slangWindows.get(key) ?? [];
-        slangWindows.set(key, win.slice(messages.length));
-        return;
-      }
-      let added = 0;
-      let updated = 0;
-      const researchCandidates = [];
-      const thresholds = Array.isArray(cfg.slang?.inferenceThresholds) ? cfg.slang.inferenceThresholds.map(Number).filter(Boolean) : [2, 4, 8];
-      const seenContents = new Set();
-      for (const item of items) {
-        if (seenContents.has(item.content)) continue;
-        seenContents.add(item.content);
-        const idx = Number(item.source_id) - 1;
-        const src = Number.isInteger(idx) && idx >= 0 && idx < messages.length ? messages[idx] : null;
-        const evidence = src ? [{ key, sender: src.sender, text: src.text, time: src.time }] : [];
-        const result = upsertSlangEntry(slangEntries, item.content, { evidence, countIncrement: 1 });
-        if (result.created) added += 1; else updated += 1;
-        if (result.entry && result.entry.status === SLANG_STATUS.CANDIDATE && thresholds.includes(result.entry.count) && result.entry.count > result.entry.lastInferenceCount) {
-          researchCandidates.push(result.entry);
-        }
-      }
-      const win = slangWindows.get(key) ?? [];
-      slangWindows.set(key, win.slice(messages.length));
-      saveSlangStore();
-      log(`黑话提取：${key} 新增 ${added} 条，更新 ${updated} 条`);
-      if (researchCandidates.length && cfg.slang?.autoResearch !== false) {
-        queueSlangTask(() => runSlangResearch(researchCandidates));
-      }
-    } catch (error) {
-      if (/会话|session|not found|404/i.test(String(error?.message ?? error))) {
-        invalidateSlangLearnerSession();
-      }
-      log(`黑话提取失败 (${key}):`, error?.message ?? error);
-    }
-  }
-
-  async function runSlangResearch(candidates) {
-    if (!candidates || !candidates.length) return;
-    if (cfg.slang?.enabled === false) return;
-    if (!dshReady) return;
-    if (learnerBudgetBlock()) return;
-    // 过滤掉已经在研究队列里的候选，避免同一批被重复排队研究。
-    const targets = candidates.filter((e) => e && !slangResearchingIds.has(e.id));
-    if (!targets.length) return;
-    for (const e of targets) slangResearchingIds.add(e.id);
-    let sessionId;
-    try {
-      sessionId = await ensureSlangLearnerSession();
-    } catch (error) {
-      for (const e of targets) slangResearchingIds.delete(e.id);
-      log('黑话研究会话创建失败:', error?.message ?? error);
-      return;
-    }
-    const promptText = buildResearchPrompt(targets);
-    try {
-      const accepted = await api.sessions.prompt({ sessionId, mode: 'queue', content: [{ type: 'text', text: promptText }] });
-      if (!accepted.result.ok) {
-        log(`黑话研究被拒: ${accepted.result.error.code}: ${accepted.result.error.message}`);
-        return;
-      }
-      const output = await waitLearnerTurn(sessionId);
-      const results = parseResearchJson(output);
-      for (const r of results) {
-        const entry = slangEntries.find((e) => e.content === r.content);
-        if (!entry) continue;
-        // 只有明确确认（confirmed: true）的结果才写入解释字段；
-        // 不确定/未确认的结果保留原状，允许后续再次研究。
-        if (r.confirmed !== true) {
-          log(`黑话研究：${r.content} 未确认，保留候选待后续研究`);
-          continue;
-        }
-        if (r.meaning) entry.meaning = r.meaning;
-        if (r.usage) entry.usage = r.usage;
-        if (r.example) entry.example = r.example;
-        if (r.risk) entry.risk = r.risk;
-        if (Array.isArray(r.sources) && r.sources.length) entry.sources = r.sources.map((s) => String(s ?? '').trim()).filter(Boolean).slice(0, 10);
-        entry.lastInferenceCount = entry.count;
-        entry.updatedAt = new Date().toISOString();
-      }
-      saveSlangStore();
-      log(`黑话研究：已更新 ${results.length} 条候选解释`);
-    } catch (error) {
-      if (/会话|session|not found|404/i.test(String(error?.message ?? error))) {
-        invalidateSlangLearnerSession();
-      }
-      log('黑话研究失败:', error?.message ?? error);
-    } finally {
-      for (const e of targets) slangResearchingIds.delete(e.id);
-    }
-  }
-
-  function maybeQueueSlangExtraction(key) {
-    if (cfg.slang?.enabled === false) return;
-    if (!dshReady) return;
-    const cooldown = Number(cfg.slang?.extractCooldownMs ?? 300000);
-    const last = slangExtractionCooldowns.get(key) ?? 0;
-    if (Date.now() - last < cooldown) return;
-    const messages = slangWindows.get(key) ?? [];
-    const min = Math.max(1, Number(cfg.slang?.extractMinMessages ?? 10));
-    if (messages.length < min) return;
-    slangExtractionCooldowns.set(key, Date.now());
-    queueSlangTask(() => runSlangExtraction(key));
-  }
-
-  // 黑话学习素材入口：群聊普通消息进入滚动窗口（命令/角色控制语不学；
-  // 只学当前消息自己的文字，不学引用原文）。一代/二代共用。
-  function feedSlangWindow(key, sender, plainContent) {
-    if (cfg.slang?.enabled === false) return;
-    if (!key || !plainContent || typeof plainContent !== 'string') return;
-    const text = plainContent.trim();
-    if (!text || text.startsWith('/')) return;
-    if (/进入角色扮演|退出角色扮演|切换角色|设置角色|改角色|换角色|关闭角色扮演|开启角色扮演/.test(text)) return;
-    if (!slangWindows.has(key)) slangWindows.set(key, []);
-    const win = slangWindows.get(key);
-    win.push({ sender: String(sender || '未知'), text: truncateText(text, 200), time: Date.now() });
-    if (win.length > 80) win.splice(0, win.length - 80);
-    maybeQueueSlangExtraction(key);
-  }
-
-  // AI 提交黑话候选的限频：防止单个会话在短时间内刷大量候选。
-  function allowSlangSubmit(key) {
-    const now = Date.now();
-    const arr = (slangSubmitTimes.get(key) ?? []).filter((t) => now - t < 60 * 60 * 1000);
-    const recentMinute = arr.filter((t) => now - t < 60 * 1000).length;
-    const MAX_PER_MINUTE = 2;
-    const MAX_PER_HOUR = 10;
-    if (recentMinute >= MAX_PER_MINUTE || arr.length >= MAX_PER_HOUR) return false;
-    arr.push(now);
-    slangSubmitTimes.set(key, arr);
-    return true;
-  }
-
-  // 返回给 AI 的“公开黑话条目”（只含安全展示字段，不泄露内部字段）。
-  //
-  // 刻意**不含 evidence**：证据行的形状是 `{ key, sender, text, time }`，
-  // 其中 text 是提交该词条的那个会话里的消息片段、key 是那个会话的名字。
-  // 黑话库是全群共享的，带上 evidence 就等于让 A 群的 AI 读到 B 群的会话名和原话。
-  // 控制台要证据走 `GET /api/slang`（原始条目，含 evidence，仅控制台可达）。
-  function publicSlangEntry(e) {
-    return {
-      id: e?.id ?? '',
-      content: e?.content ?? '',
-      meaning: e?.meaning ?? '',
-      usage: e?.usage ?? '',
-      example: e?.example ?? '',
-      risk: e?.risk ?? '',
-      status: e?.status ?? SLANG_STATUS.CANDIDATE,
-      source: e?.source ?? 'ai',
-      count: Number(e?.count) || 0,
-      updatedAt: e?.updatedAt ?? ''
-    };
-  }
-
-  // 已确认黑话的公开列表（按出现次数排序，最多 injectMax 条）。
-  function confirmedSlangListV2() {
-    const max = Math.max(1, Math.min(30, Number(cfg.slang?.injectMax) || 8));
-    return slangEntries
-      .filter((e) => e.status === SLANG_STATUS.CONFIRMED && e.content && e.meaning)
-      .sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0))
-      .slice(0, max)
-      .map(publicSlangEntry);
-  }
-
-  function withSlangContext(promptText) {
+  function withTimeContext(promptText) {
     const now = new Date();
     const timeLine = `【当前时间】${now.toLocaleString('zh-CN', { hour12: false })}（${Intl.DateTimeFormat().resolvedOptions().timeZone}）`;
-    const parts = [timeLine];
-    if (cfg.slang?.enabled !== false) {
-      const block = buildSlangContext(slangEntries, cfg.slang?.injectMax ?? 8);
-      if (block) parts.push(block);
-    }
-    return parts.join('\n\n') + '\n\n' + promptText;
+    return timeLine + '\n\n' + promptText;
   }
 
   // 身份对齐置顶：只对群聊注入（私聊不需要，也避免把群成员映射带进私聊）。
@@ -1250,13 +1107,14 @@ export async function main() {
     log('ℹ️  socialV2.voice.allowAbsolutePath=true 已不再放宽 AI 通道：AI 发的语音始终只允许来自语音库（库外文件请用语音工具/CLI 发送）');
   }
 
-  // DSH 侧
+  // DSH 侧（或独立模式：不连 DSH，模型与 MCP 工具由本地 agent 自己跑）
+  const localMode = cfg.agent?.enabled === true || process.env.SURFCORE_AGENT_LOCAL === '1';
   //
   // 端口兜底：DSH 桌面端每次重启都换回环端口，而会话 Cookie 把 host:port 绑进签名，
   // 端口旧了只会 401。DSH 拉起本进程时带了 DSH_WEB_URL，start-with-dsh-port.bat 会先
   // 跑 scripts/sync-dsh-port.mjs；但直接 `npm start` 两条都没走，于是「QQ 有消息、
   // DSH 毫无反应」。这里在启动时补一次探测，只针对回环地址（远程 DSH 不覆盖）。
-  if (!String(process.env.DSH_WEB_URL ?? '').trim() && isLoopbackBaseUrl(cfg.dsh.baseUrl)) {
+  if (!localMode && !String(process.env.DSH_WEB_URL ?? '').trim() && isLoopbackBaseUrl(cfg.dsh.baseUrl)) {
     if (!(await probeDshBaseUrl(cfg.dsh.baseUrl))) {
       const found = await discoverDshBaseUrl();
       if (found) {
@@ -1274,15 +1132,18 @@ export async function main() {
       }
     }
   }
-  const api = new NodeApiClient(cfg.dsh.baseUrl, undefined, {
-    token: cfg.dsh.authToken,
-    // true=用户在 config.json 里显式填的；false=从日志猜的。猜来的不优先于离线铸造。
-    tokenExplicit: cfg.dsh.authTokenExplicit === true,
-    header: cfg.dsh.authHeader,
-    prefix: cfg.dsh.authPrefix,
-    // 默认只允许把 launch token 交给回环地址；远程 DSH 需要显式 opt-in（见 dsh-client.ensureAuth）。
-    allowRemote: cfg.dsh.allowRemote === true
-  });
+  const api = localMode
+    ? new LocalAgentClient({ root: ROOT, dataDir: ROOT, config: cfg, log })
+    : new NodeApiClient(cfg.dsh.baseUrl, undefined, {
+      token: cfg.dsh.authToken,
+      // true=用户在 config.json 里显式填的；false=从日志猜的。猜来的不优先于离线铸造。
+      tokenExplicit: cfg.dsh.authTokenExplicit === true,
+      header: cfg.dsh.authHeader,
+      prefix: cfg.dsh.authPrefix,
+      // 默认只允许把 launch token 交给回环地址；远程 DSH 需要显式 opt-in（见 dsh-client.ensureAuth）。
+      allowRemote: cfg.dsh.allowRemote === true
+    });
+  if (localMode) log('独立模式：不连接 DSH，模型与 MCP 工具由本地 agent（src/agent）运行');
   // DSH 的模型目录 RPC：0.1.5 是 `session/modelCatalog`。**不能走基类门面**
   // `api.sessions.modelCatalog` —— 桥接钉住的 `@deepseek-ai/dsh-host-apiproxy@0.1.1-rc.2`
   // 的 sessions 门面里根本没有这个方法（只有 `models` → 已下线的 `session/models`），
@@ -1412,11 +1273,8 @@ export async function main() {
     file: TOKEN_USAGE_FILE,
     log: (...args) => log(...args),
     priceTable,
-    // 会话 → QQ 会话归属：学习会话单独记账，其余未知会话归入「未归属」。
+    // 会话 → QQ 会话归属：未知会话归入「未归属」。
     resolveKey: (sessionId) => keyForSession(sessionId)
-      ?? (learnerSessions.has(sessionId) || (slangLearnerSessionId && sessionId === slangLearnerSessionId)
-        ? 'internal:黑话学习'
-        : undefined)
   });
 
   // Phase 0A：只记录唤醒/prompt 字符数，不参与任何行为判断。
@@ -1719,7 +1577,6 @@ export async function main() {
     lastSendFailed.delete(key);
     activeWaits.delete(key);
     queuedHintAt.delete(key);
-    slangSubmitTimes.delete(key);
     feedbackTimes.delete(key);
     wakeConfigMissCount.delete(key);
     wakeConfigUpdatedKeys.delete(key);
@@ -1746,6 +1603,7 @@ export async function main() {
    */
   async function auditDshHealth(reason = 'dsh-ready') {
     try {
+      if (localMode) return;
       const home = process.env.USERPROFILE || os.homedir();
       const check = checkProfileMcp(home);
       if (check.checked > 0 && !check.ok) {
@@ -2092,8 +1950,6 @@ export async function main() {
           wakeBacklogConversations('boot');
         }
         try { await flushQueue(); } catch (error) { log('补投队列异常:', error?.message ?? error); }
-        // DSH 恢复后，把离线期间攒下的黑话学习窗口补触发
-        for (const key of [...slangWindows.keys()]) maybeQueueSlangExtraction(key);
       } else if (currentMode !== lastMode) {
         if (lastMode === 'reserved' && currentMode !== 'reserved') {
           cleanupSocialForModeChange();
@@ -2180,6 +2036,14 @@ export async function main() {
     lastSendOkAt: 0,      // 最近一次真实 QQ 发送成功
     lastSendFailAt: 0,    // 最近一次真实 QQ 发送失败
     lastSendError: '',
+    lastSendErrorCode: '', // 最近一次通道发送失败的 code / hint（保留结构化错误）
+    lastSendErrorHint: '',
+    // 能力门控拒绝（QQ_RUNTIME_UNSUPPORTED_CAPABILITY）：独立记账，不算通道故障、不累计 sendFailureStreak。
+    lastCapabilityFailAt: 0,
+    lastCapabilityError: '',
+    lastCapabilityErrorCode: '',
+    lastCapabilityErrorHint: '',
+    lastCapabilityErrorAction: '',
     downNotified: false,  // 通道断开告警是否已发出（边沿触发）
     downTimer: null,      // close 后的观察窗口（重连很快时不该报 L2）
     downReason: '',
@@ -2365,14 +2229,22 @@ export async function main() {
   }
 
   function noteSendFailure(key, error) {
+    const kind = classifySendFailure(error);
     // 发送守卫/审计拒绝不是通道故障，不能拿它们去暂停唤醒。
-    if (/白名单|不在允许|审计|会话令牌|replyToMessageId|atUserId/.test(String(error?.message ?? error))) return;
-    snowlumaHealth.lastSendFailAt = Date.now();
-    snowlumaHealth.lastSendError = String(error?.message ?? error ?? '发送失败').slice(0, 200);
+    if (kind === 'ignore') return;
+    if (kind === 'capability') {
+      // 能力门控拒绝是后端声明/配置问题，不是 QQ 通道故障：只记独立字段并打日志（code/error/hint 保留），
+      // 不累计 sendFailureStreak、不触发 30 分钟自动唤醒暂停（否则未声明的动作会二次伤害自动唤醒）。
+      const info = applySendFailureLedger({ health: snowlumaHealth, error });
+      log(`[capability] QQ 发送被能力门控拒绝 (${key}) code=${info.code || 'QQ_RUNTIME_UNSUPPORTED_CAPABILITY'} action=${info.action || '?'}：${snowlumaHealth.lastCapabilityError}；下一步：${snowlumaHealth.lastCapabilityErrorHint || '检查 QQ 后端的能力声明（supportedActions）'}`);
+      return;
+    }
+    const now = Date.now();
+    let st = null;
+    try { st = getSocialV2State(key); } catch {}
+    const outcome = applySendFailureLedger({ health: snowlumaHealth, state: st, error, now });
+    if (!st) return;
     try {
-      const st = getSocialV2State(key);
-      st.sendFailureStreak = Number(st.sendFailureStreak || 0) + 1;
-      st.lastSendFailureAt = Date.now();
       if (st.sendFailureStreak === 1) {
         gateEvents.record({
           gate: 'snowluma',
@@ -2387,8 +2259,8 @@ export async function main() {
           dedupeKey: `snowluma:send-failed:${key}`,
         });
       }
-      if (st.sendFailureStreak >= 3 && !(Number(st.wakeSuspendedUntil) > Date.now())) {
-        st.wakeSuspendedUntil = Date.now() + SEND_CHANNEL_SUSPEND_MS;
+      if (outcome.suspend) {
+        st.wakeSuspendedUntil = now + SEND_CHANNEL_SUSPEND_MS;
         gateEvents.record({
           gate: 'snowluma',
           kind: 'fault',
@@ -2438,6 +2310,7 @@ export async function main() {
   // 阶段 3：桌宠专注 + SnowLuma 健康探测（main 里只留装配与解构）。
   const telemetryDomain = createTelemetryDomain({
     fetchImpl: (...args) => fetch(...args),
+    qqEngine,
     cfg,
     log,
     health: snowlumaHealth,
@@ -2457,6 +2330,7 @@ export async function main() {
 
   // 控制台域（阶段 3-9）：/api/* 与静态资源全部在 src/bridge/console.js。
   const consoleDeps = {
+    get qqEngine() { return qqEngine; },
     get socialV2() { return socialV2; },
     get closureConfigV2() { return closureConfigV2; },
     get assessClosureV2() { return assessClosureV2; },
@@ -2490,7 +2364,6 @@ export async function main() {
     get selfUserId() { return selfUserId; },
     get selfDisplayName() { return selfDisplayName; },
     setClosedAgentPreset: (preset) => { closedAgentPreset = preset; },
-    setSlangEntries: (entries) => { slangEntries = entries; },
     setLastForcedAgentStickerSync: (at) => { lastForcedAgentStickerSync = at; },
     setRoleInjectMaxChars,
     bumpSessionEpoch: () => { sessionEpoch++; },
@@ -2507,7 +2380,6 @@ export async function main() {
     get readConfigObject() { return readConfigObject; },
     get api() { return api; },
     get currentMode() { return currentMode; },
-    get slangStoreWritable() { return slangStoreWritable; },
     get stickerStoreWritable() { return stickerStoreWritable; },
     get ownerAudit() { return ownerAudit; },
     get readRoleState() { return readRoleState; },
@@ -2565,18 +2437,6 @@ export async function main() {
     get PRESET_BACKUP_DIR() { return PRESET_BACKUP_DIR; },
     get extractPresetPrefix() { return extractPresetPrefix; },
     get presetPromptBlockers() { return presetPromptBlockers; },
-    get slangEntries() { return slangEntries; },
-    get createSlangEntry() { return createSlangEntry; },
-    get SLANG_STATUS() { return SLANG_STATUS; },
-    get saveSlangStore() { return saveSlangStore; },
-    get slangWindows() { return slangWindows; },
-    get slangExtractionCooldowns() { return slangExtractionCooldowns; },
-    get slangSubmitTimes() { return slangSubmitTimes; },
-    get slangResearchingIds() { return slangResearchingIds; },
-    get queueSlangTask() { return queueSlangTask; },
-    get runSlangExtraction() { return runSlangExtraction; },
-    get runSlangResearch() { return runSlangResearch; },
-    get invalidateSlangLearnerSession() { return invalidateSlangLearnerSession; },
     get normalizeOwnerQQ() { return normalizeOwnerQQ; },
     get normalizeAllowlist() { return normalizeAllowlist; },
     get REASONING_EFFORT_OPTIONS() { return REASONING_EFFORT_OPTIONS; },
@@ -2641,8 +2501,6 @@ export async function main() {
     get replyTimingV2() { return replyTimingV2; },
     get formatMemoryV2() { return formatMemoryV2; },
     get formatParticipationV2() { return formatParticipationV2; },
-    get confirmedSlangListV2() { return confirmedSlangListV2; },
-    get buildSlangContext() { return buildSlangContext; },
     get stickerEntries() { return stickerEntries; },
     get buildStickerContext() { return buildStickerContext; },
     get buildStickerStrategyHint() { return buildStickerStrategyHint; },
@@ -2724,9 +2582,6 @@ export async function main() {
     get formatForwardResponse() { return formatForwardResponse; },
     get fetchMediaData() { return fetchMediaData; },
     get appendMemoryV2() { return appendMemoryV2; },
-    get allowSlangSubmit() { return allowSlangSubmit; },
-    get publicSlangEntry() { return publicSlangEntry; },
-    get mergeEvidence() { return mergeEvidence; },
     get findMessageMedia() { return findMessageMedia; },
     get unquoteJsonString() { return unquoteJsonString; },
     get SENSITIVE_RE() { return SENSITIVE_RE; },
@@ -2800,7 +2655,7 @@ export async function main() {
         .catch((error) => {
           lastSendFailed.set(key, true);
           noteSendFailure(key, error);
-          log(`QQ 发送失败 (${key}):`, error?.message ?? error);
+          log(`QQ 发送失败 (${key}) [${error?.code ?? 'QQ_SEND_FAILED'}]: ${error?.message ?? error}${error?.hint ? `；下一步：${error.hint}` : ''}`);
         })
         .then(() => sleep(cfg.sendDelayMs));
     }
@@ -2992,7 +2847,8 @@ export async function main() {
           sent.push(msg);
         })
         .catch((error) => {
-          log(`QQ 发送失败 (${key}):`, error?.message ?? error);
+          noteSendFailure(key, error);
+          log(`QQ 发送失败 (${key}) [${error?.code ?? 'QQ_SEND_FAILED'}]: ${error?.message ?? error}${error?.hint ? `；下一步：${error.hint}` : ''}`);
           // 与 sendToQQ 同样的失败记账。少了这一步，调用方 `lastSendSucceeded(key)`
           // 会把「一条都没发出去」当成「我已经说过话了」：刷新 lastActiveMessageAt /
           // lastAiReplyAt 并抑制后续接话，而群里什么都没收到 —— 静默丢回复。
@@ -3030,32 +2886,16 @@ export async function main() {
     segments.push({ type: 'text', data: { text: escapeCqText(rawMessage) } });
     const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
     const params = kind === 'private' ? { user_id: Number(id), message: segments } : { group_id: Number(id), message: segments };
-    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
     const sendKey = `${kind}:${id}`;
-    let res;
+    let data;
     try {
-      res = await fetch(`${httpUrl}/${action}`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-        },
-        body: JSON.stringify(params),
-        signal: AbortSignal.timeout(15000)
-      });
+      data = await qqEngine.request(action, params, { timeoutMs: 15000 });
     } catch (error) {
       noteSendFailure(sendKey, error);
       throw error;
     }
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.status !== 'ok' || body.retcode !== 0) {
-      const hint = res.status === 426 ? '（HTTP 426：snowluma.httpUrl 可能指向了 WebSocket 端口，请检查 config.json 的 snowluma.httpUrl 是否为 OneBot HTTP API 地址）' : '';
-      const error = new Error(`OneBot ${action} 失败: ${body.wording || body.retcode || res.status}${hint}`);
-      noteSendFailure(sendKey, error);
-      throw error;
-    }
     noteSendSuccess(sendKey);
-    return body.data;
+    return data;
   }
 
   // 直接发任意 OneBot 消息段（卡片/分享卡用）。文本发送仍走 sendToQQ，
@@ -3064,21 +2904,7 @@ export async function main() {
     if (!Array.isArray(segments) || !segments.length) throw new Error('消息段为空');
     const action = kind === 'private' ? 'send_private_msg' : 'send_group_msg';
     const params = kind === 'private' ? { user_id: Number(id), message: segments } : { group_id: Number(id), message: segments };
-    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-    const res = await fetch(`${httpUrl}/${action}`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-      },
-      body: JSON.stringify(params),
-      signal: AbortSignal.timeout(20000)
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.status !== 'ok' || body.retcode !== 0) {
-      throw new Error(`OneBot ${action} 失败: ${body.wording || body.retcode || res.status}`);
-    }
-    return body.data;
+    return qqEngine.request(action, params, { timeoutMs: 20000 });
   }
 
   // B站视频卡片：默认发 com.tencent.structmsg 新闻链接卡（普通分享卡，点开进 B站）。
@@ -3091,20 +2917,10 @@ export async function main() {
     fetchVideoInfo,
     // 仅 miniapp 模式会用到：调 SnowLuma 的小程序 ARK。
     requestMiniArk: async ({ title, desc, picUrl, jumpUrl }) => {
-      const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-      const res = await fetch(`${httpUrl}/get_mini_app_ark`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-        },
-        body: JSON.stringify({ type: 'bili', title, desc, picUrl, jumpUrl }),
-        signal: AbortSignal.timeout(20000)
-      });
-      const body = await res.json().catch(() => ({}));
-      const data = body?.data?.data;
-      if (body?.status !== 'ok' || body?.retcode !== 0 || !data?.app || !data?.meta) {
-        throw new Error(body?.wording || `get_mini_app_ark 返回异常（${body?.retcode ?? res.status}）`);
+      const payload = await qqEngine.request('get_mini_app_ark', { type: 'bili', title, desc, picUrl, jumpUrl }, { timeoutMs: 20000 });
+      const data = payload?.data;
+      if (!data?.app || !data?.meta) {
+        throw new Error('get_mini_app_ark 返回异常（0）');
       }
       return data;
     },
@@ -3596,9 +3412,7 @@ export async function main() {
     }
     return sendChain.then(() => {
       if (failed.length > 0) {
-        const err = new Error(`QQ 发送失败 ${failed.length}/${messages.length} 条：${failed[0]?.message ?? '未知错误'}`);
-        err.sent = sent.slice();
-        throw err;
+        throw buildSendFailureError(failed, sent);
       }
       if (sent.length) recordSelfMemoryEvent(key, sent.join('\n'));
       return sent;
@@ -3925,6 +3739,7 @@ export async function main() {
   // 阶段 3：语音域装配（放在 socialV2 声明之后 —— 闭包依赖里有它，提前调用会踩 TDZ）。
   const voiceDomain = createVoiceDomain({
     fetchImpl: (...args) => fetch(...args),
+    qqEngine,
     ROOT,
     STATE_DIR,
     cfg,
@@ -4034,7 +3849,7 @@ export async function main() {
     const w = cfg.socialV2?.wake ?? {};
     if (w.preSleepWaitEnabled === false) return false;
     if (hasExplicitEndV2(st)) return false;
-    const waitMs = Math.max(0, Number(w.preSleepWaitMs) || 300000);
+    const waitMs = Math.max(0, Number(w.preSleepWaitMs) || 12000);
     const now = Date.now();
     // 没有未读、且最后一次来信在最近一次处理动作之前：本来就没有新消息需要观察。
     // 观察窗口一旦坏掉（长轮询失败/断线），这条放行能保证会话不会永远睡不下。
@@ -4050,7 +3865,7 @@ export async function main() {
 
   // 没有未读、且确认的水位没有推进：本来就没有新消息需要观察。
   // 这是「观察窗口」的逃生门：长轮询通道一旦坏掉（断线/桥接重启），
-  // 不能让收尾永远卡在“先做 5 分钟观察”上。
+  // 不能让收尾永远卡在“先做 12 秒观察”上。
   function preSleepTriviallySatisfiedV2(st, throughSeq) {
     if (!st) return false;
     const unread = Array.isArray(st.unread) ? st.unread.length : 0;
@@ -4296,20 +4111,6 @@ export async function main() {
       source: 'bridge-ledger',
       stale: true,
     };
-  }
-
-  let lastLearnerBudgetLogAt = 0;
-  /** 黑话学习属于「其他」：总额或「其他」额度到顶就先不学，避免后台偷烧。 */
-  function learnerBudgetBlock() {
-    const usage = bridgeDailyUsage();
-    const limits = bridgeBudgetLimits();
-    const result = evaluateBudget(usage, limits, { scopes: ['other', 'total'] });
-    if (!result.blocked) return null;
-    if (Date.now() - lastLearnerBudgetLogAt > 10 * 60 * 1000) {
-      lastLearnerBudgetLogAt = Date.now();
-      log(`[token-budget] 黑话学习暂停：${blockMessage(result.hits, 'Token 额度')}`);
-    }
-    return result;
   }
 
   function tokenGuardWakeBlock(key, st, { direct = false } = {}) {
@@ -5083,7 +4884,7 @@ export async function main() {
       if (reach.checked && !reach.ok) {
         markPurposeSkip(purposeState, { now, reason: 'not-friend', nextFireAt: now + 6 * 60 * 60 * 1000 });
         savePurposeState();
-        log(`[目的] 暂不出发：管理员 ${owner} 不在示例账号好友列表（QQ 会拒收私聊）`);
+        log(`[目的] 暂不出发：管理员 ${owner} 不在小肥鱼好友列表（QQ 会拒收私聊）`);
         return { ok: false, reason: 'not-friend', error: '目标不在好友列表' };
       }
     }
@@ -5371,28 +5172,14 @@ export async function main() {
   let morningGreetingTimer = null;
 
   async function probeOneBotSendable() {
-  const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
-  try {
-    const res = await fetch(`${httpUrl}/get_status`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {}),
-      },
-      body: '{}',
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) return false;
-    const body = await res.json().catch(() => ({}));
-    if (body?.status !== 'ok' || body?.retcode !== 0) return false;
-    const online = body?.data?.online;
-    const good = body?.data?.good;
-    if (online === false) return false;
-    if (good === false) return false;
-    return true;
-  } catch {
-    return false;
-  }
+    try {
+      const data = await qqEngine.request('get_status', {}, { timeoutMs: 3000 });
+      if (data?.online === false) return false;
+      if (data?.good === false) return false;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   const greetingDomain = createGreetingDomain({
@@ -5825,7 +5612,6 @@ export async function main() {
   async function sendGroupWithAt(key, qq, text) {
     const [kind, id] = key.split(':');
     if (kind !== 'group') return sendToQQ(key, text);
-    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
     const body = {
       group_id: Number(id),
       message: [
@@ -5833,21 +5619,22 @@ export async function main() {
         { type: 'text', data: { text: ` ${text}` } }
       ]
     };
-    const res = await fetch(`${httpUrl}/send_group_msg`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000)
-    });
-    const payload = await res.json().catch(() => ({}));
-    if (!res.ok || payload.status !== 'ok' || payload.retcode !== 0) {
-      throw new Error(`发送失败: ${payload.wording || payload.retcode || res.status}`);
+    let data;
+    try {
+      data = await qqEngine.request('send_group_msg', body, { timeoutMs: 20000 });
+    } catch (error) {
+      const wrapped = new Error(`发送失败: ${error?.wording || error?.retcode || error?.message || '未知错误'}`);
+      wrapped.code = error?.code ?? 'QQ_RUNTIME_REQUEST_FAILED';
+      wrapped.hint = error?.hint || '请检查 QQ 后端状态后重试。';
+      wrapped.error = wrapped.message;
+      if (error?.wording !== undefined) wrapped.wording = error.wording;
+      if (error?.retcode !== undefined) wrapped.retcode = error.retcode;
+      if (error?.httpStatus !== undefined) wrapped.httpStatus = error.httpStatus;
+      wrapped.cause = error;
+      throw wrapped;
     }
     lastSendFailed.delete(key);
-    return payload.data;
+    return data;
   }
 
   async function checkProactiveAt() {
@@ -5867,7 +5654,7 @@ export async function main() {
       const sample = arr.slice(-30).map((m) => `${m.sender}：${m.text}`).join('\n');
       const promptText = '【主动搭话】你一直在群里潜水看大家聊天。结合下面最近的消息，挑一个你自己觉得有意思的点，主动说一句。\n'
         + '要求：用你自己的口吻（按人格卡），1~2 句，短、可爱；可以软软地轻微调侃，但不许刻薄、不许骂人。\n'
-        + '如果你想 @ 某个人，就把回复写成「@QQ号 内容」，例如「@1000100008 omm今天好安静呀」；'
+        + '如果你想 @ 某个人，就把回复写成「@QQ号 内容」，例如「@2373982492 omm今天好安静呀」；'
         + 'QQ 号从下面发送者名字后面的括号里查，不用 @ 就正常说。\n'
         + '不要解释，直接输出要说的话。\n\n'
         + `【最近的聊天】\n${sample}`;
@@ -6237,7 +6024,7 @@ export async function main() {
     if (st.recentMessages.length > recentLimit) st.recentMessages.splice(0, st.recentMessages.length - recentLimit);
     // 目的机制：这一发是不是「主动找主人」那一回合里真发出去的；是就记下来，回合结束记 sent。
     try { notePurposeOutbound(key, list); } catch {}
-    // AI 实际发言/参与了，说明这轮选择“继续回复”，沉睡前观察状态作废；下次想睡需重新走 5 分钟等待。
+    // AI 实际发言/参与了，说明这轮选择“继续回复”，沉睡前观察状态作废；下次想睡需重新走 12 秒等待。
     st.preSleepWaitSatisfiedAt = 0;
     st.preSleepWaitObservedAt = 0;
     st.preSleepWaitAccumMs = 0;
@@ -6665,8 +6452,6 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     const tokenLine = `【令牌】${st.agentToken}（调工具要带上）\n\n`;
     const memoryText = formatMemoryV2(st);
     const memoryLine = memoryText ? `${memoryText}\n\n` : '';
-    // 注意：黑话表不在这里注入，deliverPromptNow 的 withSlangContext 会统一注入，
-    // 避免唤醒 prompt 出现两份黑话表。
     const participationText = formatParticipationV2(st);
     const participationLine = participationText ? `${participationText}\n\n` : '';
     const fishGuardLine = fishGuardPromptLineFor(key, st, {
@@ -6681,7 +6466,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     const stickerLine = stickerCfg.enabled !== false && stickerCfg.includeInPrompt !== false
       ? `${buildStickerStrategyHint()}\n\n`
       : '';
-    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 300000);
+    const preSleepMs = Math.max(0, Number(cfg.socialV2?.wake?.preSleepWaitMs) || 12000);
     const proactiveLine = '【何时开口】有跟你有关、或你接得住的话题再说；纯别人的闲聊、刷屏、八卦不插嘴，没话就潜水。对话有自然终点可以安静收尾（qq_close_conversation），但刚说完话的 3 分钟内先别收，用 qq_wait_for_messages 再看一会儿。\n\n';
     // 边界感（2026-11-22 用户要求「不要什么事都掺合」）：先过三问再开口，
     // 不成立就沉默，避免每句都接、别人的私事也点评。
@@ -6740,6 +6525,10 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     // 二代不自动注入完整角色卡，但记忆卡必须每轮都在：否则她记不起和主人的事。
     const memoryCardText = memoryCardPromptBlock();
     const memoryCardLine = memoryCardText ? `${memoryCardText}\n\n` : '';
+    // QQ 拓展提示词由 qq-extra 模块写入（动态自我判断 / 群管理原则 / 待审入群申请）。
+    // 模块停用时文件被删，这里就自然为空，不会注入。
+    const qqExtraText = qqExtraPromptBlock();
+    const qqExtraLine = qqExtraText ? `${qqExtraText}\n\n` : '';
     // 共享会话（所有群+私聊并进同一个 DSH 会话）时，必须每轮告诉她自己此刻代表哪个会话，
     // 否则历史里混着别的群和私聊的内容，她很容易把话回错地方或把私聊内容带进群。
     const convLine = sharedMode()
@@ -6755,7 +6544,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     })();
     // 群号/邀请链接：熟面孔直接给，陌生人先问主人（2026-11-22 用户选择）。
     const groupNumLine = '【群号】熟面孔直接给；陌生人先说「这个我问下主人」。\n';
-    const base = roleLine + ROLE_READ_LINE + voiceLine + convLine + privacyLine + groupNumLine + identityLine + provenanceLine + adminLine + biliLine + memoryCardLine + tokenLine + initialPromptLine + antiAiLine + boundaryLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + tokenGuardLine + preSleepLine;
+    const base = roleLine + ROLE_READ_LINE + voiceLine + convLine + privacyLine + groupNumLine + identityLine + provenanceLine + adminLine + biliLine + memoryCardLine + qqExtraLine + tokenLine + initialPromptLine + antiAiLine + boundaryLine + proactiveLine + closureLine + stickerLine + stickerMatchLine + replyLine + statusLine + wakeLine + memoryLine + participationLine + fishGuardLine + tokenGuardLine + preSleepLine;
     lastWakePromptMeta = {
       role: roleLine.length,
       identity: identityLine.length,
@@ -6763,6 +6552,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
       admin: adminLine.length,
       bili: biliLine.length,
       memory: memoryCardLine.length,
+      qqExtra: qqExtraLine.length,
       voice: voiceLine.length,
       token: tokenLine.length,
       initialPrompt: initialPromptLine.length,
@@ -6788,7 +6578,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
       return `${base}【唤醒】${key}\n原因：你设置的有限潜水时间已到；在你规定的时间内没有任何一项条件被触发，只是因为时间到了所以你被唤醒。\n你可以查看消息，或继续设置新的唤醒条件。`;
     }
     if (reason === 'replyCheck') {
-      return `${base}【回复检查】${key}\n原因：你刚刚发送过消息，现在回来检查是否有人回复。\n先看有没有人回。如果没人回，先别急着收尾：你刚说完话，还有观察窗口（默认 3 分钟），用 qq_wait_for_messages 再看一会儿，有人接话就继续。窗口过了确实没人说话，再判断收不收：不用硬补一句，也不用为了收尾去等 5 分钟沉睡前观察——还有想说的就回，没有就 qq_close_conversation 自然收尾（不是潜水，唤醒配置不变）。如果有人回你，先看【对话收尾判断】再决定接不接；需要确认对方是否说完，用 qq_wait_for_messages(purpose="reply")。`;
+      return `${base}【回复检查】${key}\n原因：你刚刚发送过消息，现在回来检查是否有人回复。\n先看有没有人回。如果没人回，先别急着收尾：你刚说完话，还有观察窗口（默认 3 分钟），用 qq_wait_for_messages 再看一会儿，有人接话就继续。窗口过了确实没人说话，再判断收不收：不用硬补一句，也不用为了收尾去等 12 秒沉睡前观察——还有想说的就回，没有就 qq_close_conversation 自然收尾（不是潜水，唤醒配置不变）。如果有人回你，先看【对话收尾判断】再决定接不接；需要确认对方是否说完，用 qq_wait_for_messages(purpose="reply")。`;
     }
     if (reason === 'proactiveCheck') {
       return `${base}【主动机会】${key}\n原因：群里已经安静了一段时间，这是一次你可以主动冒泡的机会。\n优先主动开个话题、追问上次没聊完的事、分享一个刚想到的想法；如果一时想不到，可以用 mcp__web-search-safe__web_search 搜一下当前热点/时事/网络热梗，再结合记忆里的群友兴趣挑一个自然角度。只要内容自然，就大胆开口；如果实在没话想说，再安静收尾（qq_mark_read 或 qq_set_wake_config）。`;
@@ -6944,7 +6734,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
   // 的消息不会补发；它们只存在 QQ 服务端。桥接启动或 QQ 账号重新上线时，对**已经在
   // 二代状态里、且完成过首次唤醒**的白名单会话各取最近 N 条，按 messageId + 时间水位
   // 去重后并入 unread（标 history=true）。只补历史、不重复走 handleIncoming，
-  // 所以不会触发鱼群/黑话/唤醒触发器的二次判定（唤醒由这里单独调度一次）。
+  // 所以不会触发鱼群/唤醒触发器的二次判定（唤醒由这里单独调度一次）。
   const HISTORY_CATCHUP_THROTTLE_MS = 10_000;
   const historyFetchErrorAt = new Map();
   // 按 action 记录「这个运行时没实现」：群历史可用但好友历史不可用时，不能一起关掉。
@@ -6978,40 +6768,29 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     const params = kind === 'private'
       ? { user_id: Number(id), count }
       : { group_id: Number(id), count };
-    const httpUrl = String(cfg.snowluma?.httpUrl || 'http://127.0.0.1:3000').replace(/\/+$/, '');
     try {
-      const res = await fetch(`${httpUrl}/${action}`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(cfg.snowluma?.accessToken ? { authorization: `Bearer ${cfg.snowluma.accessToken}` } : {})
-        },
-        body: JSON.stringify(params),
-        signal: AbortSignal.timeout(15000)
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok || body.status !== 'ok' || body.retcode !== 0) {
-        const wording = String(body.wording ?? body.message ?? '');
-        if (!historyApiUnsupported.has(action) && (res.status === 404 || res.status === 405
-          || /not\s*(support|implement)|unsupported|unknown action/i.test(wording))) {
-          historyApiUnsupported.add(action);
-          log(`⚠️ 当前 SnowLuma 未实现 ${action}，上线补历史已跳过该接口（不影响正常收消息）`);
-        } else if (!historyApiUnsupported.has(action)) {
-          // 断线重连风暴时同一个错误会反复出现；每个 action 最多 5 分钟报一次。
-          const now = Date.now();
-          if (now - (historyFetchErrorAt.get(action) || 0) > 300_000) {
-            historyFetchErrorAt.set(action, now);
-            log(`[history] ${action} ${kind}:${id} 失败：${wording || `HTTP ${res.status}`}`);
-          }
-        }
-        return null;
-      }
-      return Array.isArray(body.data?.messages) ? body.data.messages : [];
+      const data = await qqEngine.request(action, params, { timeoutMs: 15000 });
+      return Array.isArray(data?.messages) ? data.messages : [];
     } catch (error) {
-      const now = Date.now();
-      if (now - (historyFetchErrorAt.get(action) || 0) > 300_000) {
-        historyFetchErrorAt.set(action, now);
-        log(`[history] ${action} ${kind}:${id} 请求异常：${error?.message ?? error}`);
+      const httpStatus = error?.httpStatus;
+      const wording = String(error?.wording ?? error?.message ?? '');
+      if (!historyApiUnsupported.has(action) && (httpStatus === 404 || httpStatus === 405
+        || /not\s*(support|implement)|unsupported|unknown action/i.test(wording))) {
+        historyApiUnsupported.add(action);
+        log(`⚠️ 当前 SnowLuma 未实现 ${action}，上线补历史已跳过该接口（不影响正常收消息）`);
+      } else if (!historyApiUnsupported.has(action) && httpStatus !== undefined) {
+        // 断线重连风暴时同一个错误会反复出现；每个 action 最多 5 分钟报一次。
+        const now = Date.now();
+        if (now - (historyFetchErrorAt.get(action) || 0) > 300_000) {
+          historyFetchErrorAt.set(action, now);
+          log(`[history] ${action} ${kind}:${id} 失败：${error?.wording || `HTTP ${httpStatus}`}`);
+        }
+      } else if (!historyApiUnsupported.has(action)) {
+        const now = Date.now();
+        if (now - (historyFetchErrorAt.get(action) || 0) > 300_000) {
+          historyFetchErrorAt.set(action, now);
+          log(`[history] ${action} ${kind}:${id} 请求异常：${error?.message ?? error}`);
+        }
       }
       return null;
     }
@@ -7901,10 +7680,8 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
             const key = keyForSession(frame.sessionId);
             if (key && guardTurnEvent(frame.sessionId, key, frame.event)) continue;
             if (!key) {
-              // 黑话学习会话：只收集 turn，不发送 QQ，并唤醒等待中的学习任务。
-              // 判定会话（gateSessions）与学习会话共用同一套 collector/waiters：
-              // 它们都只收集 turn 文本、不发送 QQ，所以走同一个分支。
-              if (learnerSessions.has(frame.sessionId) || gateSessions.has(frame.sessionId)) {
+              // 判定会话（gateSessions）：只收集 turn 文本、不发送 QQ，并唤醒等待中的判定任务。
+              if (gateSessions.has(frame.sessionId)) {
                 // 与主 collector 同样的道理（issue #26 的补充）：**只有 turn/start 才建** collector。
                 // 迟到事件（session/end-seed、session/title、model/selection…）不会有 turn/end，
                 // 若在这里顺手建一个，它会永远留在 learnerCollectors 里并吞掉后续 turn 事件，
@@ -7927,12 +7704,11 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
                     } else {
                       const why = learnerEnded.reason?.error?.message
                         ?? learnerEnded.reason?.failure?.message
+                        ?? learnerEnded.reason?.message
                         ?? '';
-                      waiter.reject(new Error(`学习会话 turn 未正常完成：${learnerEnded.reason.kind}${why ? `（${String(why).slice(0, 200)}）` : ''}`));
+                      waiter.reject(new Error(`判定会话 turn 未正常完成：${learnerEnded.reason.kind}${why ? `（${String(why).slice(0, 200)}）` : ''}`));
                     }
                   }
-                  // 旧学习会话 turn 结束后从集合移除，避免残留
-                  if (frame.sessionId !== slangLearnerSessionId && !gateSessions.has(frame.sessionId)) learnerSessions.delete(frame.sessionId);
                 }
               }
               continue;
@@ -8240,7 +8016,10 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
                   }
                 }
               } else if (ended.reason.kind === 'error') {
-                const msg = ended.reason.error?.message ?? '未知错误';
+                const msg = ended.reason.error?.message
+                  ?? ended.reason.failure?.message
+                  ?? ended.reason.message
+                  ?? '未知错误';
                 const safeMsg = shouldAuditKey(key) && SENSITIVE_RE.test(msg) ? '（含敏感信息，已隐藏）' : msg.slice(0, 500);
                 // 以前这里只发 QQ、不写日志：出问题时 bridge.log 里什么都没有，排查只能靠猜（PR #24）。
                 log(`⚠️ agent 处理出错 (${key})：${safeMsg}`);
@@ -8294,26 +8073,6 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
                   }
                 }
               }
-            }
-          } else if ((frame.type === 'question/requested' || frame.type === 'approval/requested') && learnerSessions.has(frame.sessionId)) {
-            // 黑话学习会话不应向用户提问/请求审批；自动跳过，避免阻塞学习任务。
-            try {
-              if (frame.type === 'question/requested') {
-                await api.respond({
-                  clientId: frame.clientId,
-                  eventId: frame.eventId,
-                  outcome: { kind: 'result', value: { answers: frame.questions.map((q) => ({ id: q.id, selected: [], custom: '' })) } }
-                });
-              } else {
-                await api.respond({
-                  clientId: frame.clientId,
-                  eventId: frame.eventId,
-                  outcome: { kind: 'result', value: 'rejected' }
-                });
-              }
-              log('黑话学习会话自动跳过提问/审批');
-            } catch (error) {
-              log('自动响应学习会话提问/审批失败:', error?.message ?? error);
             }
           } else if (frame.type === 'question/requested') {
             const key = keyForSession(frame.sessionId);
@@ -8396,12 +8155,9 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     }
   }
 
-  // QQ 侧（SnowLuma OneBot WebSocket 客户端）
-  const bot = new SnowLumaWebSocketClient({
-    url: cfg.snowluma.wsUrl,
-    accessToken: cfg.snowluma.accessToken || undefined,
-    reconnect: true
-  });
+  // QQ 侧：legacy-snowluma 用 SnowLuma SDK 客户端；其它后端用 QQEngine 适配器。
+  // bot 已在启动闸门之后立即创建（见上方 createQQBot 调用）；这里只挂事件与连接。
+  const qqBackendLabel = qqEngine.backend === 'legacy-snowluma' ? 'SnowLuma' : `QQ 后端(${qqEngine.backend})`;
 
   bot.onPrivateMessage(async (event) => {
     // 统一按字符串比较：网关可能把 id 序列化成 number/string 混用，
@@ -8416,6 +8172,156 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
   });
   bot.onNotice('notify', async (event) => {
     try { await handlePokeNotice(event); } catch (error) { log('处理拍一拍事件出错:', error?.message ?? error); }
+  });
+
+  // ── 主页面仪表盘：QQ 群通知采集（禁言/解除、踢人/退群、管理员/入群变更）──────────
+  // 与消息主链路解耦：事件到来先同步写一条带 id 的通知（state/dashboard-notices.json，
+  // 最多 200 条，原子写），群名/昵称随后在后台取回并按 id 回填；采集失败只记日志。
+  const DASHBOARD_NOTICES_FILE = path.join(STATE_DIR, 'dashboard-notices.json');
+  const DASHBOARD_NOTICES_MAX = 200;
+
+  function readDashboardNotices() {
+    try {
+      const raw = readJsonSafe(DASHBOARD_NOTICES_FILE, []);
+      if (Array.isArray(raw)) return raw;
+      if (raw && Array.isArray(raw.items)) return raw.items;
+    } catch { /* ignore */ }
+    return [];
+  }
+
+  function writeDashboardNotices(items) {
+    try {
+      atomicWriteJson(DASHBOARD_NOTICES_FILE, { items: items.slice(-DASHBOARD_NOTICES_MAX), updatedAt: Date.now() });
+    } catch (error) {
+      log('写仪表盘通知失败:', error?.message ?? error);
+    }
+  }
+
+  function dashboardNoticeText(n) {
+    const g = n.groupName ? `「${n.groupName}」` : `群 ${n.groupId}`;
+    const who = n.name || `用户 ${n.userId || '?'}`;
+    const op = n.operatorName || `管理员 ${n.operatorId || '?'}`;
+    switch (n.type) {
+      case 'mute': {
+        const dur = Number(n.durationSec);
+        let extra = '';
+        if (Number.isFinite(dur) && dur > 0) {
+          if (dur >= 3600) extra = `（${Math.round(dur / 360) / 10} 小时）`;
+          else if (dur >= 60) extra = `（${Math.round(dur / 6) / 10} 分钟）`;
+          else extra = `（${dur} 秒）`;
+        }
+        return `${op} 在${g}禁言了 ${who}${extra}`;
+      }
+      case 'unmute': return `${op} 在${g}解除了 ${who} 的禁言`;
+      case 'kick': return `${op} 将 ${who} 移出了${g}`;
+      case 'leave': return `${who} 退出了${g}`;
+      case 'admin_set': return `${who} 在${g}被设为管理员`;
+      case 'admin_unset': return `${who} 在${g}被取消了管理员`;
+      case 'join': return `${who} 加入了${g}`;
+      default: return n.text || '';
+    }
+  }
+
+  function recordDashboardNotice(partial) {
+    const notice = {
+      id: crypto.randomUUID(),
+      type: String(partial?.type ?? ''),
+      groupId: String(partial?.groupId ?? ''),
+      groupName: '',
+      userId: String(partial?.userId ?? ''),
+      name: '',
+      operatorId: String(partial?.operatorId ?? ''),
+      operatorName: '',
+      time: Date.now(),
+      text: '',
+    };
+    if (partial?.durationSec !== undefined) notice.durationSec = partial.durationSec;
+    notice.text = dashboardNoticeText(notice);
+    const items = readDashboardNotices();
+    items.push(notice);
+    writeDashboardNotices(items);
+    // 后台补全群名与昵称，按 id 回填（不阻塞事件处理；失败保持原始 id，前端仍能显示）。
+    void (async () => {
+      try {
+        const gid = notice.groupId;
+        if (!gid) return;
+        let groupName = '';
+        let userName = '';
+        let operatorName = '';
+        try { const meta = await ensureGroupMeta(gid); groupName = String(meta?.name ?? '').trim(); } catch { /* ignore */ }
+        try { if (notice.userId) userName = String(await resolveGroupMemberName(gid, notice.userId) || '').trim(); } catch { /* ignore */ }
+        if (notice.operatorId && notice.operatorId === notice.userId) {
+          operatorName = userName;
+        } else if (notice.operatorId) {
+          try { operatorName = String(await resolveGroupMemberName(gid, notice.operatorId) || '').trim(); } catch { /* ignore */ }
+        }
+        if (String(notice.userId) === String(selfUserId)) userName = userName || selfDisplayName || '';
+        if (String(notice.operatorId) === String(selfUserId)) operatorName = operatorName || selfDisplayName || '';
+        if (!groupName && !userName && !operatorName) return;
+        const latest = readDashboardNotices();
+        const target = latest.find((x) => x && x.id === notice.id);
+        if (!target) return;
+        if (groupName) target.groupName = groupName;
+        if (userName) target.name = userName;
+        if (operatorName) target.operatorName = operatorName;
+        target.text = dashboardNoticeText(target);
+        writeDashboardNotices(latest);
+      } catch (error) {
+        log('补全仪表盘通知名字失败:', error?.message ?? error);
+      }
+    })();
+  }
+
+  bot.onNotice('group_ban', (event) => {
+    try {
+      const sub = String(event?.sub_type ?? '');
+      const type = sub === 'ban' ? 'mute' : (sub === 'lift_ban' ? 'unmute' : null);
+      if (!type) return;
+      const duration = Number(event?.duration);
+      recordDashboardNotice({
+        type,
+        groupId: String(event?.group_id ?? ''),
+        userId: String(event?.user_id ?? ''),
+        operatorId: String(event?.operator_id ?? ''),
+        ...(type === 'mute' && Number.isFinite(duration) && duration >= 0 ? { durationSec: duration } : {}),
+      });
+    } catch (error) { log('采集禁言通知失败:', error?.message ?? error); }
+  });
+  bot.onNotice('group_decrease', (event) => {
+    try {
+      const sub = String(event?.sub_type ?? '');
+      const type = sub === 'leave' ? 'leave' : ((sub === 'kick' || sub === 'kick_me') ? 'kick' : null);
+      if (!type) return;
+      recordDashboardNotice({
+        type,
+        groupId: String(event?.group_id ?? ''),
+        userId: String(event?.user_id ?? ''),
+        operatorId: type === 'kick' ? String(event?.operator_id ?? '') : '',
+      });
+    } catch (error) { log('采集退群/踢人通知失败:', error?.message ?? error); }
+  });
+  bot.onNotice('group_admin', (event) => {
+    try {
+      const sub = String(event?.sub_type ?? '');
+      const type = sub === 'set' ? 'admin_set' : (sub === 'unset' ? 'admin_unset' : null);
+      if (!type) return;
+      recordDashboardNotice({
+        type,
+        groupId: String(event?.group_id ?? ''),
+        userId: String(event?.user_id ?? ''),
+        operatorId: String(event?.operator_id ?? ''),
+      });
+    } catch (error) { log('采集管理员变更通知失败:', error?.message ?? error); }
+  });
+  bot.onNotice('group_increase', (event) => {
+    try {
+      recordDashboardNotice({
+        type: 'join',
+        groupId: String(event?.group_id ?? ''),
+        userId: String(event?.user_id ?? ''),
+        operatorId: String(event?.operator_id ?? ''),
+      });
+    } catch (error) { log('采集入群通知失败:', error?.message ?? error); }
   });
 
   // ── 上游健康：任何事件包都算「SnowLuma 还活着」，心跳还额外带接收链路健康度 ──
@@ -8466,7 +8372,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     // 用实际连接地址（自愈后可能与 config 里的初值不同，别打印过期的那个）
     const connectedUrl = bot.url ?? cfg.snowluma.wsUrl;
     snowlumaHealth.connected = true;
-    log(`SnowLuma 已连接：${connectedUrl}`);
+    log(`${qqBackendLabel} 已连接：${connectedUrl}`);
     notifySendChannelUp();
     // 「已连接」只说明与 SnowLuma 的 WebSocket 通了，**不说明 QQ 侧收得到消息** ——
     // 这个区别见 startSnowlumaWatch 的说明。这里顺手把上游健康快照刷一次。
@@ -8493,7 +8399,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     });
     // 连接成功后顺手确认一下 token 是否已跟当前账号对齐；不一致就写回 config.json，
     // 让 MCP 工具（另一个进程）也能拿到正确的 token。
-    void syncTokenToFile();
+    if (qqEngine.backend === 'legacy-snowluma') void syncTokenToFile();
   });
 
   /**
@@ -8546,6 +8452,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     const previousWsUrl = cfg.snowluma.wsUrl;
     cfg.snowluma.wsUrl = wsUrl;
     try {
+      const { persistSnowLumaEndpoint } = await loadSnowlumaConn();
       const w = persistSnowLumaEndpoint(path.join(ROOT, 'config.json'), {
         accessToken: httpToken,
         ...(followEndpoint ? { wsUrl, httpUrl: r.baseUrl } : {})
@@ -8567,6 +8474,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
   /** 只写文件、不动物件（连接已成功时用）。 */
   async function syncTokenToFile() {
     try {
+      const { persistToken } = await loadSnowlumaConn();
       const r = persistToken(path.join(ROOT, 'config.json'), cfg.snowluma.accessToken ?? '');
       // 只记「已写回」，不打印 token 片段：日志会被贴进 issue / 截图，
       // 前 4 个字符同样是凭据的一部分（CWE-532，见 PR #13）。
@@ -8604,10 +8512,13 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
 
   let tokenHealAt = 0;
   async function healTokenIfStale(reason) {
+    // token 自愈只对 SnowLuma（HTTP/WS 两套 token）有意义；外部 OneBot / mock 不碰。
+    if (qqEngine.backend !== 'legacy-snowluma') return;
     const now = Date.now();
     if (now - tokenHealAt < 10000) return;   // 节流：close 事件会连续触发
     tokenHealAt = now;
     try {
+      const { discoverSnowLumaConnection } = await loadSnowlumaConn();
       const r = await discoverSnowLumaConnection({ cfg, timeoutMs: 4000 });
       if (!r.ok) {
         log(`⚠️ token 自愈失败（${reason}）：${r.error}`);
@@ -8622,7 +8533,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
 
   bot.on('close', (info) => {
     snowlumaHealth.connected = false;
-    log(`SnowLuma 连接断开（code=${info?.code ?? '?'}），重连中…`);
+    log(`${qqBackendLabel} 连接断开（code=${info?.code ?? '?'}），重连中…`);
     // 1006 在每次启动/短暂抖动都会出现，重连通常几百毫秒；先给 15 秒观察窗口，
     // 窗口内重连成功就不记 L2、不弹窗（2026-10-31：用户明明连着却收到“通道断开”）。
     snowlumaHealth.downReason = `SnowLuma 连接断开（code=${info?.code ?? '?'}）`;
@@ -8643,7 +8554,7 @@ function buildWakePromptV2(key, reason, { firstWake = false } = {}) {
     // 于是挂在 close 上的 token 自愈永远不会触发 —— 表现为「桥接活着但收发全废」，
     // 用户只能靠手工改 token 绕过去（issue #19）。这里同样尝试一次（内部有 10s 节流）。
     const detail = describeError(error);
-    log(`SnowLuma 错误：${detail || '(无详情)'}`);
+    log(`${qqBackendLabel} 错误：${detail || '(无详情)'}`);
     void healTokenIfStale(`error ${detail}`.trim().slice(0, 200));
   });
 

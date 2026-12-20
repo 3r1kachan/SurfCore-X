@@ -1,0 +1,36 @@
+{
+  "description": "Synthetic protobuf wire vectors for the Native QQ codec (no QQ field numbers).",
+  "golden": {
+    "value": {
+      "a": 150,
+      "b": "testing",
+      "c": { "v": 150 },
+      "vals": [3, 270, 86942],
+      "fx": 305419896,
+      "z": -1,
+      "ok": true,
+      "big": "18446744073709551615"
+    },
+    "hex": "089601120774657374696e671a030896012206038e029ea7052d785634123001380140ffffffffffffffffff01"
+  },
+  "zigzag": [
+    { "value": 0, "sint32": "0", "sint64": "0" },
+    { "value": -1, "sint32": "1", "sint64": "1" },
+    { "value": 1, "sint32": "2", "sint64": "2" },
+    { "value": -2, "sint32": "3", "sint64": "3" },
+    { "value": 2147483647, "sint32": "4294967294", "sint64": "4294967294" },
+    { "value": -2147483648, "sint32": "4294967295", "sint64": "4294967295" },
+    { "value": "9223372036854775807", "sint64": "18446744073709551614" },
+    { "value": "-9223372036854775808", "sint64": "18446744073709551615" }
+  ],
+  "unknown_field_prefix": "980605",
+  "malformed": {
+    "truncated_varint": "0880",
+    "truncated_length_delimited": "120561",
+    "varint_overflow": "08ffffffffffffffffff7f",
+    "length_exceeds_buffer": "1205",
+    "wire_type_mismatch": "0d01020304",
+    "packed_truncated": "2206038e",
+    "packed_wire_mismatch": "2501000000"
+  }
+}

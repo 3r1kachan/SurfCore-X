@@ -232,6 +232,28 @@ window.__ModuleLoader__.load({
 .qbw-budget-note .qbw-hint{max-width:760px;line-height:18px}
 .qbw-budget-note .qbw-btn{flex:0 0 auto}
 @media(max-width:860px){.qbw-budget-grid{grid-template-columns:1fr}.qbw-budget-meters{grid-template-columns:1fr}}
+/* ── 动态视觉交互（2026-12-19）：入场 / 过渡 / 悬停反馈 ──────────── */
+.qbw-app{animation:qbw-view-in .3s cubic-bezier(.22,.8,.3,1) backwards}
+@keyframes qbw-view-in{from{opacity:0}to{opacity:1}}
+.qbw-card,.qbw-item,.qbw-rec,.qbw-btn,.qbw-tab,.qbw-input,.qbw-select,.qbw-textarea,.qbw-chip,.qbw-group-toggle,.qbw-budget-summary,.qbw-admin,.qbw-alias{transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease,transform .18s cubic-bezier(.22,.8,.3,1)}
+.qbw-btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 5px 14px rgba(0,0,0,.22)}
+.qbw-btn:active:not(:disabled){transform:translateY(0) scale(.97)}
+.qbw-card:hover,.qbw-item:hover,.qbw-rec:hover{border-color:rgba(110,168,254,.4)}
+.qbw-card:hover{box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.qbw-input:hover,.qbw-select:hover,.qbw-textarea:hover{border-color:rgba(110,168,254,.4)}
+.qbw-tab.on{box-shadow:inset 0 -2px 0 rgba(110,168,254,.35)}
+.qbw-chip:hover{transform:translateY(-1px)}
+.qbw-chip:active{transform:scale(.96)}
+.qbw-dot.ok i{animation:qbw-breathe 2.4s ease-in-out infinite}
+@keyframes qbw-breathe{0%,100%{box-shadow:0 0 0 0 rgba(47,191,113,.5)}50%{box-shadow:0 0 0 4px rgba(47,191,113,0)}}
+.qbw-meter>i,.qbw-progress>i{transition:width .4s cubic-bezier(.22,.8,.3,1),background-color .25s ease}
+.qbw-modal-backdrop{animation:qbw-fade-in .2s ease backwards;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.qbw-modal{animation:qbw-modal-in .28s cubic-bezier(.22,.8,.3,1) backwards}
+@keyframes qbw-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes qbw-modal-in{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .qbw-app,.qbw-dot.ok i,.qbw-btn,.qbw-card,.qbw-item,.qbw-rec,.qbw-tab,.qbw-input,.qbw-select,.qbw-textarea,.qbw-chip,.qbw-modal,.qbw-modal-backdrop,.qbw-meter>i,.qbw-progress>i,.qbw-group-toggle,.qbw-budget-summary,.qbw-admin,.qbw-alias{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
 `;
 
     // ── 基础工具 ────────────────────────────────────────────────────────────
@@ -568,7 +590,7 @@ window.__ModuleLoader__.load({
           h("label", { className: "qbw-admin-field" },
             h("span", null, "管理员 QQ"),
             h("input", {
-              className: "qbw-input", inputMode: "numeric", placeholder: "例如 1000100001",
+              className: "qbw-input", inputMode: "numeric", placeholder: "例如 3287064288",
               value: value.qq ?? "",
               onChange: (e) => set("qq", digits(e.target.value)),
             }),
@@ -576,7 +598,7 @@ window.__ModuleLoader__.load({
           h("label", { className: "qbw-admin-field" },
             h("span", null, "管理员 B站 UID（mid）"),
             h("input", {
-              className: "qbw-input", inputMode: "numeric", placeholder: "例如 1000100011",
+              className: "qbw-input", inputMode: "numeric", placeholder: "例如 37634003",
               value: value.biliMid ?? "",
               onChange: (e) => set("biliMid", digits(e.target.value)),
             }),
@@ -944,7 +966,17 @@ function configFieldSchema(pathStr) {
         // 和 B站 owner.mid 一起保存，避免两个入口各改一边。
         F("agentPreset", "一代 preset", "默认 qq-chat"),
         F("workspaceTitle", "工作区名称", "QQ 会话在 DSH 里的归组名"),
-F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { browse: "dir" }),
+        F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { browse: "dir" }),
+      ]},
+      { group: "独立模式 · AI 模型", note: "不接 DSH 也能回消息：直连 OpenAI 兼容接口（DeepSeek 官方 / 自建网关都行）。桌面版强制走独立模式；DSH 插件模式打开「启用独立模式」也会改走这里。改完保存并重启 QQ 桥接生效", fields: [
+        F("agent.enabled", "启用独立模式", "不连 DSH，桥接自己调模型 API", "switch"),
+        F("agent.baseUrl", "API 地址", "例如 https://api.deepseek.com（没有 /chat/completions 时自动补）"),
+        F("agent.chatUrl", "Chat 完整地址（可选）", "留空按 baseUrl 推导；你的网关路径特殊时再填", "text", { wide: true }),
+        F("agent.apiKey", "API Key", "也可不填，用下面的环境变量", "password"),
+        F("agent.apiKeyEnv", "API Key 环境变量名", "默认 DEEPSEEK_API_KEY"),
+        F("agent.provider", "提供方（可选）", "仅记录 / 回落到 dsh.provider"),
+        F("agent.model", "模型", "留空 → dsh.model → deepseek-chat"),
+        F("agent.reasoningEffort", "思考强度（可选）", "留空不发送该参数；low / medium / high / max"),
       ]},
       { group: "SnowLuma", note: "OneBot 网关；「一键启动」只在你点击时打开本机已安装的 SnowLuma 窗口，不安装、不部署、不代扫码", fields: [
         F("snowluma.wsUrl", "OneBot WebSocket", "例如 ws://127.0.0.1:3001"),
@@ -956,6 +988,15 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
         F("snowluma.launcherPath", "SnowLuma 安装目录", "解压出来的根目录（里面有 app）；例如 D:/Tools/SnowLuma2", "text", { browse: "dir" }),
         F("snowluma.launchScript", "启动脚本（可选）", "留空自动找 安装目录\\app\\launcher.bat", "text", { wide: true }),
         F("snowluma.homeDir", "SnowLuma home（app 目录）", "内含 config 的那个目录，一般是 安装目录 下的 app；填错会导致「检测不到」", "text", { browse: "dir" }),
+      ]},
+      { group: "QQ 协议后端（QQEngine）", note: "不装 SnowLuma 也能接其它 OneBot v11 后端：legacy-snowluma = 沿用上面的 SnowLuma 直连（默认，行为不变）；external-onebot = 自动发现/拉起本机已安装的 OneBot 后端；mock = 测试用（不发真消息）。改完保存并重启 QQ 桥接生效", fields: [
+        F("qq.backend", "QQ 后端", "legacy-snowluma / external-onebot / mock", "select", { options: [["legacy-snowluma", "SnowLuma 直连（默认）"], ["external-onebot", "外部 OneBot 后端"], ["mock", "Mock（测试）"]] }),
+        F("qq.homeDir", "已安装后端目录（可选）", "例如 D:/SnowLuma；留空自动探测常见位置", "text", { browse: "dir" }),
+        F("qq.httpUrl", "后端 OneBot HTTP（可选）", "留空用发现到的端点；例如 http://127.0.0.1:3000"),
+        F("qq.wsUrl", "后端 OneBot WS（可选）", "留空用发现到的端点；例如 ws://127.0.0.1:3001"),
+        F("qq.accessToken", "后端 accessToken（可选）", "留空用发现到的 token", "password"),
+        F("qq.uin", "指定 QQ 账号（可选）", "多账号时指定 onebot_<QQ>.json", "text"),
+        F("qq.autoStart", "自动拉起已安装后端", "默认关；开启后桥接启动时会拉起本机已装的 OneBot 后端（不下载、不复制；仍需你登录/扫码）", "switch"),
       ]},
       { group: "控制台", note: "桥接本地控制台", fields: [
         F("consolePort", "控制台端口", "默认 3100", "number", { min: 1024, max: 65535 }),
@@ -1043,7 +1084,7 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
       { group: "二代 · 唤醒与潜水", note: "qq_set_wake_config 的边界", fields: [
         F("socialV2.wake.defaultMode", "默认状态", "diving / active", "select", { options: [["diving", "潜水"], ["active", "活跃"]] }),
         F("socialV2.wake.preSleepWaitEnabled", "沉睡前必须观察", "", "switch"),
-        F("socialV2.wake.preSleepWaitMs", "沉睡前观察时长（ms）", "默认 300000", "number", { min: 10000 }),
+        F("socialV2.wake.preSleepWaitMs", "沉睡前观察时长（ms）", "默认 12000（12 秒）", "number", { min: 10000 }),
         F("socialV2.wake.recommendedDefaultInfinite", "推荐无限期潜水", "", "switch"),
         F("socialV2.wake.sleepMinMs", "潜水最短（ms）", "", "number"),
         F("socialV2.wake.sleepMaxMs", "潜水最长（ms；0=无限）", "", "number"),
@@ -1134,16 +1175,6 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
         F("chat.proactive.minIntervalMs", "最小间隔（ms）", "", "number"),
         F("chat.proactive.minMessages", "最少消息数", "", "number", { min: 1 }),
       ]},
-      { group: "黑话学习", fields: [
-        F("slang.enabled", "启用黑话学习", "", "switch"),
-        F("slang.extractMinMessages", "触发提取的最少消息", "", "number", { min: 1 }),
-        F("slang.extractCooldownMs", "提取冷却（ms）", "", "number"),
-        F("slang.inferenceThresholds", "推断阈值", "逗号分隔，例如 2，4，8", "list"),
-        F("slang.injectMax", "每条注入上限", "", "number", { min: 0 }),
-        F("slang.learnerPreset", "学习用 preset", ""),
-        F("slang.workspaceTitle", "学习工作区名称", ""),
-        F("slang.autoResearch", "自动联网研究", "", "switch"),
-      ]},
       { group: "联网搜索", fields: [
         F("webSearch.provider", "搜索后端", "auto / deepseek / bing", "select", { options: [["auto", "auto"], ["deepseek", "deepseek"], ["bing", "bing"]] }),
         F("webSearch.apiKeyEnv", "凭据环境变量", "默认 DEEPSEEK_API_KEY"),
@@ -1162,7 +1193,7 @@ F("sessionCwd", "会话工作目录", "留空用 surfcore 根目录", "text", { 
       sendGroup: "发群消息", sendPrivate: "发私聊", reply: "引用回复", sendBurst: "分条发送",
       sendMessage: "统一发送", waitMessages: "等消息", feedback: "反馈", getMyRecent: "看我最近",
       getMessageDetail: "消息详情", getActiveMembers: "活跃成员", setWakeConfig: "设置唤醒",
-      markRead: "标记已读", closeConversation: "对话收尾", memory: "轻量记忆", slangQuery: "查黑话", slangSubmit: "提交黑话",      getImages: "看图", getForwardMsg: "看合并转发", sendPoke: "拍一拍", listStickers: "表情列表",
+      markRead: "标记已读", closeConversation: "对话收尾", memory: "轻量记忆", getImages: "看图", getForwardMsg: "看合并转发", sendPoke: "拍一拍", listStickers: "表情列表",
       getStickerImage: "表情图片", sendSticker: "发表情", setStickerRemark: "改表情备注",
       stickerNote: "表情笔记", collectSticker: "收藏表情", getSelfImage: "看自己形象", sendVoice: "发语音",
     };
@@ -1747,7 +1778,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
       };
       const runLaunch = async (mode) => {
         const ids = mode === "stop"
-          ? ["qq", "bili", "pet", "voice"]
+          ? ["qq", "bili", "voice"]
           : Object.entries(launchSel).filter(([, on]) => on).map(([id]) => id);
         if (!ids.length) { toast("✗ 至少勾选一项"); return; }
         setBusy(mode === "stop" ? "launch-stop" : "launch-start");
@@ -1858,7 +1889,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
                 checked: unified?.bridge?.startupNotify !== false,
                 onChange: (e) => setUnified(["bridge", "startupNotify"], e.target.checked),
               })),
-            h("div", { className: "qbw-hint" }, "一键启动会按勾选项启动，已在跑的不重复启动；QQ 会按需打开已安装的 SnowLuma（仍需扫码）。一键停止只停 SurfCore-X 托管的 QQ 桥接、B站生物钟、桌宠和语音包，不会关闭 SnowLuma 本体。人格卡在「角色」页维护。")),
+            h("div", { className: "qbw-hint" }, "一键启动会按勾选项启动，已在跑的不重复启动；QQ 会按需打开已安装的 SnowLuma（仍需扫码）。一键停止只停 SurfCore-X 托管的 QQ 桥接、B站生物钟和语音包，不会关闭 SnowLuma 本体。人格卡在「角色」页维护。")),
           h("div", { className: "qbw-card" },
             h("h4", null, "更新 ", (() => {
               const rows = updates.results ?? [];
@@ -1986,6 +2017,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
                   : (updates.lastApply?.deterministic
                     ? h(Btn, { onClick: () => window.open("https://github.com/Mieksido/surfcore/releases/latest", "_blank", "noopener") },
                       "此版本无法自动更新：手动下载")
+
                     : null),
               h(Btn, { kind: "qbw-btn2", onClick: () => setUpdateOpen(true), disabled: !(updates.results ?? []).length }, "查看详情"))),
           h("div", { style: { marginTop: "8px", paddingTop: "8px", borderTop: "1px solid rgba(127,127,127,.18)" } },
@@ -2201,8 +2233,8 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
       const doRun = async () => {
         const toPet = false; // 桌宠已移除（2026-12-11），载体固定 QQ
         const ok = confirm(toPet
-          ? "现在就让示例账号在桌宠气泡里主动搭话一次？\n\n会真的生成一句话（算一次模型回合）；语音载体还会合成语音。"
-          : "现在就让示例账号按「目的机制」主动私聊你一次？\n\n这会真的发 QQ 消息（不占每日分享/评论额度，但会算一次模型回合）。");
+          ? "现在就让小肥鱼在桌宠气泡里主动搭话一次？\n\n会真的生成一句话（算一次模型回合）；语音载体还会合成语音。"
+          : "现在就让小肥鱼按「目的机制」主动私聊你一次？\n\n这会真的发 QQ 消息（不占每日分享/评论额度，但会算一次模型回合）。");
         if (!ok) return;
         setBusy("purpose-run");
         setMsg("");
@@ -2357,7 +2389,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
           minutesRow("失败后多久重试（分钟）", "retryMs", 15, "投递失败 / 回合报错", { min: 1, max: 360 }),
           numberRow("最多重试几次", "maxAttempts", 3, "连续失败后回到正常间隔", { min: 1, max: 10 }),
           numberRow("提示词硬上限（字符）", "promptMaxChars", 16000, "超出会截中间、保留头尾指令", { min: 4000, max: 30000, step: 1000 }),
-          textRow("找哪个 QQ（留空 = ownerQQ）", "ownerUin", "", "必须同时在 allow.private，且与示例账号互为好友", "1000100001")),
+          textRow("找哪个 QQ（留空 = ownerQQ）", "ownerUin", "", "必须同时在 allow.private，且与小肥鱼互为好友", "3287064288")),
 
         h("div", { className: "qbw-actions", style: { borderTop: "none", marginTop: "8px", paddingTop: "0", flexWrap: "wrap" } },
           h(Btn, { kind: "qbw-btn2", onClick: doPreview, disabled: !!busy }, busy === "purpose-preview" ? "生成中…" : "预览这一轮（不发）"),
@@ -2383,7 +2415,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
         h("div", { className: "qbw-infobox" },
           "「目的」现在是一个独立栏目：管她什么时候主动找你、想说什么；载体固定 QQ（桌宠已移除）。",
           "主动搭话都走 QQ：私聊直接发你，群里按群策略来。"),
-        h("div", { className: "qbw-hint" }, "载体：QQ（桌宠已移除，陪伴能力改在 QQ 侧；设置页「陪伴」页可试一句）"),
+        h("div", { className: "qbw-hint" }, "载体：QQ（桌宠已移除，陪伴能力改在 QQ 侧；可在顶部「人格」页的「角色」「目的」里调整）"),
         h(PurposeCard, { cfg: qq, set: setQq, busy, setBusy, toast, carrier: qq?.purpose?.carrier }));
     }
 
@@ -2569,8 +2601,8 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             h("h4", null, "QQ 早安问候"),
             h("p", null, "每天固定时间给指定 QQ 发一句早安；只在 DSH 在线时发，换着花样，不 @ 人。"),
             h("p", { className: "qbw-hint" },
-              "⚠️ 示例账号需要和早安对象「互为 QQ 好友」：QQ 对陌生人/单向好友的私聊会直接拒绝（result=16「请先添加对方为好友」）。",
-              "桥接发之前会先查示例账号这边的好友列表并提示；请确保对方也加了示例账号，别只单向添加。",
+              "⚠️ 小肥鱼需要和早安对象「互为 QQ 好友」：QQ 对陌生人/单向好友的私聊会直接拒绝（result=16「请先添加对方为好友」）。",
+              "桥接发之前会先查小肥鱼这边的好友列表并提示；请确保对方也加了小肥鱼，别只单向添加。",
               "08:00 没发出去时会在 3 小时内补发，DSH 掉线则每 10 分钟重试；试发失败会直接显示原因。"),
             h(Field, {
               f: { path: ["greetings", "enabled"], label: "启用早安问候", kind: "switch" },
@@ -2583,7 +2615,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
               onChange: (v) => set(["greetings", "morning", "time"], v),
             }),
             h(Field, {
-              f: { path: ["greetings", "morning", "uin"], label: "要问候的 QQ", hint: "必须是 allow.private 里的 QQ，且与示例账号「互为好友」", kind: "text" },
+              f: { path: ["greetings", "morning", "uin"], label: "要问候的 QQ", hint: "必须是 allow.private 里的 QQ，且与小肥鱼「互为好友」", kind: "text" },
               value: getPath(cfg, ["greetings", "morning", "uin"]),
               onChange: (v) => set(["greetings", "morning", "uin"], v),
             }),
@@ -2978,7 +3010,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         onClose?.();
       };
 
-      const title = target === "fish" ? "扫码绑定示例账号的 B站 账号" : "扫码登录主人的 B站 账号";
+      const title = target === "fish" ? "扫码绑定小肥鱼的 B站 账号" : "扫码登录主人的 B站 账号";
       const live = state.phase === "waiting" || state.phase === "scanned";
       return h("div", { className: "qbw-modal-backdrop", onClick: (e) => { if (e.target === e.currentTarget) close(); } },
         h("div", { className: "qbw-modal", style: { maxWidth: "430px" } },
@@ -2995,10 +3027,10 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
               target === "owner"
                 ? "只保存 cookie 用来读取偏好；不会用主人号发评论/动态。"
                 : "绑定后她会用这个号看视频、评论、发动态。"),
-            state.expected?.mid ? h("p", { className: "qbw-hint", style: { textAlign: "center" } }, `期望账号：${state.expected.name || (target === "fish" ? "示例账号" : "主人")}（${state.expected.mid}）；扫错号会被拒绝。`) : null,
+            state.expected?.mid ? h("p", { className: "qbw-hint", style: { textAlign: "center" } }, `期望账号：${state.expected.name || (target === "fish" ? "小肥鱼" : "主人")}（${state.expected.mid}）；扫错号会被拒绝。`) : null,
             target === "fish" ? h("label", { className: "qbw-hint", style: { display: "flex", gap: "6px", alignItems: "center", justifyContent: "center", marginTop: "8px" } },
               h("input", { type: "checkbox", checked: allowSameAsOwner, onChange: (e) => setAllowSameAsOwner(e.target.checked) }),
-              "我只有一个 B站 号（主人=示例账号），允许用主人号当示例账号") : null) : null,
+              "我只有一个 B站 号（主人=小肥鱼），允许用主人号当小肥鱼") : null) : null,
           state.phase === "confirmed" ? h("div", null,
             h("p", { style: { textAlign: "center", fontSize: "15px", color: "#67c23a", fontWeight: 600 } }, "✅ 登录成功"),
             h("p", { style: { textAlign: "center" } },
@@ -3033,7 +3065,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     }
 
     // ── 口味权重 / 一键抓取 ─────────────────────────────────────────────────
-    // 用户反馈（2026-10-23）：示例账号总盯着一两个偏好，而且新用户不知道「爱看」填什么。
+    // 用户反馈（2026-10-23）：小肥鱼总盯着一两个偏好，而且新用户不知道「爱看」填什么。
     // 这个组件做两件事：① 每个偏好一个 0~5 的权重；② 从用户自己的 B站 数据里抓候选词，
     // 勾选后填进「爱看」（不自动保存，仍走底部「保存」）。
     function TasteEditor({ cfg, set, toast }) {
@@ -3161,19 +3193,19 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           h(Btn, { kind: "qbw-btn2", onClick: addWord, disabled: !newWord.trim() }, "+ 加到爱看"),
           h("select", { className: "qbw-select", value: target, onChange: (e) => setTarget(e.target.value), title: "抓谁的口味" },
             h("option", { value: "owner" }, "抓取主人"),
-            h("option", { value: "fish" }, "抓取示例账号"),
+            h("option", { value: "fish" }, "抓取小肥鱼"),
             h("option", { value: "both" }, "两者都抓")),
           h(Btn, { onClick: runScan, disabled: scanning }, scanning ? "抓取中…" : "一键抓取我的偏好")),
         accounts ? h("div", { className: "qbw-hint", style: { marginTop: "4px" } },
           "主人账号：", accounts.owner?.configured ? `${accounts.owner.name || "（未取到昵称）"}（${accounts.owner.mid}）已扫码登录` : "未登录（点抓取会弹二维码）",
-          " · 示例账号：", accounts.fish?.configured ? `${accounts.fish.name || "（未取到昵称）"}（${accounts.fish.mid}）已绑定` : "未绑定（B站 页可扫码）") : null,
+          " · 小肥鱼：", accounts.fish?.configured ? `${accounts.fish.name || "（未取到昵称）"}（${accounts.fish.mid}）已绑定` : "未绑定（B站 页可扫码）") : null,
         h("div", { className: "qbw-hint", style: { marginTop: "4px" } },
           "抓取是只读的：读当前选中账号的观看历史 / 收藏夹 + 本地观看记录；不读浏览器登录的账号、不读 QQ 聊天、不点赞、不改账号。",
           "抓主人需要先用主人的 B站 App 扫二维码；扫错号会被拒绝。"),
         scanErr ? h("div", { className: "qbw-err", style: { marginTop: "6px" } }, `✗ ${scanErr}`) : null,
         scan ? h("div", { style: { marginTop: "8px" } },
           (scan.accounts ?? []).length ? h("div", { className: "qbw-hint" },
-            `抓取账号：${(scan.accounts ?? []).map((item) => `${item.role === "owner" ? "主人" : "示例账号"} ${item.name || item.mid}（${item.mid}）`).join(" · ")}`) : null,
+            `抓取账号：${(scan.accounts ?? []).map((item) => `${item.role === "owner" ? "主人" : "小肥鱼"} ${item.name || item.mid}（${item.mid}）`).join(" · ")}`) : null,
           h("div", { className: "qbw-hint" }, `来源：${(scan.sources ?? []).map((item) => `${item.ok ? "✓" : "✗"} ${item.name}${item.items != null ? `（${item.items}）` : ""}${item.error ? ` ${item.error}` : ""}`).join(" · ")}`),
           candidates.length ? h("div", { className: "qbw-chips" }, candidates.map((item) => {
             const already = exists(item.keyword);
@@ -3213,7 +3245,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         try {
           const r = await api("/bili/account/verify", { method: "POST", body: { target } });
           setAccountCheck((s) => ({ ...s, [target]: r }));
-          if (r.ok) toast(`✓ ${target === "owner" ? "主人" : "示例账号"} 登录有效：${r.account?.name}（${r.account?.mid}）`);
+          if (r.ok) toast(`✓ ${target === "owner" ? "主人" : "小肥鱼"} 登录有效：${r.account?.name}（${r.account?.mid}）`);
           else toast(`✗ 核查失败：${r.error || "原因不明"}`);
           await loadAccounts();
         } catch (e) {
@@ -3241,7 +3273,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         h("h4", null, "B站 登录账号"),
         h("div", { className: "qbw-hint", style: { marginTop: "2px" } },
           "显示扫码登录的账号；「核查」会读凭据文件再问一次 B站，确认登录还有效、mid 没串。"),
-        [["fish", "示例账号"], ["owner", "主人"]].map(([target, label]) => {
+        [["fish", "小肥鱼"], ["owner", "主人"]].map(([target, label]) => {
           const acc = target === "owner" ? accounts?.owner : accounts?.fish;
           const chk = accountCheck[target] || {};
           return h("div", { key: target, style: { marginTop: "8px", padding: "8px 10px", border: "1px solid rgba(127,127,127,.2)", borderRadius: "8px" } },
@@ -3309,9 +3341,9 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           h("h4", null, "B站 账号"),
           h("div", { className: "qbw-kv" }, h("span", null, "登录态"), h("span", null, bili.available ? `记忆已生成 · ${bili.briefChars ?? 0} 字` : "暂无记忆（先扫码登录）")),
           h("div", { className: "qbw-kv" }, h("span", null, "隐私复检"), h("span", null, bili.blocked ? "命中拦截" : "通过")),
-          h("p", null, "推荐扫码登录示例账号（用 B站 App 扫一扫）；手动粘贴 cookie 和待审核队列在「高级设置」里。"),
+          h("p", null, "推荐扫码登录小肥鱼（用 B站 App 扫一扫）；手动粘贴 cookie 和待审核队列在「高级设置」里。"),
           h("div", { className: "qbw-actions", style: { borderTop: "none", marginTop: "6px", paddingTop: "0" } },
-            h(Btn, { onClick: () => setQrFish(true), disabled: !!busy }, "扫码登录示例账号"))),
+            h(Btn, { onClick: () => setQrFish(true), disabled: !!busy }, "扫码登录小肥鱼"))),
         h(QqShareSection, { qq, set: setQqPath, data: automation, busy, setBusy, toast }),
         h(Section, { title: "作息窗口", note: "C 模式：每个窗口至少 1 次；全天上限见「每天最多醒来」，剩余次数按该时段最近评分分配，相邻两次至少隔「最小间隔」", defaultOpen: true },
           h("div", { style: { padding: "6px 0" } }, h(WindowsEditor, { value: cfg?.night?.windows, onChange: (v) => set(["night", "windows"], v) }))),
@@ -5467,7 +5499,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
 
     // ── 每日 token 额度（2026-10-23 用户要求）─────────────────────────────
     // 一个页面管三件事：
-    //   · 分项额度：QQ / B站 / 其他（黑话学习等）；
+    //   · 分项额度：QQ / B站 / 其他；
     //   · 总额度：SurfCore-X 所有花费的天花板；
     //   · 今日用量 + 80% 提醒（提醒由主组件统一弹，服务端保证每天只给一次）。
     //
@@ -5643,7 +5675,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
               h("b", null, fmtMoney(usage.total?.cost)),
               h("span", null, `${fmtTokenNum(usage.total?.tokens)} token`)),
             h("div", { className: "qbw-hint" },
-              "数据来源：DSH session/event 实时累计（QQ + B站 + 黑话学习等）。",
+              "数据来源：DSH session/event 实时累计（QQ + B站 + 其他后台会话）。",
               totalPair.cny != null || totalPair.tokens != null
                 ? ` 总额度已用 ${fmtPercent(totalRatio)}。`
                 : " 还没设总额度。")),
@@ -5678,7 +5710,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           h(BudgetScopeCard, {
             scope: "other",
             title: "其他花费",
-            subtitle: "黑话学习 / 黑话研究等后台任务；也计入 SurfCore-X 总额。",
+            subtitle: "其他后台会话；也计入 SurfCore-X 总额。",
             usage: usage.other,
             limits,
             ratios: ratios.other,
@@ -5743,6 +5775,56 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     }
 
 
+    // ── Minecraft 控制 ─────────────────────────────────────────────────────
+    function McTab({ toast }) {
+      useStyleOnce();
+      const [status, setStatus] = useState(null);
+      const [busy, setBusy] = useState("");
+      const load = useCallback(async () => {
+        try {
+          const r = await fetch(`${API}/mc/status`);
+          setStatus(await r.json());
+        } catch (e) {
+          setStatus({ ok: false, error: String(e?.message ?? e) });
+        }
+      }, []);
+      useEffect(() => {
+        load();
+        const timer = setInterval(load, 5000);
+        return () => clearInterval(timer);
+      }, [load]);
+      const act = async (path) => {
+        setBusy(path);
+        try {
+          const r = await fetch(`${API}/mc/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+          const j = await r.json();
+          if (j.ok) toast?.(path === "start" ? `已启动 MC 唤醒器${j.pid ? `（PID ${j.pid}）` : ""}` : "已停止 MC 唤醒器");
+          else toast?.(j.error || "操作失败");
+          await load();
+        } catch (e) {
+          toast?.(String(e?.message ?? e));
+        } finally {
+          setBusy("");
+        }
+      };
+      const agent = status?.agent ?? {};
+      const game = status?.game ?? null;
+      const focus = status?.focus ?? null;
+      return h("div", null,
+        h("div", { className: "qbw-card", style: { marginBottom: "10px" } },
+          h("div", { className: "qbw-kv" }, h("span", null, "唤醒器"), h("span", null, agent.alive ? `运行中（PID ${agent.pid}）` : "未运行")),
+          h("div", { className: "qbw-kv" }, h("span", null, "游戏"), h("span", null, game ? `${game.name ?? "?"} @ ${game.x}, ${game.y}, ${game.z} · 血 ${game.health} · 饿 ${game.food}` : "未连接（客户端没开/没进世界）")),
+          h("div", { className: "qbw-kv" }, h("span", null, "MC 专注"), h("span", null, focus ? `进行中（到 ${new Date(focus.until).toLocaleTimeString()}）` : "未激活")),
+          h("div", { className: "qbw-kv" }, h("span", null, "脚本"), h("span", { style: { fontSize: "12px", opacity: 0.8 } }, agent.path || "—")),
+          h("div", { className: "qbw-actions", style: { marginTop: "8px" } },
+            h(Btn, { onClick: () => act("start"), disabled: !!busy || agent.alive }, busy === "start" ? "启动中…" : "启动唤醒器"),
+            h(Btn, { kind: "qbw-btn2", onClick: () => act("stop"), disabled: !!busy || !agent.alive }, busy === "stop" ? "停止中…" : "停止唤醒器"),
+            h(Btn, { kind: "qbw-btn2", onClick: load, disabled: !!busy }, "刷新")),
+          status?.error ? h("div", { className: "qbw-err", style: { marginTop: "8px" } }, String(status.error)) : null),
+        h("div", { className: "qbw-card" },
+          h("div", { className: "qbw-hint" }, "唤醒器会读游戏状态并把事件投到「普忒头服务器群」那个 QQ 会话（和 QQ 共用同一个身份）。游戏里不会因为群聊被打断；主人在私聊/被 @ 时才通知。"),
+          h("div", { className: "qbw-hint", style: { marginTop: "6px" } }, "她的 MC 动作：走路/挖矿/右键/潜行/背包/丢东西/开容器（箱子、熔炉、高炉、烟熏炉）/合成（2×2 背包、3×3 工作台）/游戏内截图。")));
+    }
 
     // ── 语音：服务状态 + 音色 + 听感 + 试听 ────────────────────────────────
     function VoiceTab({ toast }) {
@@ -6314,6 +6396,9 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         return () => { stop = true; clearInterval(id); };
       }, []);
       const mc = live.mc ?? {};
+      const agent = mc.agent ?? mc.runner ?? {};
+      const running = !!(agent.running ?? mc.awake);
+      const inGame = !!(mc.game?.inGame ?? mc.game?.connected ?? mc.state?.inGame);
       const pos = mc.game?.pos ?? mc.state?.pos ?? null;
       const imp = live.imp ?? {};
       const cardCounts = live.card?.status?.counts ?? live.card?.counts ?? {};
@@ -6336,12 +6421,14 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         Pill("QQ 桥接 " + (svcOf("bridge").alive ? "在线" : "离线"), !!svcOf("bridge").alive),
         Pill("本地音色 " + (svcOf("tts-edge").alive ? "在线" : "离线"), !!svcOf("tts-edge").alive),
         Pill("云端音色 " + (svcOf("tts-breeze").alive ? "在线" : "离线"), !!svcOf("tts-breeze").alive),
+        Pill(running ? ("MC 唤醒器" + (agent.pid ? " #" + agent.pid : "")) : "MC 唤醒器停", running),
+        Pill(inGame ? "游戏已连接" : "游戏未连接", inGame),
       ];
       return h("div", null,
         Card("运行状态", [
           "记忆卡：" + (cardCounts.records ?? "?") + " 条 · 一级印象 " + (imp.level1 ?? cardCounts.impressions ?? 0) + " 人（亲近 " + (imp.levels?.close ?? 0) + "/10 · 熟悉 " + (imp.levels?.familiar ?? 0) + "/50 · 认识 " + (imp.levels?.acquaintance ?? 0) + "/60 · 知道 " + (imp.levels?.known ?? 0) + "/60）",
           "云端音色额度：" + (breeze.configured ? ((breeze.creditsToday ?? 0) + " / " + (breeze.maxCreditsPerDay ?? 400) + " credits（今天）") : "还没配 key（state/breeze-token）"),
-          "服务启停：会话标题栏的胶囊（SnowLuma / QQ 桥接 / QQ 语音 / 游戏操控），或到「语音」页逐项启动/停止。",
+          "服务启停：到「语音」页逐项启动/停止（SnowLuma / QQ 桥接 / QQ 语音 / 游戏操控）。",
         ], h("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "4px" } }, svcPills)),
         Card("QQ 聊天（45 个工具）", [
           "发送：qq_send_message（单发/多条）/ qq_send_burst（真人化分条）/ qq_reply（引用回复）/ qq_send_poke（拍一拍）",
@@ -6379,12 +6466,12 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
           "qq_send_voice：text 现场合成 / voice 用语音库文件；qq_list_voices 看库里有什么",
           "云端 BreezeBlue（机灵版 voc_u3nxkd5578wc / 迷糊版 voc_8yud7hz7c9q2）：随机底噪 + 低通 + 响度归一到 −22 LUFS；每天 400 credits 上限，账本 state/breeze-usage.json",
           "免费兜底：edge-tts（14 个中文音色）；云端 401 / 429 / 额度超限都会自动回落",
-          "四个服务（SnowLuma 3000 / 桥接 3100 / 本地音色 8765 / 云端音色 8767）都能在「语音」页或标题栏四个胶囊里分别启停，全程无窗口",
+          "四个服务（SnowLuma 3000 / 桥接 3100 / 本地音色 8765 / 云端音色 8767）都能在「语音」页里分别启停，全程无窗口",
         ]),
         Card("记忆", [
           "一级：memory_impressions —— 对人的印象与感觉，永不淡忘、每次聊天强制读，上限 40 人；可在「记忆」页增删并同步进卡片",
           "二级：memory-card 自动维护（上限 3000 条，注入 3600 字），按重要度 + 时间衰减淘汰",
-          "轻量：进行中的话题 / 想说没说的话 / 对群友的印象标签；黑话：qq_slang_query / qq_slang_submit",
+          "轻量：进行中的话题 / 想说没说的话 / 对群友的印象标签",
         ]),
         Card("梗百科", [
           "search_meme_wiki：本地 6792 条梗库，毫秒级返回（看到不懂的词先查，别硬猜）",
@@ -6412,12 +6499,107 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     // ── 会话标题栏开关：SnowLuma / QQ 桥接 / QQ 语音 / MC 操控 ─────────────
     // 挂 conversation.session.header.utilities（和 dsh-better-sidebar 同一个插槽）：
     // 侧边栏没有宽度变量，用 shell.overlay 定位会压到它，所以不放浮层。
+    const BRIDGE_PILL_SERVICE_NAMES = {
+      snowluma: "SnowLuma 网关",
+      bridge: "QQ 桥接",
+      "tts-edge": "本地兜底音色",
+      "tts-breeze": "云端音色（BreezeBlue）",
+      "mc-agent": "MC 唤醒器",
+    };
+    async function runBridgePillSteps(steps, request, notify) {
+      const results = [];
+      for (const step of steps) {
+        const name = BRIDGE_PILL_SERVICE_NAMES[step.id] ?? step.id;
+        const verb = step.action === "start" ? "启动" : step.action === "stop" ? "停止" : "操作";
+        try {
+          const response = await request(step);
+          if (response?.ok === false) {
+            results.push({ ...step, ok: false, error: String(response.error ?? "操作失败"), code: String(response.code ?? ""), hint: String(response.hint ?? "") });
+          } else {
+            results.push({ ...step, ok: true, name, verb });
+          }
+        } catch (error) {
+          results.push({
+            ...step,
+            ok: false,
+            error: String(error?.message ?? error?.error ?? error),
+            code: String(error?.code ?? ""),
+            hint: String(error?.hint ?? "操作失败；查看服务状态与日志后重试"),
+          });
+        }
+      }
+      const lines = results.map((result) => {
+        const name = BRIDGE_PILL_SERVICE_NAMES[result.id] ?? result.id;
+        const verb = result.action === "start" ? "启动" : result.action === "stop" ? "停止" : "操作";
+        return result.ok
+          ? `✓ ${name}${verb}成功`
+          : `✗ ${name}${verb}失败${result.code ? `（${result.code}）` : ""}：${result.error || "未知错误"}；建议：${result.hint || "查看服务状态与日志后重试"}`;
+      });
+      const outcome = { ok: results.every((result) => result.ok), results, message: lines.join("；") };
+      notify?.(outcome);
+      return outcome;
+    }
+    async function readBridgePillStatus(read, update) {
+      const failures = [];
+      const readOne = async (label, route, key, optional = false) => {
+        try {
+          const response = await read(route);
+          if (response?.ok === false) {
+            if (optional && response.code === "module.disabled") { update(key, null); return; }
+            failures.push(`✗ ${label}读取失败${response.code ? `（${response.code}）` : ""}：${response.error || "操作失败"}；建议：${response.hint || "确认 SurfCore 服务已启动后重试"}`);
+          } else {
+            update(key, response);
+          }
+        } catch (error) {
+          if (optional && error?.code === "module.disabled") { update(key, null); return; }
+          failures.push(`✗ ${label}读取失败${error?.code ? `（${error.code}）` : ""}：${error?.message || error?.error || String(error)}；建议：${error?.hint || "确认 SurfCore 服务已启动后重试"}`);
+        }
+      };
+      await Promise.all([
+        readOne("桥接服务状态", "/services", "services"),
+        readOne("MC 状态", "/mc/status", "mc", true),
+      ]);
+      return failures;
+    }
+    // 仅供设置页契约测试运行真实服务步骤处理逻辑。
+    exports.__testBridgePillSteps = runBridgePillSteps;
+    exports.__testBridgePillStatus = readBridgePillStatus;
+
     function BridgePills() {
       useStyleOnce();
       const [svc, setSvc] = useState(null);
+      const [mc, setMc] = useState(null);
       const [busy, setBusy] = useState("");
+      const [notice, setNotice] = useState(null);
+      const noticeRef = useRef(null);
+      const noticeTimer = useRef(null);
+      const statusFailureRef = useRef("");
+      const showNotice = (next, durationMs = 8000) => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current);
+        noticeRef.current = next;
+        setNotice(next);
+        noticeTimer.current = durationMs > 0 ? setTimeout(() => {
+          noticeRef.current = null;
+          setNotice(null);
+          noticeTimer.current = null;
+        }, durationMs) : null;
+      };
+      useEffect(() => () => {
+        if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      }, []);
       const loadAll = useCallback(async () => {
-        try { setSvc(await api("/services")); } catch { /* 桥接没起也要能点 */ }
+        const failures = await readBridgePillStatus(api, (key, response) => {
+          if (key === "services") setSvc(response);
+          else setMc(response);
+        });
+        const signature = failures.join("；");
+        if (signature && signature !== statusFailureRef.current) showNotice({ ok: false, source: "status", message: signature }, 0);
+        if (!signature && statusFailureRef.current && noticeRef.current?.source === "status") {
+          if (noticeTimer.current) clearTimeout(noticeTimer.current);
+          noticeRef.current = null;
+          setNotice(null);
+        }
+        statusFailureRef.current = signature;
       }, []);
       useEffect(() => {
         loadAll();
@@ -6432,13 +6614,16 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const edgeOn = Boolean(svcOf("tts-edge").alive);
       const breezeOn = Boolean(svcOf("tts-breeze").alive);
       const voiceOn = edgeOn || breezeOn;
+      const mcOn = Boolean(mc?.agent?.alive);
       const runSteps = async (tag, steps) => {
         if (busy) return;
         setBusy(tag);
         try {
-          for (const [id, action] of steps) {
-            try { await api("/services", { method: "POST", body: { id, action } }); } catch { /* 单个失败不挡后面 */ }
-          }
+          await runBridgePillSteps(
+            steps.map(([id, action]) => ({ id, action })),
+            ({ id, action }) => api("/services", { method: "POST", body: { id, action } }),
+            showNotice,
+          );
         } finally {
           setBusy("");
           await loadAll();
@@ -6449,6 +6634,21 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const toggleVoice = () => runSteps("voice", voiceOn
         ? [["tts-breeze", "stop"], ["tts-edge", "stop"]]
         : [["tts-edge", "start"], ["tts-breeze", "start"]]);
+      const toggleMc = async () => {
+        if (busy) return;
+        setBusy("mc");
+        const action = mcOn ? "stop" : "start";
+        try {
+          await runBridgePillSteps(
+            [{ id: "mc-agent", action }],
+            () => api(`/mc/${action}`, { method: "POST", body: {} }),
+            showNotice,
+          );
+        } finally {
+          setBusy("");
+          await loadAll();
+        }
+      };
       const pill = (key, on, text, title, onClick, loading) => h("button", {
         key,
         onClick,
@@ -6476,7 +6676,24 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       return h("div", { style: { display: "inline-flex", gap: "6px", marginLeft: "8px", flexWrap: "wrap" } },
         pill("snow", snowOn, "SnowLuma", snowOn ? "点击停止 SnowLuma 网关（3000）" : "点击启动 SnowLuma 网关（3000）；桥接和语音都靠它", toggleSnow, busy === "snow"),
         pill("bridge", bridgeOn, "QQ 桥接", bridgeOn ? "点击停止 QQ 桥接（3100）" : "点击启动 QQ 桥接（3100）；需要 SnowLuma 已在线", toggleBridge, busy === "bridge"),
-        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"));
+        pill("voice", voiceOn, "QQ 语音", voiceOn ? `点击停止两个音色服务（本地 ${edgeOn ? "开" : "关"} / 云端 ${breezeOn ? "开" : "关"}）` : "点击启动两个音色服务（本地 8765 + 云端 8767）", toggleVoice, busy === "voice"),
+        pill("mc", mcOn, "MC 操控", mcOn ? "点击停止 MC 唤醒器" : "点击启动 MC 唤醒器", toggleMc, busy === "mc"),
+        notice ? h("div", {
+          role: notice.ok ? "status" : "alert",
+          style: {
+            position: "fixed",
+            right: "16px",
+            bottom: "16px",
+            zIndex: 10000,
+            width: "min(520px, calc(100vw - 32px))",
+            padding: "4px 8px",
+            borderRadius: "6px",
+            whiteSpace: "normal",
+            overflowWrap: "anywhere",
+            color: notice.ok ? "#5bc97f" : "#ff8b82",
+            background: notice.ok ? "rgba(91,201,127,.12)" : "rgba(255,92,92,.12)",
+          },
+        }, notice.message) : null);
     }
 
     const SETTINGS_GROUPS = [
@@ -6514,7 +6731,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const stateText = busy === "save" ? "正在保存…" : dirty ? "有未保存的改动" : loadFailed ? "配置读取失败" : "无未保存改动";
       return h("header", { className: "qbw-head" },
         h("div", null, h("h2", { className: "qbw-title" }, "SurfCore-X"),
-          h("p", { className: "qbw-sub" }, "基于SurfCore开发的模块化QQ养鱼插件")),
+            h("p", { className: "qbw-sub" }, "基于SurfCore开发的模块化QQ养鱼终端")),
         h("div", { className: "qbw-head-right" },
           h("div", { className: "qbw-dots", "aria-label": "运行状态" }, states.map(([name, state]) =>
             h("span", { key: name, className: `qbw-dot ${state === "运行中" || state === "可用" ? "ok" : state === "待检查" || state === "不可用" ? "warn" : ""}` },
@@ -6552,13 +6769,32 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     ];
     const NAMES = { nav: "SurfCore-X" };
 
-    function QQBIliWhaleSection() {
+    // 桌面端把设置拆成「设置」「人格」两个入口：TABS 保持完整（goTab/契约都依赖），只按入口过滤显示。
+    const SETTINGS_HIDDEN_TABS = ["characters", "purpose", "companion"];
+    const DEFAULT_SETTINGS_TABS = TABS.filter(([id]) => !SETTINGS_HIDDEN_TABS.includes(id));
+
+    function QQBIliWhaleSection({ initialTab, tabIds, hideNav } = {}) {
       useStyleOnce();
       const pageTitle = React.useId();
       const bodyRef = useRef(null);
       const headingRef = useRef(null);
       const focusPage = useRef(false);
-      const [tab, setTab] = useState("overview");
+      const tabIdsKey = Array.isArray(tabIds) ? tabIds.join(",") : "";
+      const visibleTabs = React.useMemo(() => {
+        const wanted = new Set(Array.isArray(tabIds) ? tabIds : []);
+        const picked = TABS.filter(([id]) => wanted.has(id));
+        return picked.length ? picked : DEFAULT_SETTINGS_TABS;
+      }, [tabIdsKey]);
+      const visibleIds = visibleTabs.map(([id]) => id);
+      const wantedTab = visibleIds.includes(initialTab) ? initialTab : visibleIds[0];
+      const [tab, setTab] = useState(wantedTab);
+      const lastWantedTab = useRef(wantedTab);
+      useEffect(() => {
+        if (lastWantedTab.current === wantedTab) return;
+        lastWantedTab.current = wantedTab;
+        focusPage.current = true;
+        setTab(wantedTab);
+      }, [wantedTab]);
       const [cfgModule, setCfgModule] = useState("");
       const goTab = (id) => {
         if (id === tab) return;
@@ -6773,7 +7009,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         return h("div", { className: "qbw-app" },
           h("div", { className: "qbw-topbar" },
             h(SettingsHeader, headerActions),
-            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
+            hideNav ? null : h(SettingsNavigation, { tab, onChange: goTab, tabs: visibleTabs })),
           h("div", { className: "qbw-main" },
             h("div", { className: "qbw-body" },
               issues.config ? h(SettingsFeedback, { issue: issues.config }) : h("div", { role: "status" }, "正在读取配置…"),
@@ -6789,6 +7025,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         if (tab === "bili") return h(BiliTab, { cfg: bili, set: setBiliPath, qq: normalizedQq, setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, qqPrivate: normalizedQq?.allow?.private ?? [], qqAllowAll: normalizedQq?.allowAllWhenEmpty === true, overview, busy, setBusy, toast: notify, reload });
         if (tab === "watch") return h(WatchTab, { busy, setBusy, toast: notify, goTab });
         if (tab === "tokens") return h(TokenTab, { budget, limits: limitDraft, onChange: setLimitDraft, disabled: !!busy, alertedToday: tokenAlerted, onSave: () => save(false), busy, toast: notify });
+        if (tab === "mc") return h(McTab, { toast: notify });
         if (tab === "wake") return h(WakeTab, { toast: notify });
         if (tab === "voice") return h(VoiceTab, { toast: notify });
         if (tab === "tools") return h(ToolsTab, {});
@@ -6813,7 +7050,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
         h("div", { className: "qbw-app" },
           h("div", { className: "qbw-topbar" },
             h(SettingsHeader, headerActions),
-            h(SettingsNavigation, { tab, onChange: goTab, tabs: TABS })),
+            hideNav ? null : h(SettingsNavigation, { tab, onChange: goTab, tabs: visibleTabs })),
           h("div", { className: "qbw-main" },
             h("section", { className: "qbw-body", ref: bodyRef, "aria-labelledby": pageTitle },
               h("h3", { className: "qbw-page-title", id: pageTitle, ref: headingRef, tabIndex: -1 }, label),
@@ -6899,19 +7136,6 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             "surfcore: settings section",
           ),
         "surfcore: settings section",
-      );
-      // 会话标题栏的两个开关（QQ 聊天含语音 / MC 操控）。插槽由宿主声明，
-      // 这里只 inject + register；宿主没声明时 inject 会是空操作，不影响设置页。
-      ctx.effect(
-        () =>
-          ctx.slots.inject("conversation.session.header.utilities", () =>
-            ctx.slots.register(
-              { name: "conversation.session.header.utilities", id: `${NS}-bridge-pills`, order: 40, label: () => "桥接开关" },
-              BridgePills,
-            ),
-            "surfcore: session header pills",
-          ),
-        "surfcore: session header pills",
       );
     }
 

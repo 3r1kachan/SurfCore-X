@@ -1,3 +1,3 @@
 @echo off
-cd /d "D:\ï¿½Å²ï¿½ï¿½Ç´ï¿½ï¿½ï¿½ï¿½\surfcore"
-"C:\Program Files\nodejs\node.exe" "D:\ï¿½Å²ï¿½ï¿½Ç´ï¿½ï¿½ï¿½ï¿½\surfcore\src\voxd-edge.mjs" --port 8765 >> "D:\ï¿½Å²ï¿½ï¿½Ç´ï¿½ï¿½ï¿½ï¿½\surfcore\state\voxd-edge.log" 2>&1
+cd /d "D:\²Å²»ÊÇ´ó·ÊÓã\surfcore"
+"C:\Program Files\nodejs\node.exe" "D:\²Å²»ÊÇ´ó·ÊÓã\surfcore\src\voxd-edge.mjs" --port 8765 >> "D:\²Å²»ÊÇ´ó·ÊÓã\surfcore\state\voxd-edge.log" 2>&1

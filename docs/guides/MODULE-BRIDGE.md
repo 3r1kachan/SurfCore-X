@@ -65,15 +65,14 @@ SnowLuma 进程   ── OneBot v11 WebSocket（默认 ws://127.0.0.1:3001）─
 ### 1.3 子系统装载（按出现顺序）
 
 1. `createBiliMemory(...)`：B站记忆（`src/bridge.js:1764`）。
-2. 黑话库 `loadSlang`，失败即 `slangStoreWritable=false`（只读降级）（`src/bridge.js:1768-1778`）。
-3. 表情库 `loadStickerStore`，同样只读降级（`src/bridge.js:1790-1812`），随后 `ensureStickerIndex` 补编号/情绪（`src/bridge.js:1816-1825`）。
-4. 语音配置与工具函数安装（`src/bridge.js:1882-2017`）。
-5. 二代会话状态 `loadSocialV2State()`（`src/bridge.js:10345`），随后 `loadInitialPrompts()`（`src/bridge.js:10347`）。
-6. 启动期告警一连串（见 §2.4）。
-7. DSH 端口兜底探测（`src/bridge.js:2928-2945`）。
-8. 构造 `NodeApiClient`（`src/bridge.js:2946-2954`）。
-9. 内存态表初始化 + 为已持久化会话补 `api.events.follow()`（`src/bridge.js:2971-3010`）。
-10. token 账本 `createTokenLedger`（`src/bridge.js:3016-3025`）。
+2. 表情库 `loadStickerStore`，同样只读降级（`src/bridge.js:1790-1812`），随后 `ensureStickerIndex` 补编号/情绪（`src/bridge.js:1816-1825`）。
+3. 语音配置与工具函数安装（`src/bridge.js:1882-2017`）。
+4. 二代会话状态 `loadSocialV2State()`（`src/bridge.js:10345`），随后 `loadInitialPrompts()`（`src/bridge.js:10347`）。
+5. 启动期告警一连串（见 §2.4）。
+6. DSH 端口兜底探测（`src/bridge.js:2928-2945`）。
+7. 构造 `NodeApiClient`（`src/bridge.js:2946-2954`）。
+8. 内存态表初始化 + 为已持久化会话补 `api.events.follow()`（`src/bridge.js:2971-3010`）。
+9. token 账本 `createTokenLedger`（`src/bridge.js:3016-3025`）。
 
 ### 1.4 控制台服务
 
@@ -133,11 +132,11 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 **`social`**（一代）：`triggerProbability 0.1`、`contextWindow 20`、活跃检测/回复延迟区间、`activeDurationEnabled` + 15~30 分钟上限、`idleWindowMs` 6 分钟、`idleRetryProbability 0.25`、`proactive*`、`skipProbability 0.15`、`maxReplyChars 500`、`mustReplyKeywords`、`burstEnabled` + 间隔区间、`longGapProbability`（`src/bridge.js:831-869`）。
 
-**`socialV2`**（二代，最复杂）：`enabled`、`autoReplyCheckMs 30000`、`agentPreset qq-chat-v2`、`provideRecommendations`、`tools`（30 个开关）、`wake`（默认潜水、沉睡前观察 5 分钟、推荐关键词、`batchWindowMs 8000`、`maxWakePerMinute 1`、`maxWakePerHour 12`、`noActionLimit 3`、`maxWakeConfigReminders 2`）、`send`（`burstMaxMessages 8`、`maxSendPerMinute 8`、`maxSendPerHour 60`、`maxMessageChars 500`、`gapBaseMs 800`、`gapPerCharMs 20`）、`tokenGuard`、`wait`、`sticker`、`proactive`、`feedback`、`context`、`history`（`src/bridge.js:870-1013`）。
+**`socialV2`**（二代，最复杂）：`enabled`、`autoReplyCheckMs 30000`、`agentPreset qq-chat-v2`、`provideRecommendations`、`tools`（30 个开关）、`wake`（默认潜水、沉睡前观察默认 12 秒、推荐关键词、`batchWindowMs 8000`、`maxWakePerMinute 1`、`maxWakePerHour 12`、`noActionLimit 3`、`maxWakeConfigReminders 2`）、`send`（`burstMaxMessages 8`、`maxSendPerMinute 8`、`maxSendPerHour 60`、`maxMessageChars 500`、`gapBaseMs 800`、`gapPerCharMs 20`）、`tokenGuard`、`wait`、`sticker`、`proactive`、`feedback`、`context`、`history`（`src/bridge.js:870-1013`）。
 
 **深度合并的三处**（因为 `{...default, ...file}` 遇到 `undefined` 子对象会退化成「无上限」或「丢默认值」）：
 
-- `socialV2.tools`：单独重建默认表，新增项 `slangQuery`/`slangSubmit`/`sendVoice`（默认 **false**）、`setStickerRemark`（默认 **false**）（`src/bridge.js:1018-1051`）。
+- `socialV2.tools`：单独重建默认表，新增项 `sendVoice`（默认 **false**）、`setStickerRemark`（默认 **false**）（`src/bridge.js:1018-1051`）。
 - `socialV2.voice`：默认 `enabled:false`、`dir:'audio'`、`maxSeconds 300`、`maxBytes 20MB`、`maxPerMinute 2`、`maxPerHour 10`、`allowAbsolutePath:false`、`defaultVolume 1`、`tts.enabled:false`（`src/bridge.js:1067-1082`）。
 - `socialV2.sticker` / `sticker.collect` / `media`（`src/bridge.js:1085-1115`）。
 
@@ -257,13 +256,12 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 1. 群聊先 `ensureFishGroupName(id)` 缓存群名。
 2. `appendSocialV2Message(...)` 入库：生成自增 `seq`、`tail`（尾截断）、`fish` 标记、`media` 归一化、`forwardIds` 登记；同时清空 `preSleep*` 三个标记；推入 `recent`（≤100）与 `unread`（≤30）（`src/bridge.js:12097-12171`）。
-3. `feedSlangWindow` 喂黑话窗口（`src/bridge.js:13643`）。
-4. `socialV2.paused` → 只记活动日志并 `return`（**不唤醒**）（`src/bridge.js:13644-13647`）。
-5. `directed = !senderIsFish && (quoteTargetIsSelf || isDirectAddress(...))`。
-6. 鱼群保护：`blocked` → 记日志 `return`；`rawBlocked && bypass` → 落 `fishGuardBypass`（10 分钟窗口），让发送时也能放行（`src/bridge.js:13652-13664`）。
-7. `noteClosureReopenV2`：对方又开口时把「上次收尾」标记为重开（群聊只在直呼/引用/提问/道别时重开）（`src/bridge.js:13666-13669`、`src/bridge.js:10263-10274`）。
-8. 首次：`bootstrapSent=true` → `scheduleWakeV2(key,'bootstrap')`（`src/bridge.js:13670-13673`）。
-9. 之后：`evaluateWakeTriggerV2(...)` 求原因 → `closureSuppressesWake` 过滤普通概率唤醒 → `scheduleWakeV2(key, reason)`（`src/bridge.js:13674-13685`）。
+3. `socialV2.paused` → 只记活动日志并 `return`（**不唤醒**）（`src/bridge.js:13644-13647`）。
+4. `directed = !senderIsFish && (quoteTargetIsSelf || isDirectAddress(...))`。
+5. 鱼群保护：`blocked` → 记日志 `return`；`rawBlocked && bypass` → 落 `fishGuardBypass`（10 分钟窗口），让发送时也能放行（`src/bridge.js:13652-13664`）。
+6. `noteClosureReopenV2`：对方又开口时把「上次收尾」标记为重开（群聊只在直呼/引用/提问/道别时重开）（`src/bridge.js:13666-13669`、`src/bridge.js:10263-10274`）。
+7. 首次：`bootstrapSent=true` → `scheduleWakeV2(key,'bootstrap')`（`src/bridge.js:13670-13673`）。
+8. 之后：`evaluateWakeTriggerV2(...)` 求原因 → `closureSuppressesWake` 过滤普通概率唤醒 → `scheduleWakeV2(key, reason)`（`src/bridge.js:13674-13685`）。
 
 `evaluateWakeTriggerV2` 的判定顺序（`src/bridge.js:12345-12382`）：私聊恒 `private`；`anyMessage`；`atMention`（at 段命中 self，或引用自己）；`nameMention`（**用 plainContent**，防止引用了提到昵称的旧消息就误触）；`keywords`（≤4 位纯英文/数字用 `\b` 词边界，避免 `DS` 命中 `ADS`）；`question`（`isDirectedAtAi`）；`speakerIds`；最后才是 `probability`。
 
@@ -271,20 +269,19 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 步骤（`src/bridge.js:13690-13893`）：
 
-1. `feedSlangWindow`（群聊）。
-2. 鱼群保护同一套，但用 `fishChatWindows`，且同样落 `fishGuardBypass`（修过「接收放行但发送又被拦」的 bug，`src/bridge.js:13711-13717`）。
-3. `roleHint = currentRoleHint()`（v1 人格卡）。
-4. `recentBlock = buildRecentChatBlock(key)`（**先取窗口，再记当前条**，`src/bridge.js:13724-13729`）。
-5. 生物钟（仅 `chat` + 群聊 + 非管理员）：@ 别人**不算**叫醒；没被叫且离线 → 记活动日志 `return`；被叫则 `wakePresence`（`src/bridge.js:13733-13752`）。
-6. addressFilter（仅 `chat` + 群聊 + 非管理员）：@ 别人或引用别人 → 按 `silenceWhenAddressedToOther`（默认 0.4）概率跳过；不跳过则加一段 `chimeInHint`（`src/bridge.js:13759-13780`）。
-7. `appendPublicFeed(...)` 写 `state/qq-public-feed.jsonl`——**只写群聊、非命令**，私信结构上永不可能进入（`src/bridge.js:13782-13792`、`src/bridge.js:695-713`）。
-8. 拼 `promptText`：`recentBlock + roleHint + biliRecall + chimeInHint + [管理员标记] + "昵称(QQ号)：正文" + mediaHint`（`src/bridge.js:13794-13807`）。发送者必须带 QQ 号，因为人格卡的称呼表按号映射（注释 `src/bridge.js:13796-13797`）。
-9. 进一代社交状态机（`isSocialEnabled()` 为真时，`src/bridge.js:13812`）：
+1. 鱼群保护同一套，但用 `fishChatWindows`，且同样落 `fishGuardBypass`（修过「接收放行但发送又被拦」的 bug，`src/bridge.js:13711-13717`）。
+2. `roleHint = currentRoleHint()`（v1 人格卡）。
+3. `recentBlock = buildRecentChatBlock(key)`（**先取窗口，再记当前条**，`src/bridge.js:13724-13729`）。
+4. 生物钟（仅 `chat` + 群聊 + 非管理员）：@ 别人**不算**叫醒；没被叫且离线 → 记活动日志 `return`；被叫则 `wakePresence`（`src/bridge.js:13733-13752`）。
+5. addressFilter（仅 `chat` + 群聊 + 非管理员）：@ 别人或引用别人 → 按 `silenceWhenAddressedToOther`（默认 0.4）概率跳过；不跳过则加一段 `chimeInHint`（`src/bridge.js:13759-13780`）。
+6. `appendPublicFeed(...)` 写 `state/qq-public-feed.jsonl`——**只写群聊、非命令**，私信结构上永不可能进入（`src/bridge.js:13782-13792`、`src/bridge.js:695-713`）。
+7. 拼 `promptText`：`recentBlock + roleHint + biliRecall + chimeInHint + [管理员标记] + "昵称(QQ号)：正文" + mediaHint`（`src/bridge.js:13794-13807`）。发送者必须带 QQ 号，因为人格卡的称呼表按号映射（注释 `src/bridge.js:13796-13797`）。
+8. 进一代社交状态机（`isSocialEnabled()` 为真时，`src/bridge.js:13812`）：
    - `exiting` → 只进摘要并 `return`（`src/bridge.js:13818-13822`）。
    - 活跃超时到点 → 触发退场并进摘要（`src/bridge.js:13825-13829`）。
    - `active`/`probing` → 回 `active`；私聊立即投递，群聊等批量检测（`src/bridge.js:13832-13855`）。
    - `idle` → `direct || Math.random()<triggerProbability` 才触发；否则进摘要（`src/bridge.js:13857-13865`）；触发则 `enterActive` + 投递（管理员私聊直接 `await`，其余延迟）（`src/bridge.js:13867-13892`）。
-10. 非社交：见 §3.9。
+9. 非社交：见 §3.9。
 
 #### C. `closed-agent`
 
@@ -296,7 +293,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 1. `!dshReady` → 入 `queued`（上限 50，超了丢最旧），并按 30 秒冷却回一条「⏳ 系统服务重启中，消息已排队」（`src/bridge.js:13896-13911`）。失败处理：不丢消息，但**只有 30 秒一次**的提示，不会刷屏。
 2. `ensureSession(key)`；若抛「会话创建期间已重置」→ `enqueueForRetry`（3 秒后 flush），不丢（`src/bridge.js:13913-13922`）。
-3. 注入顺序固定：`withAlignmentContext(key, withSlangContext(promptText))`——黑话/时间在内，身份对齐在最外（置顶）（`src/bridge.js:13923`、`src/bridge.js:2865-2884`）。
+3. 注入顺序固定：`withAlignmentContext(key, withTimeContext(promptText))`——时间在内，身份对齐在最外（置顶）（`src/bridge.js:13923`、`src/bridge.js:2865-2884`）。
 4. 有媒体 → 转成 DSH content parts（`text` + 若干 `image`），超过上限的降级成文字占位（`src/bridge.js:13924-13927`、`src/bridge.js:8825-8868`）。
 5. 投递前再复核 `isCurrentSession(key, sessionId)`，否则抛错（`src/bridge.js:13928`）。
 6. `api.sessions.prompt({sessionId, mode:'queue', content})`（`src/bridge.js:13929-13933`）。
@@ -337,7 +334,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 角色名 → 身份（昵称+QQ号，`src/bridge.js:12486-12500`）→ 来源归属（哪个平台的内容，`buildProvenanceBlock`）→ 管理员规则（compact）→ B站简报 → 记忆卡 → **会话令牌** → 初始提示词（**仅 bootstrap**）→ 反AI味 → 积极性 → 对话收尾判断 → 表情策略+表情库摘要 → 表情匹配推荐 → 首回复节奏 → 此刻状态 → 当前唤醒配置 → 记忆（话题/想法/印象）→ 参与度参考 → 鱼群保护 → Token 防爆破 → 沉睡前强制等待，最后按 `reason` 追加一段（bootstrap / timeout / replyCheck / proactiveCheck / history / poke / 默认）。
 
-`deliverPromptNow` 还会在最外层包 `withSlangContext`（时间+黑话）与 `withAlignmentContext`（群聊身份对齐，置顶）（`src/bridge.js:11251`），并在 `wakeReason` 存在时追加【本次消息快照】JSON 与 `history=true` 的说明（`src/bridge.js:11234-11249`）。
+`deliverPromptNow` 还会在最外层包 `withTimeContext`（时间）与 `withAlignmentContext`（群聊身份对齐，置顶）（`src/bridge.js:11251`），并在 `wakeReason` 存在时追加【本次消息快照】JSON 与 `history=true` 的说明（`src/bridge.js:11234-11249`）。
 
 ### 3.13 提问 / 审批回传
 
@@ -346,7 +343,6 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 - 先查 `reverse` 拿 key；不是当前会话 → `cancelPendingEntry` 直接拒（`src/bridge.js:14572`、`src/bridge.js:14595`）。
 - 文本与选项都要过敏感正则，命中则整段替换成「（含敏感信息，已隐藏）」（`src/bridge.js:14575-14586`）。
 - 发到 QQ 后 `registerPending`（带 5 分钟超时定时器）。
-- 学习会话（黑话）不打扰用户：提问自动回空答案、审批自动 `rejected`（`src/bridge.js:14549-14568`）。
 
 ---
 
@@ -440,7 +436,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | `state/social-v2.json` | 每会话 wakeConfig / recent / unread / agentToken / 水位 / 记忆 / 鱼群 / 收尾 | recent ≤200、unread ≤100、wakeTimes ≤200、sendTimes ≤500、activeTopics/pendingThoughts ≤50、impressions ≤50、fishGuardLog ≤30、seenForwardIds ≤1000 | `src/bridge.js:114`、`src/bridge.js:9628-9670` |
 | `state/initial-prompts.json` | 操作者预写的每会话「环境介绍」 | 单条 ≤ `initialPromptMaxChars`（100~8000，默认 2000） | `src/bridge.js:117`、`src/bridge.js:9681-9801` |
 
-三份都是「**读坏就只读降级**」：`stateWritable` / `initialPromptsWritable` / `slangStoreWritable` / `stickerStoreWritable`。原则一致——宁可这一轮不写，也不能用内存里的空数据覆盖磁盘（`src/bridge.js:1247-1251`、`src/bridge.js:9698-9702`、`src/bridge.js:1770-1772`、`src/bridge.js:1790-1801`）。
+三份都是「**读坏就只读降级**」：`stateWritable` / `initialPromptsWritable` / `stickerStoreWritable`。原则一致——宁可这一轮不写，也不能用内存里的空数据覆盖磁盘（`src/bridge.js:1247-1251`、`src/bridge.js:9698-9702`、`src/bridge.js:1790-1801`）。
 
 `social-v2.json` 还多一层保护：加载前后取文件指纹（`size:mtimeMs`），变了就**跳过回写**，防两个实例互相覆盖（`src/bridge.js:9476-9488`、`src/bridge.js:9606-9621`）。
 
@@ -556,25 +552,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 三处安全点：`knownPresetName` 白名单（防 `preset=..\..` 越出仓库，`src/bridge.js:485-489`）；内容没变就不写（否则「打开又保存」会把提示词块变成全删全加的 diff，`src/bridge.js:4366-4373`）；还原时必须过 `presetPromptBlockers`，否则旧备份会把弱化版提示词（缺「你没有本地工具」等不变量）写回去（`src/bridge.js:4434-4441`）。
 
-### 6.4 黑话库
-
-| 方法 | 路径 | 令牌 | 副作用 |
-|---|---|---|---|
-| GET | `/api/slang` | C | 只读（可 `?status=` 过滤） | `src/bridge.js:4455` |
-| POST | `/api/slang` | C | 新增词条 + 写盘 | `src/bridge.js:4461` |
-| POST | `/api/slang/clear` | C | 按 status 或全清（全清会同时清窗口/冷却/限频） | `src/bridge.js:4483` |
-| POST | `/api/slang/batch-delete` | C | 删（按 ids 或 status） | `src/bridge.js:4508` |
-| POST | `/api/slang/batch-confirm` | C | 批量确认（缺 meaning 的跳过） | `src/bridge.js:4535` |
-| POST | `/api/slang/batch-reject` | C | 批量拒绝 | `src/bridge.js:4557` |
-| PATCH | `/api/slang/<id>` | C | 改字段 | `src/bridge.js:4577` |
-| POST | `/api/slang/<id>/confirm` | C | 确认（必须先有 meaning） | `src/bridge.js:4602` |
-| POST | `/api/slang/<id>/reject` | C | 拒绝 | `src/bridge.js:4624` |
-| DELETE | `/api/slang/<id>` | C | 删除 | `src/bridge.js:4636` |
-| POST | `/api/slang/extract` | C | **触发模型回合**（学习会话） | `src/bridge.js:4646` |
-| POST | `/api/slang/research` | C | **触发模型回合**（联网研究） | `src/bridge.js:4661` |
-| POST | `/api/slang/config` | C | 写 `config.json` 的 `slang` + 必要时重置学习会话 | `src/bridge.js:4673-4707` |
-
-### 6.5 会话查看 / 挂起 / 白名单
+### 6.4 会话查看 / 挂起 / 白名单
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -585,7 +563,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 `deny.users` 在请求里缺省时**保留原值**而不是清空——旧控制台只提交 `private/groups`，直接覆盖会悄悄抹掉设置页拉黑的人（`src/bridge.js:4749-4755`）。
 
-### 6.6 DSH 模型 / 思考强度
+### 6.4 DSH 模型 / 思考强度
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -594,7 +572,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 `globalSideEffect: true` 是明确告知：`selectModel` 会同时改 DSH 全局默认模型（`src/bridge.js:4821-4823`）。
 
-### 6.7 安全 / 令牌 / 问候 / 目的 / 测试
+### 6.4 安全 / 令牌 / 问候 / 目的 / 测试
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -609,7 +587,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 `/api/greeting/test` 的临时目标必须在私聊白名单内，避免变成「任意号码探测」（`src/bridge.js:4932-4941`）。
 
-### 6.8 一代社交
+### 6.4 一代社交
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -619,7 +597,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | POST | `/api/social/flush` | C | **触发模型回合**（投喂摘要） | `src/bridge.js:5094` |
 | POST | `/api/console/notify-ai` | C | **触发模型回合**（后台提醒，`silent`，不自动转发） | `src/bridge.js:5101-5169` |
 
-### 6.9 二代配置 / 总开关 / 重置
+### 6.4 二代配置 / 总开关 / 重置
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -630,7 +608,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | POST | `/api/socialV2/reset` | C `A!` | **清空全部二代会话状态**、停 DSH 会话、写空 `social-v2.json` | `src/bridge.js:5380-5421` |
 | GET | `/api/socialV2/states` | C `A!` | 只读（全会话概览） | `src/bridge.js:5804` |
 
-### 6.10 二代读接口（`A`）
+### 6.4 二代读接口（`A`）
 
 | 方法 | 路径 | 工具开关 | 说明 |
 |---|---|---|---|
@@ -644,7 +622,6 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | GET | `/api/socialV2/forward-message` | `getForwardMsg` | 见 §4.6 | `src/bridge.js:7482-7573` |
 | POST | `/api/socialV2/forward-media` | `getForwardMsg` | 取转发里的图片字节 | `src/bridge.js:7574-7592` |
 | GET | `/api/socialV2/memory` | `memory` | 三类记忆 | `src/bridge.js:7701-7726` |
-| GET | `/api/socialV2/slang/query` | `slangQuery` | 已确认词条（**不含 evidence**） | `src/bridge.js:7771-7793` |
 | GET | `/api/socialV2/voices`、`/api/voice/list` | `sendVoice` | 库内文件名；**不含绝对路径** | `src/bridge.js:6916-6959` |
 | GET | `/api/socialV2/sticker-list` | `listStickers` | **GET 不支持 refresh**（写副作用不能挂在读接口上） | `src/bridge.js:6961-6983` |
 | GET | `/api/socialV2/sticker-image` | `getStickerImage` | 取表情图字节（含像素上限） | `src/bridge.js:6312-6346` |
@@ -654,7 +631,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 `/api/socialV2/prompt` 的 `toolMap`（30 项 flag→工具名）决定了模型看到哪些工具（`src/bridge.js:5459-5497`），`sticker` 全局开关会连带隐藏 6 个表情工具（`src/bridge.js:5493-5496`）。
 
-### 6.11 二代写接口（`A`）
+### 6.4 二代写接口（`A`）
 
 | 方法 | 路径 | 工具开关 | 副作用 |
 |---|---|---|---|
@@ -674,7 +651,6 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | POST | `/api/socialV2/sticker-remark` | `setStickerRemark` | 改 QQ 官方备注 | `src/bridge.js:6388-6404` |
 | POST | `/api/socialV2/sticker-list` | `listStickers` | 强制刷新（AI 侧最小间隔 10 秒） | `src/bridge.js:6984-7009` |
 | POST | `/api/socialV2/memory-append` / `-update` / `-remove` / `-clear` | `memory` | 写会话记忆 | `src/bridge.js:7617-7768` |
-| POST | `/api/socialV2/slang/submit` | `slangSubmit` | 写黑话库（限频 2/分、10/时） | `src/bridge.js:7794-7849` |
 | POST | `/api/socialV2/feedback` | `feedback` | 写 `state/feedback.json`（限频 5/分、20/时） | `src/bridge.js:7383-7412` |
 | POST | `/api/socialV2/feedback-clear` | — `A!` | 清空反馈 | `src/bridge.js:7376` |
 | POST | `/api/socialV2/tool-log/clear` | — `A!` | 清空工具日志 | `src/bridge.js:7364` |
@@ -684,7 +660,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 三条容易被忽略的「必须 `reserved2` + 必须 agent token」：`send-burst`（`src/bridge.js:5963-5967`）、`send-message`（`src/bridge.js:6096-6097`）、`send-sticker`（`src/bridge.js:6771-6772`）。而 `send-voice` / `send-poke` / `forward-message` 也各自显式要求。
 
-### 6.12 管理端表情库
+### 6.4 管理端表情库
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -693,7 +669,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | POST | `/api/stickers/note` | C `A!` | 写本地认知 | `src/bridge.js:7035` |
 | POST | `/api/stickers/remark` | C `A!` | 改 QQ 官方备注 | `src/bridge.js:7051` |
 
-### 6.13 Token 用量 / 花费（控制台专用）
+### 6.4 Token 用量 / 花费（控制台专用）
 
 | 方法 | 路径 | 副作用 |
 |---|---|---|
@@ -706,7 +682,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 整族显式拒绝 agent token（`src/bridge.js:7317`），路径刻意不放在 `/api/socialV2/` 下——那个前缀对 agent 是放行的，跨群花费属于管理信息（注释 `src/bridge.js:7312-7315`）。
 
-### 6.14 语音
+### 6.4 语音
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -718,7 +694,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | GET | `/api/voice/packs/sample` | C | 返回 `audio/wav` 字节 | `src/bridge.js:6503-6514` |
 | POST | `/api/voice/send`、`/api/send/voice` | C（带 agent token 走 `/api/send/voice` 直接 403） | **发 QQ** | `src/bridge.js:6533-6651` |
 
-### 6.15 授权 / 图片 / 旧发送端点
+### 6.4 授权 / 图片 / 旧发送端点
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -730,7 +706,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 
 `/api/send/*` 在 `chat`/`reserved` 下一律 403——常规回复已由自动转发覆盖，MCP 发送工具不该成为 prompt injection 的越权出口（`src/bridge.js:7936-7941`）。
 
-### 6.16 重置 / 重启 / 告警
+### 6.4 重置 / 重启 / 告警
 
 | 方法 | 路径 | 令牌 | 副作用 |
 |---|---|---|---|
@@ -943,7 +919,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | 条件 | 降级后行为 | 位置 |
 |---|---|---|
 | `state/` ACL 收紧失败 | 仍启动，`/api/security` 显示未收紧 + 给命令 | `src/bridge.js:317-326` |
-| 黑话库/表情库读失败 | 只读不写，写接口返回 503 | `src/bridge.js:3995-4016` |
+| 表情库读失败 | 只读不写，写接口返回 503 | `src/bridge.js:3995-4016` |
 | `initial-prompts.json` 读坏 | 只读不写 | `src/bridge.js:9703-9726` |
 | DSH `session.modelCatalog` 不可用 | 思考强度退回内置清单（`low/high/max`） | `src/bridge.js:4788-4811` |
 | `get_status` 不可用 | 只剩心跳信号 | `src/bridge.js:3687-3711` |
@@ -958,11 +934,10 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 | 改动 | 为什么 | 位置 |
 |---|---|---|
 | 仿真提示词（预设 `persona.prefix`） | preset 由 DSH 在**会话创建时**装配 | `src/bridge.js:468-469`、`src/bridge.js:4405` |
-| 角色/工作区名（黑话学习） | 改了就 `invalidateSlangLearnerSession()`，下次重建 | `src/bridge.js:4698-4704` |
 | `snowluma.homeDir` | 自愈靠它读网关配置 | `src/bridge.js:14865-14867` |
 | 桥接进程本身（`/api/restart` 或手动） | 配置大改（如 preset 名）后最稳 | `src/bridge.js:8158-8170` |
 
-反过来：**不需要重启**的有——人格卡（每条注入）、记忆卡（mtime 缓存）、对齐块（mtime 缓存）、黑话库、表情库、白名单、模式、思考强度（`modelSelectionEpoch` 让下一条消息重新 selectModel）。
+反过来：**不需要重启**的有——人格卡（每条注入）、记忆卡（mtime 缓存）、对齐块（mtime 缓存）、表情库、白名单、模式、思考强度（`modelSelectionEpoch` 让下一条消息重新 selectModel）。
 
 ### 10.4 最容易误解的点（按风险排序）
 
@@ -971,7 +946,7 @@ await pumpMux();      // DSH 事件流主循环（永不返回）
 3. **`reserved2` 下 AI 的文本输出不会自动发到 QQ**。只有 `sendToolSucceeded` 或工具调用才算发言；纯文本只进日志（`src/bridge.js:14471-14473`）。这也是 `ackMessage` 在二代被跳过、以及「发送工具打了一次就跳过自动转发」的原因（`src/bridge.js:13945`、`src/bridge.js:14391`）。
 4. **「已读」是本地 `seq` 水位，不是 QQ messageId**。模型传错 id 会被 400 拒（`src/bridge.js:12412-12422`、`src/bridge.js:11243`）。
 5. **`qq_close_conversation` 不是潜水**。它不改 `wakeConfig`、不走沉睡前观察、冷却只压普通概率唤醒（`src/bridge.js:10149`、`src/bridge.js:10263-10274`）。
-6. **沉睡前观察是「潜水」的前置，不是「回复」的前置**。回复前用的是 `purpose="reply"` 的短静默（`src/bridge.js:12571-12572`）。这两句话在提示词里是分开写的，混用会导致「回复前白等 5 分钟」。
+6. **沉睡前观察是「潜水」的前置，不是「回复」的前置**。回复前用的是 `purpose="reply"` 的短静默（`src/bridge.js:12571-12572`）。这两句话在提示词里是分开写的，混用会导致「回复前白等 12 秒」。
 7. **`deny.private` 只拦私聊**，群里照常回应；要「彻底拉黑」必须放 `deny.users`（`src/bridge.js:2900-2909`）。
 8. **`socialV2.voice.allowAbsolutePath` 已经不再放宽 AI 通道**，看到这个字段以为能读任意文件是错的（`src/bridge.js:2916-2920`）。
 9. **`manage 用的 consoleToken 与 agent token 是两套权限**。MCP 进程两者都持有，所以「这次调用是谁发的」必须由请求自己声明（`x-agent-call`），否则漏传 token 会升级成管理端全权（`src/bridge.js:3892-3910`）。

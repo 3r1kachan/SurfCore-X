@@ -5,135 +5,135 @@
     {
       "file": "00-core-base.js",
       "from": 1,
-      "to": 312,
-      "lines": 312
+      "to": 334,
+      "lines": 334
     },
     {
       "file": "01-ui-widgets.js",
-      "from": 313,
-      "to": 636,
+      "from": 335,
+      "to": 658,
       "lines": 324
     },
     {
       "file": "02-ui-allowlist.js",
-      "from": 637,
-      "to": 920,
+      "from": 659,
+      "to": 942,
       "lines": 284
     },
     {
       "file": "03-ui-fields.js",
-      "from": 921,
-      "to": 1299,
-      "lines": 379
+      "from": 943,
+      "to": 1330,
+      "lines": 388
     },
     {
       "file": "04-ui-schedule.js",
-      "from": 1300,
-      "to": 1591,
+      "from": 1331,
+      "to": 1622,
       "lines": 292
     },
     {
       "file": "05-ui-updater.js",
-      "from": 1592,
-      "to": 1988,
-      "lines": 397
+      "from": 1623,
+      "to": 2020,
+      "lines": 398
     },
     {
       "file": "06-ui-fishguard.js",
-      "from": 1989,
-      "to": 2375,
+      "from": 2021,
+      "to": 2407,
       "lines": 387
     },
     {
       "file": "07-ui-purpose.js",
-      "from": 2376,
-      "to": 2693,
+      "from": 2408,
+      "to": 2725,
       "lines": 318
     },
     {
       "file": "08-ui-fishguard-status.js",
-      "from": 2694,
-      "to": 3034,
+      "from": 2726,
+      "to": 3066,
       "lines": 341
     },
     {
       "file": "09-ui-pref-weights.js",
-      "from": 3035,
-      "to": 3370,
+      "from": 3067,
+      "to": 3402,
       "lines": 336
     },
     {
       "file": "10-ui-persona.js",
-      "from": 3371,
-      "to": 3767,
+      "from": 3403,
+      "to": 3799,
       "lines": 397
     },
     {
       "file": "11-ui-voice.js",
-      "from": 3768,
-      "to": 4165,
+      "from": 3800,
+      "to": 4197,
       "lines": 398
     },
     {
       "file": "12-ui-voice-2.js",
-      "from": 4166,
-      "to": 4528,
+      "from": 4198,
+      "to": 4560,
       "lines": 363
     },
     {
       "file": "13-ui-memory.js",
-      "from": 4529,
-      "to": 4858,
+      "from": 4561,
+      "to": 4890,
       "lines": 330
     },
     {
       "file": "14-ui-align.js",
-      "from": 4859,
-      "to": 5125,
+      "from": 4891,
+      "to": 5157,
       "lines": 267
     },
     {
       "file": "15-ui-diagnostics.js",
-      "from": 5126,
-      "to": 5467,
+      "from": 5158,
+      "to": 5499,
       "lines": 342
     },
     {
       "file": "16-ui-tokens.js",
-      "from": 5468,
-      "to": 5746,
-      "lines": 279
+      "from": 5500,
+      "to": 5828,
+      "lines": 329
     },
     {
       "file": "17-ui-voice-3.js",
-      "from": 5747,
-      "to": 5899,
+      "from": 5829,
+      "to": 5981,
       "lines": 153
     },
     {
       "file": "18-ui-modules.js",
-      "from": 5900,
-      "to": 6282,
+      "from": 5982,
+      "to": 6364,
       "lines": 383
     },
     {
       "file": "19-ui-statusbar.js",
-      "from": 6283,
-      "to": 6481,
-      "lines": 199
+      "from": 6365,
+      "to": 6698,
+      "lines": 334
     },
     {
       "file": "89-settings-layout.js",
       "lines": 57,
-      "from": 6482,
-      "to": 6538
+      "from": 6699,
+      "to": 6755
     },
     {
       "file": "90-shell.js",
-      "from": 6539,
-      "to": 6929,
-      "lines": 391
+      "from": 6756,
+      "to": 7153,
+      "lines": 398
     }
   ],
-  "lines": 6992
+  "lines": 7153
 }

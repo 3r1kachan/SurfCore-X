@@ -68,11 +68,11 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
     sendGroupSegments: async (id, segments) => { sent.push({ id, segments }); },
     log: () => {},
   });
-  const ok = await send('group:1000100006', { bvid: BV, title: '标题', pic: 'http://i0.hdslb.com/c.jpg', reason: '好看' });
+  const ok = await send('group:767098733', { bvid: BV, title: '标题', pic: 'http://i0.hdslb.com/c.jpg', reason: '好看' });
   assert.equal(ok, true);
   assert.equal(miniCalls, 0, 'text 模式绝不能调 get_mini_app_ark');
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].id, '1000100006');
+  assert.equal(sent[0].id, '767098733');
   assert.equal(sent[0].segments.length, 1);
   assert.equal(sent[0].segments[0].type, 'text', '默认路径必须是纯文本，不是 json 卡片');
   assert.match(sent[0].segments[0].data.text, /【B站】标题/);
@@ -167,7 +167,7 @@ assert.equal(ark.prompt, '[分享] 测试 标题 带换行');
   assert.ok(!runtime.includes('biliCardCache'), '发卡片的主流程不再维护发送缓存，入站卡片补全有独立缓存');
   assert.match(bridge, /normalizeCardMode\(/, 'config 收敛必须用同一个 normalizeCardMode');
   assert.match(bridge, /cardMode:\s*(shareCardMode|normalizeCardMode)/, 'config 收敛必须带 cardMode');
-  const biliFeature = fs.readFileSync(path.join(ROOT, 'plugins', 'SurfCore-X', 'modules', 'builtin', 'bili', 'feature.js'), 'utf8');
+  const biliFeature = fs.readFileSync(path.join(ROOT, 'plugins', 'surfcore', 'modules', 'builtin', 'bili', 'feature.js'), 'utf8');
   assert.match(biliFeature, /\/api\/bili\/share-now', \{ method: 'POST', body: \{\}/, '分享代理必须带 JSON body');
 }
 

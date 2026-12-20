@@ -5,7 +5,7 @@
   "apiVersion": 1,
   "kind": "plugin",
   "description": "QQ 里除「收发消息」以外的功能：动态（发/删/点赞/评论/看）、群管理（禁言/解禁/踢人/改名片/入群申请/退群）、资料与好友（看资料/改签名/名片点赞/好友申请）。停用后这些工具会被工具白名单直接拒绝，设置页这一组也会灰掉。",
-  "installHint": "这些工具由 MCP server `mcp__snowluma__`（群管理）与 `mcp__social__`（动态/资料）提供；模块只负责归属、开关与提示词。发动态的「每天几条」是给模型看的软约束，硬约束是模块开关。",
+  "installHint": "这些工具由 MCP server `mcp__snowluma__`（群管理）与 `mcp__social__`（动态/资料）提供；模块负责归属、开关、提示词注入与入群申请巡检。发动态的「每天几条」是给模型看的软约束，硬约束是模块开关。",
   "author": "SurfCore-X",
   "defaultEnabled": true,
   "permissions": [
@@ -44,6 +44,15 @@
     { "name": "mcp__social__qq_delete_friend", "description": "删除好友", "ownerOnly": true },
     { "name": "mcp__snowluma__qq_send_poke", "description": "拍一拍（群聊/私聊）" }
   ],
+  "app": {
+    "title": "QQ 拓展",
+    "icon": "qq",
+    "order": 20,
+    "ui": "form",
+    "sections": [
+      { "id": "overview", "title": "QQ 扩展", "order": 20, "icon": "puzzle" }
+    ]
+  },
   "panel": {
     "title": "QQ 拓展",
     "icon": "qq",
@@ -63,7 +72,9 @@
         "note": "禁言/踢人/改名片/入群申请/退群。改成「关」后提示词会要求模型不做这些动作。",
         "fields": [
           "allowGroupAdmin",
-          "adminRequiresOwner"
+          "adminRequiresOwner",
+          "reviewJoinRequests",
+          "joinReviewIntervalMinutes"
         ]
       }
     ]
@@ -101,6 +112,20 @@
       "label": "群管理动作必须你亲口要求",
       "default": true,
       "hint": "开着时提示词要求「你明确说了对象和动作才执行」；群友要求一律拒绝。"
+    },
+    "reviewJoinRequests": {
+      "type": "boolean",
+      "label": "自动巡检入群申请",
+      "default": true,
+      "hint": "检测到机器人在某个群是管理员/群主后，按间隔自动查待审申请；发现新申请会写进提示词，并静默提醒主人的私聊会话去处理。关掉后不巡检。"
+    },
+    "joinReviewIntervalMinutes": {
+      "type": "integer",
+      "label": "入群申请巡检间隔（分钟）",
+      "default": 10,
+      "min": 1,
+      "max": 120,
+      "hint": "每隔多少分钟查一次待审入群申请；最短 1 分钟。"
     }
   }
 }

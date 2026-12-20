@@ -1,0 +1,47 @@
+# 本文件由 scripts/build-agent-preset-patches.mjs 生成，请勿手工编辑。
+# 源：dsh/agent-presets/mc-chat/preset.yml + agent.cordis.yml（人格正文与工具面都在那里改）。
+# 作用：把 mc-chat 作为一条 @deepseek-ai/dsh-agent-preset 行插入 profile（DSH 0.1.7+ 的 preset 机制）。
+# 守卫行 qq-tool-restrict 用裸说明符 surfcore/qq-tool-restrict.mjs：子行 name 按 profile 目录解析，
+# 该包以 link: 依赖注册在 profile package.json（node_modules junction 由 setup-dsh.mjs 维护）。
+- insert:
+    - id: preset-mc-chat
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: mc-chat
+        name: MC 生活角色
+        description: 她在 Minecraft 里的身体：只看/听游戏里的事，用 minecraft 工具行动，不碰 QQ 工具。
+        order: 12
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              suffix: This conversation happens inside Minecraft.
+              prefix: You are a coding agent powered by the {{model}} model.
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: qq-tool-restrict
+            name: surfcore/qq-tool-restrict.mjs
+            config:
+              allowedPrefixes:
+                - mcp__minecraft__
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 50000
+                  headChars: 45000
+                  tailChars: 2000

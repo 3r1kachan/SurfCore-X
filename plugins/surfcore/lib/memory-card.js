@@ -51,6 +51,12 @@ function serialize(task) {
   return next;
 }
 
+/** 让同进程的其他记忆写入者共用维护器串行锁，避免整文件读改写互相覆盖。 */
+export function withMemoryCardWriteLock(task) {
+  if (typeof task !== 'function') throw new TypeError('记忆卡写入任务必须是函数');
+  return serialize(task);
+}
+
 /** 切换角色前等这里清空：保证没有半截维护/压缩正在写旧角色的卡。 */
 export function memoryCardIdle() {
   return chain.catch(() => {});
@@ -93,29 +99,35 @@ function readInboxLines() {
 
 /** 一级记忆（对人的印象）的人工/工具来源：memory-impressions.json。 */
 function readCuratedImpressions() {
+  const file = pathsNow().impressionsJson;
+  if (!file) return [];
+  let raw;
   try {
-    const file = pathsNow().impressionsJson;
-    if (!file) return [];
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const doc = Array.isArray(raw) ? { entries: raw } : (raw && typeof raw === 'object' ? raw : { entries: [] });
-    const list = Array.isArray(doc.entries) ? doc.entries : [];
-    const entries = list.filter((entry) => entry && typeof entry === 'object' && entry.target && entry.text);
-    if (!entries.length) return [];
-    // 每周整理一次：按最近更新时间重排亲近层（她自己改过层的人一周内保持原层）。
-    const cfg = memoryCardConfig();
-    const days = Math.max(1, Number(cfg?.impressionConsolidateDays) || 7);
-    const last = Number(doc.lastConsolidatedAt) || 0;
-    if (Date.now() - last >= days * 24 * 60 * 60 * 1000) {
-      const result = consolidateImpressions(entries.map((entry) => ({ ...entry })), cfg, Date.now());
-      doc.entries = result.entries;
-      doc.lastConsolidatedAt = Date.now();
-      try { writeJsonAtomic(file, doc); } catch {}
-      return result.entries.filter((entry) => entry && entry.target && entry.text);
-    }
-    return entries;
-  } catch {
-    return [];
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    const wrapped = new Error(`读取一级记忆文件失败：${error?.message ?? error}`, { cause: error });
+    wrapped.code = 'IMPRESSION_DOC_INVALID';
+    throw wrapped;
   }
+  const doc = Array.isArray(raw) ? { entries: raw } : raw;
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.entries)) {
+    const error = new Error('一级记忆文件结构无效：entries 必须是数组');
+    error.code = 'IMPRESSION_DOC_INVALID';
+    throw error;
+  }
+  const entries = doc.entries.filter((entry) => entry && typeof entry === 'object' && entry.target && entry.text);
+  if (!entries.length) return [];
+  // 每周整理一次：按最近更新时间重排亲近层（她自己改过层的人一周内保持原层）。
+  const cfg = memoryCardConfig();
+  const days = Math.max(1, Number(cfg?.impressionConsolidateDays) || 7);
+  const last = Number(doc.lastConsolidatedAt) || 0;
+  if (Date.now() - last >= days * 24 * 60 * 60 * 1000) {
+    const result = consolidateImpressions(entries.map((entry) => ({ ...entry })), cfg, Date.now());
+    writeJsonAtomic(file, { ...doc, entries: result.entries, lastConsolidatedAt: Date.now() });
+    return result.entries.filter((entry) => entry && entry.target && entry.text);
+  }
+  return entries;
 }
 
 function readCardSafe() {

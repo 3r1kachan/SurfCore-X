@@ -50,9 +50,6 @@ export function createIncomingDomain(deps) {
       queuedHintAt,
       sessionPromises,
       drainPromptQueue,
-      slangWindows,
-      slangExtractionCooldowns,
-      slangSubmitTimes,
       cancelSocialTimers,
       clearSocialV2Timers,
       pendingWakeKeys,
@@ -69,7 +66,6 @@ export function createIncomingDomain(deps) {
       isSpamCommandText,
       ensureFishGroupName,
       extractForwardIds,
-      feedSlangWindow,
       bot,
       evaluateConversationFishGuard,
       text,
@@ -101,7 +97,7 @@ export function createIncomingDomain(deps) {
       activeKeyBySession,
       enqueueForRetry,
       withAlignmentContext,
-      withSlangContext,
+      withTimeContext,
       resolveMediaList,
       isCurrentSession,
       shouldAuditKey,
@@ -312,9 +308,6 @@ export function createIncomingDomain(deps) {
           social.pendingSummaries.delete(key);
           social.states.delete(key);
           social.silentContext.delete(key);
-          slangWindows.delete(key);
-          slangExtractionCooldowns.delete(key);
-          slangSubmitTimes.delete(key);
           cancelSocialTimers(key);
           clearSocialV2Timers(key);
           pendingWakeKeys.delete(key);
@@ -398,8 +391,6 @@ export function createIncomingDomain(deps) {
       }
       const sender = displayName;
       appendSocialV2Message(key, sender, textContent, plainContent, quoteTargetIsSelf, isOwner, event.message_id ?? event.msg_id ?? null, mediaList, event.user_id ?? null, extractForwardIds(event.message ?? []));
-      // 二代同样收集群聊黑话学习素材（AI 自主提交之外，桥接仍自动提取高频陌生词）
-      if (kind === 'group') feedSlangWindow(key, sender, plainContent);
       if (socialV2.paused) {
         appendActivity(`${key} [reserved2] AI 已暂停，消息仅入库不唤醒：${textContent.slice(0, 80)}`);
         return;
@@ -459,11 +450,6 @@ export function createIncomingDomain(deps) {
       }
       appendActivity(`${key} [reserved2] 消息已入未读：${textContent.slice(0, 80)}`);
       return;
-    }
-
-    // 黑话学习素材：只从群聊普通消息进入滚动窗口（命令/角色控制语不学；只学当前消息自己的文字，不学引用原文）
-    if (kind === 'group') {
-      feedSlangWindow(key, event.sender?.card || event.sender?.nickname || String(event.user_id), plainContent);
     }
 
     // 鱼群保护：chat / reserved 模式也走同一套判定（reserved2 在下面的分支里单独拦）。
@@ -722,10 +708,10 @@ export function createIncomingDomain(deps) {
       const qq = String(last?.userId ?? '').replace(/\D/g, '');
       recordWakeRequester(sessionId, key, qq);
     } catch { /* 记录失败不影响投递 */ }
-    let content = [{ type: 'text', text: withAlignmentContext(key, withSlangContext(promptText)) }];
+    let content = [{ type: 'text', text: withAlignmentContext(key, withTimeContext(promptText)) }];
     if (Array.isArray(mediaList) && mediaList.length > 0) {
       const imageParts = await resolveMediaList(mediaList);
-      content = [{ type: 'text', text: withAlignmentContext(key, withSlangContext(promptText)) }, ...imageParts];
+      content = [{ type: 'text', text: withAlignmentContext(key, withTimeContext(promptText)) }, ...imageParts];
     }
     if (!isCurrentSession(key, sessionId)) throw new Error('投递前会话已重置或权限已变化');
     const accepted = await api.sessions.prompt({

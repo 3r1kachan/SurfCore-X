@@ -8,7 +8,7 @@
         h("div", { className: "qbw-infobox" },
           "「目的」现在是一个独立栏目：管她什么时候主动找你、想说什么；载体固定 QQ（桌宠已移除）。",
           "主动搭话都走 QQ：私聊直接发你，群里按群策略来。"),
-        h("div", { className: "qbw-hint" }, "载体：QQ（桌宠已移除，陪伴能力改在 QQ 侧；设置页「陪伴」页可试一句）"),
+        h("div", { className: "qbw-hint" }, "载体：QQ（桌宠已移除，陪伴能力改在 QQ 侧；可在顶部「人格」页的「角色」「目的」里调整）"),
         h(PurposeCard, { cfg: qq, set: setQq, busy, setBusy, toast, carrier: qq?.purpose?.carrier }));
     }
 
@@ -194,8 +194,8 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
             h("h4", null, "QQ 早安问候"),
             h("p", null, "每天固定时间给指定 QQ 发一句早安；只在 DSH 在线时发，换着花样，不 @ 人。"),
             h("p", { className: "qbw-hint" },
-              "⚠️ 示例账号需要和早安对象「互为 QQ 好友」：QQ 对陌生人/单向好友的私聊会直接拒绝（result=16「请先添加对方为好友」）。",
-              "桥接发之前会先查示例账号这边的好友列表并提示；请确保对方也加了示例账号，别只单向添加。",
+              "⚠️ 小肥鱼需要和早安对象「互为 QQ 好友」：QQ 对陌生人/单向好友的私聊会直接拒绝（result=16「请先添加对方为好友」）。",
+              "桥接发之前会先查小肥鱼这边的好友列表并提示；请确保对方也加了小肥鱼，别只单向添加。",
               "08:00 没发出去时会在 3 小时内补发，DSH 掉线则每 10 分钟重试；试发失败会直接显示原因。"),
             h(Field, {
               f: { path: ["greetings", "enabled"], label: "启用早安问候", kind: "switch" },
@@ -208,7 +208,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
               onChange: (v) => set(["greetings", "morning", "time"], v),
             }),
             h(Field, {
-              f: { path: ["greetings", "morning", "uin"], label: "要问候的 QQ", hint: "必须是 allow.private 里的 QQ，且与示例账号「互为好友」", kind: "text" },
+              f: { path: ["greetings", "morning", "uin"], label: "要问候的 QQ", hint: "必须是 allow.private 里的 QQ，且与小肥鱼「互为好友」", kind: "text" },
               value: getPath(cfg, ["greetings", "morning", "uin"]),
               onChange: (v) => set(["greetings", "morning", "uin"], v),
             }),

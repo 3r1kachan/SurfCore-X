@@ -232,6 +232,28 @@ window.__ModuleLoader__.load({
 .qbw-budget-note .qbw-hint{max-width:760px;line-height:18px}
 .qbw-budget-note .qbw-btn{flex:0 0 auto}
 @media(max-width:860px){.qbw-budget-grid{grid-template-columns:1fr}.qbw-budget-meters{grid-template-columns:1fr}}
+/* ── 动态视觉交互（2026-12-19）：入场 / 过渡 / 悬停反馈 ──────────── */
+.qbw-app{animation:qbw-view-in .3s cubic-bezier(.22,.8,.3,1) backwards}
+@keyframes qbw-view-in{from{opacity:0}to{opacity:1}}
+.qbw-card,.qbw-item,.qbw-rec,.qbw-btn,.qbw-tab,.qbw-input,.qbw-select,.qbw-textarea,.qbw-chip,.qbw-group-toggle,.qbw-budget-summary,.qbw-admin,.qbw-alias{transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease,transform .18s cubic-bezier(.22,.8,.3,1)}
+.qbw-btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 5px 14px rgba(0,0,0,.22)}
+.qbw-btn:active:not(:disabled){transform:translateY(0) scale(.97)}
+.qbw-card:hover,.qbw-item:hover,.qbw-rec:hover{border-color:rgba(110,168,254,.4)}
+.qbw-card:hover{box-shadow:0 8px 22px rgba(0,0,0,.18)}
+.qbw-input:hover,.qbw-select:hover,.qbw-textarea:hover{border-color:rgba(110,168,254,.4)}
+.qbw-tab.on{box-shadow:inset 0 -2px 0 rgba(110,168,254,.35)}
+.qbw-chip:hover{transform:translateY(-1px)}
+.qbw-chip:active{transform:scale(.96)}
+.qbw-dot.ok i{animation:qbw-breathe 2.4s ease-in-out infinite}
+@keyframes qbw-breathe{0%,100%{box-shadow:0 0 0 0 rgba(47,191,113,.5)}50%{box-shadow:0 0 0 4px rgba(47,191,113,0)}}
+.qbw-meter>i,.qbw-progress>i{transition:width .4s cubic-bezier(.22,.8,.3,1),background-color .25s ease}
+.qbw-modal-backdrop{animation:qbw-fade-in .2s ease backwards;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.qbw-modal{animation:qbw-modal-in .28s cubic-bezier(.22,.8,.3,1) backwards}
+@keyframes qbw-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes qbw-modal-in{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){
+  .qbw-app,.qbw-dot.ok i,.qbw-btn,.qbw-card,.qbw-item,.qbw-rec,.qbw-tab,.qbw-input,.qbw-select,.qbw-textarea,.qbw-chip,.qbw-modal,.qbw-modal-backdrop,.qbw-meter>i,.qbw-progress>i,.qbw-group-toggle,.qbw-budget-summary,.qbw-admin,.qbw-alias{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
 `;
 
     // ── 基础工具 ────────────────────────────────────────────────────────────

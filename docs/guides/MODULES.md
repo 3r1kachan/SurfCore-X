@@ -2,6 +2,7 @@
 
 > 一句话：**核心永远在，其余都可以卸掉。**
 > 核心 = QQ 收发、身份校验、会话、配置读写（`lib/index.js`）。
+> 语音、B站、记忆、Minecraft……都在 `modules/` 下，可以整块开关、单独配置、单独管工具白名单。
 
 ---
 
@@ -286,6 +287,7 @@ $env:SURFCORE_MODULE_VOICE_DISABLED = "1"   # 变量名 = SURFCORE_MODULE_<大�
 
 ## 8.5 模块自有界面与「模块配置」页
 
+模块可以有自己的设置界面（像语音、B站、观看历史、记忆、Minecraft 那样），但它**不再出现在设置页顶部标签行**：
 
 | 位置 | 放什么 |
 | --- | --- |
@@ -317,6 +319,7 @@ $env:SURFCORE_MODULE_VOICE_DISABLED = "1"   # 变量名 = SURFCORE_MODULE_<大�
 | `handleBili`（含 QR 登录、会话权限、自动化、鱼群、观看历史分支） | 已搬到 `modules/builtin/bili/feature.js` |
 | `handlePet`（桌宠/Electron） | 已删除（2.2.1 起不再随包分发） |
 | `handleMemory` | 已搬到 `modules/builtin/memory/feature.js` |
+| `handleMc` + `mcAgentPath` / `pidAlive` / `fetchGameState` | 已搬到 `modules/builtin/minecraft/feature.js`（MCP server 的注册仍在 DSH profile，见 §12） |
 
 判断标准：**内核 `lib/index.js` 只留"路由分发 + 跨模块共享能力"**；一个功能在停用后仍能从内核访问到，就算没搬干净。
 
@@ -364,6 +367,7 @@ $env:SURFCORE_MODULE_VOICE_DISABLED = "1"   # 变量名 = SURFCORE_MODULE_<大�
 | 边界 | 为什么 | 谁能解决 |
 | --- | --- | --- |
 | 模块和内核在**同一个 Node 进程** | 模块是 `import()` 进来的 ES 模块，不是子进程 | 超时/熔断只能挡住异步卡死；同步死循环要 worker/子进程（未做） |
+| `mcp-minecraft` 这个 MCP server 不归模块管 | 它由 DSH profile 的 `cordis.patch.yml` 注册（DSH 自己拉起进程），模块无权改 profile | 用户手动改 profile / 跑 `setup-dsh.mjs`；模块只能管游戏内 `mc-agent.mjs` 代理，`GET /api/modules/minecraft/mcp` 可查它有没有注册 |
 | 模块不能凭空给模型加一个 MCP **server** | 一个 server 要在 profile 里注册（`command`/`args`） | `registerTool` 只能往已注册的 `mcp-modules` 里加工具 |
 | 工具表是「插件侧」的真相，模型侧有缓存 | MCP 客户端自己缓存 `tools/list` | 见 §11.3 |
 | 模块配置只能存 `state.json` | 内核不替模块写 `config.json`（避免和用户手改打架） | 想出版本控制就自己拷 `state.json` 里那一段 |
@@ -380,8 +384,20 @@ $env:SURFCORE_MODULE_VOICE_DISABLED = "1"   # 变量名 = SURFCORE_MODULE_<大�
 - **危险动作**：manifest 里标 `ownerOnly: true`（发/删动态、踢人、禁言、改名片、退群、改资料），群友的话触发不了。
 - **软约束**：设置页两组（动态：自主发/每天几条/间隔；群管理：是否允许/是否必须主人要求）只写进提示词，
   不做运行时拦截——想硬拦截就在 MCP 侧加。
-- **提示词位置**：`dsh/agent-presets/qq-chat-v2/agent.cordis.yml` 的【QQ 拓展：动态与群管理】。
-  改完跑 `node scripts/build-agent-preset-patches.mjs`，再让 profile 重新应用（重启 DSH）。
+- **提示词注入（2026-12-18 起）**：模块在启动 / 配置变更 / 巡检结果变化时生成
+  `~/.dsh/surfcore/qq-extra-prompt-qq.md`（`feature.buildPrompt()`），桥接每次唤醒用
+  `helpers.qqExtraPromptBlock()` 读它注入（`src/runtime/main.js` 的 `buildWakePromptV2` 的 `qqExtraLine`）。
+  模块停用时文件被清掉，桥接读不到就不注入——不再写进预设 `qq-chat-v2`（预设里那一段已删除）。
+  注入内容按当前配置动态生成：动态额度用完会改成「额度用完了」；有管理群 / 待审申请会列出摘要。
+- **入群申请自动巡检**：模块每 60 秒检查一次是否到了间隔（`joinReviewIntervalMinutes`，默认 10 分钟，最小 1 分钟）。
+  先 `get_login_info` + `get_group_list` 逐群 `get_group_member_info` 查自己是不是 owner/admin；
+  有管理群才查 `get_group_system_msg`，把 `checked !== true` 的申请过滤进 prompt 文件。
+  发现**新的**待审申请且指纹变了，就调控制台 `POST /api/console/notify-ai`（key=`private:<ownerQQ>`）
+  静默提醒主人私聊会话去调 `qq_join_requests` / `qq_handle_join_request` 处理。
+  开关：`reviewJoinRequests`（默认开）、`joinReviewIntervalMinutes`（默认 10）；群管理关掉时整段跳过。
+- **调试接口**：`GET /dsh-surfcore/api/qq-extra/join-review` 看最近一次巡检结果，
+  `POST /dsh-surfcore/api/qq-extra/review-now` 立即巡检一次，
+  `GET /dsh-surfcore/api/qq-extra/prompt` 看当前提示词文本。
 - **记账**：`state/qq-extra.json`；`GET /dsh-surfcore/api/qq-extra/status` 看额度，
   `POST /dsh-surfcore/api/qq-extra/post-log` 由模型发完动态后自己记一笔。它不是平台真实计数，别当账单。
-- **测试**：`plugins/surfcore/scripts/test-qq-extra.mjs`（清单/权限/工具前缀/危险动作标注/配置校验/面板一致/跨天重置）。
+- **测试**：`plugins/surfcore/scripts/test-qq-extra.mjs`（清单/权限/工具前缀/危险动作标注/配置校验/面板一致/跨天重置/提示词注入）。

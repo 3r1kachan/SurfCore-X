@@ -35,7 +35,7 @@ assert.match(scheduler, /memoryCardBlockForBili\(\)/, 'B站记忆卡块没有接
 assert.match(index, /startMemoryCardTimer\(\{ log: pluginLog, callBridge \}\)/, '插件没有启动记忆卡定时维护');
 assert.match(index, /\/memory-card/, '插件缺少记忆卡 API 路由');
 assert.match(index, /handleMemoryCard/, '插件缺少记忆卡处理器');
-assert.match(read('plugins/SurfCore-X/lib/services/overview.js'), /memoryCard: memoryCardStatusNow\(\)/, '概览没有记忆卡状态');
+assert.match(read('plugins/surfcore/lib/services/overview.js'), /memoryCard: memoryCardStatusNow\(\)/, '概览没有记忆卡状态');
 assert.match(index, /memoryCardTimer\?\.stop/, '插件销毁时没有停记忆卡定时器');
 
 // 4) 控制台：容量条 / 弹窗 / 规则面板。

@@ -5,6 +5,305 @@
 
 ---
 
+## 快照：2026-12-20 16:30（内置 LLBot 底座、四页签人格页与 Tidal X 标识，待发布）
+
+### 当前进度
+
+- 用户 m22312 决定「把下好的底座移植一下就好了呀」后，W2 自研原生协议停止并隔离（`~/.dsh/_quarantine/surfcore-w2-stopped-20261220/` 等），本批不重启；SnowLuma 对等能力深度补全暂缓。
+- **内置 LLBot v9.0.13 底座**：`desktop/vendor/llbot/cli`（341 文件 9,421,822 B，GPL-2.0，含 LICENSE/README，无 data/logs）随便携包分发；`desktop/host/llbot.mjs`（1026 行）自动拉起/停止/重启（只停 owned 且命令行匹配进程、`--parent-pid` 孤儿保护、端口 3080+20 顺延、数据 `state/llbot/data`、状态 `state/llbot-desktop.json`、日志 `state/llbot/logs/host-llbot.log`、日志脱敏、错误码）；`desktop/host/server.mjs` 新增 `GET /dsh-surfcore/api/desktop/llbot/status|logs`、`POST /dsh-surfcore/api/desktop/llbot/{start,stop,restart}`（同源、409、结构化 code/error/hint）；`desktop/main.cjs` 默认在 `qq.backend=llbot` 且 `qq.llbot.autoStart!==false` 时自动拉起、退出先关 host 再停 owned 进程；默认跳过 SnowLuma 除非用户显式 `snowluma.autoStart:true`；`SURFCORE_SKIP_AUTOSTART=1` 全跳；`config.example.json` 新装默认 `qq.backend:"llbot"`、`qq.enabled:true`、`qq.llbot.autoStart:true`、`webuiPort:3080`；`src/runtime/helpers.js` 桌面 dataDir 默认 `<数据根>/state/llbot/data`，旧配置仍 `legacy-snowluma` 缺省启用且不自动迁移。
+- **QQ 桥接页内置 LLBot 面板**：`desktop/renderer/qq-bridge/{backend.jsx,qq-backend.js}` 状态、启动/停止/重启/打开 WebUI、日志、插件+登录+Auth Token 真实提示；外部连接向导与 `/qq-backend` API 保留。OneBot 11 / NT Protocol 插件不随包：需 WebUI 插件市场安装，QQ 登录在官方 QQ 客户端完成并按插件提示填 Auth Token（不伪造免登录）。
+- **四页签与人格页**：`desktop/renderer/main.jsx` 顶部「主页面 / 人格 / QQ 桥接 / 设置」；`plugins/SurfCore-X/lib/client/parts/90-shell.js` 在桌面端隐藏设置里的「陪伴」「角色」「目的」，把「角色」「目的」提升为人格页两个子页签（位于主页面与 QQ 桥接之间，保持挂载不丢草稿）；设置页保留「功能设置 / 个性化」与插件其它页；修正 `.qbw-tabs`/`.qbw-body` 12px 边距、四页签滑块 `calc((100% - 15px) / 4)`、页签动效随 `--sc-motion-speed`。
+- **Tidal X（潮汐 X）Logo**：`desktop/branding/{logo.svg,logo-mark.svg,icon.ico(7 帧 16–256),icon-256.png,icon-512.png,favicon-32.png,README.md}`、`scripts/build-branding.py`、`scripts/patch-exe-icon.mjs`（零 npm 依赖 PowerShell P/Invoke，`--check` 7 帧）；`desktop/renderer/brand.js`（data URL）、顶栏 `.sc-brand-mark`、favicon、`BrowserWindow.icon`；`scripts/build-portable.mjs` 校验/复制 branding、把 ICO 写入 `SurfCore-X.exe` 并校验。
+- **回归**：`desktop/renderer/bundle.js` 891.0kb；定向 `test-desktop-qqbridge-shell`、`test-desktop-appearance`、`test-desktop-ui-state` 18、`test-renderer-grid-snap` 7、`test-qqbridge-model` 222、`test-qqbridge-ui-render`、`test-qqbridge-llbot-ui` 465、`test-desktop-llbot` 13/13、`test-client-parts` 22、`test-desktop-branding` 全过；全量 `node scripts/test-audit.mjs` → **124/124 scripts passed**（exit 0；日志 `%TEMP%\surfcore-audit-final.log`）。
+- **构建（2026-12-20 16:24:58）**：`node scripts/build-portable.mjs` exit 0；`dist/SurfCore-X-3.0.0-win-x64.zip` **207,046,540 字节 / 6,185 条目**；包内 exe 251,020,800 B、图标 7 帧（解包后 `patch-exe-icon --check` 通过）；zip 内 `vendor/llbot` 403 条目（无 data/logs）、无 `config.json`/用户 `state`/`characters`/`memory`/`roles`/`backups`/`bili`/`modules`（banned 0）；zip 内 `README.md` 31,017 B `2E494A31447F8CA1`、`README.en.md` 22,987 B `2DA20CDE666B7B9E`、`main.cjs` 14,916 B `ADC1BC6745C99725`、`config.example.json` 10,634 B `F6F81633EBF73E64`、`renderer/bundle.js` 912,432 B `1A4059E00EAE8F09`、`renderer/index.html` 81,718 B `D57D563B26909FB3`、`branding/icon.ico` 135,208 B `3E9A65010329BC09`、`host/llbot.mjs` 45,581 B `8256585A97E57B0F`、`host/server.mjs` 33,400 B `E79B86DFEAC0A3EA`、`scripts/test-audit.mjs` 16,689 B `D5485CF33F3F89CE`；`使用说明.md` 2,113 B `F51563A1F3750353`（已写内置 LLBot/插件/登录提示）。
+- **仅同步 E（不同步 D）**：扫描 dist app 5,309 文件 → 复制 372、未变 4,937、备份 17；根 `SurfCore-X.exe`（251,020,800 B，图标校验 7 帧）与 `使用说明.md`（2,113 B）更新，根 bat 未变；合计复制 374、备份 19、错误 0；备份目录 `C:\Users\18136\.dsh\_quarantine\surfcore-portable-pre-llbot-20261220-1626`；同步后 dist↔E 核对 5,309 文件 mismatch 0/missing 0；用户数据 baseline **71/71** 哈希与字节数一致，E `config.json` `3B58D297F4F6DBF0`/10,082 B/mtime 2026-12-19 19:48:43 保留。D 盘旧插件目录本批未同步。
+- **文档**：`README.md` / `README.en.md` / `CHANGELOG.md` 已补本批；新增 `docs/cases/2026-12-20-llbot-builtin-ui-logo.md` 并在 `docs/cases/README.md` 顶部登记；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-20 16:30`（含交接块）；本快照。
+- **任务缓存清理（已完成，2026-12-20 16:31）**：删除 `%TEMP%` 下本任务 14 项缓存/日志/探针目录，释放约 **1,478.5 MB**（`sc-llbot-plugins-probe`、`sc-llbot-port`、`sc-llbot-probe-449a7f7c`、`sc-verify-exe`、`surfcore-brand-explore`、`surfcore-fish-guard-Cc33Rn`、`surfcore-share-dynamic-Yh5YZl`、`qqbridge-llbot-out.txt`、`qqbridge-model-out.txt`、`qqbridge-shell-out.txt`、`qqbridge-ui-render-out.txt`、`surfcore-audit-final.log`、`surfcore-build-final.log`、`surfcore-e-baseline.json`）；匹配本任务前缀的剩余候选项为 0。保留 `%TEMP%\QQ_*.png` 4 个（非本任务产物）以及用户数据、`~/.dsh/_quarantine` 备份（含 `surfcore-portable-pre-llbot-20261220-1626`）与交付物。
+
+### 未验证 / 残余
+
+- 真实 Electron 窗口首次启动自动拉起内置 LLBot / 退出清理未真机点击；真实 LLBot v9.0.13 进程在用户机器拉起、真实 QQ 登录、WebUI 插件市场安装 OneBot 11/NT Protocol 插件与 Auth Token 流程未真实验证；真实 QQ 消息/群事件未测；exe 图标未在资源管理器逐尺寸目视。
+- `npm run test:regressions` 全量未复跑；`npm run privacy-scan` 基线未复核；工作区未 commit、版本 3.0.0 不 bump；W2 自研协议保持停止并隔离、SnowLuma 对等能力暂缓（无用户新要求不重启）。
+
+### 下一步（按序）
+
+1. 用户真机验：完全退出旧 `SurfCore-X`/任务栏固定项后运行 E 盘 `SurfCore-X.exe`（新图标）→ 主页面/人格/QQ桥接/设置四页签；QQ 桥接页确认内置 LLBot 状态 → 打开 WebUI → 插件市场安装/启用 OneBot 11（或 NT Protocol）→ 官方 QQ 客户端登录 → 按插件提示填 Auth Token；若要关闭自动拉起改 `qq.llbot.autoStart:false` 或设 `SURFCORE_SKIP_AUTOSTART=1`。
+2. ✅ 已完成本任务 `%TEMP%` 缓存/日志/探针清理（2026-12-20 16:31，见上「任务缓存清理」记录）；保留 `QQ_*.png`、用户数据、`~/.dsh/_quarantine` 备份与交付物。
+3. 发布按 `docs/RELEASE-QUEUE.md` 顶部（2026-12-20 16:30 批次）交接；编辑会话不 bump/tag/推送。
+
+## 快照：2026-12-20 14:36（动画程度滑块 + 主题过渡增强，待发布）
+
+### 当前进度
+
+- 用户 m22020 反馈上一版主题动效只处于「低和中之间」，要求增加动画程度滑块；另 m22028 要求全部完成后清理任务缓存。已在 14:11 批次之上完成：
+  - `desktop/renderer/appearance.js`：新增 `MOTION_MIN/MAX/DEFAULT=0/100/65`、`MOTION_LEVELS`（0/30/55/80/100 → 关闭/低/中/高/极高）、`motionLevelOf`、`motionProfile`（`power/speed/strength/durationMs/orb`）；`DEFAULT_APPEARANCE.motion`；`readAppearance` 缺省补 65、整数 0–100 校验；`ensureThemeTransitionStyle` 升级为 `sc-theme-wash` + `sc-theme-orb` + `sc-theme-sheen` + `sc-theme-ring` + `sc-theme-root-breathe`；`playThemeTransition(root, mode, tokens, motion)` + `previewThemeTransition`；`applyAppearance` 写入 `data-sc-motion`、`--sc-motion-power`、`--sc-motion-speed`（签名不含 motion）。
+  - `desktop/renderer/personalization.jsx`：新增「动画效果」`[data-motion-field]`（`动画程度` 0–100% + 分档徽章 `data-motion-level` + `预览主题过渡` 按钮）；`useLayoutEffect` 依赖加 `draft.motion`。
+  - `desktop/renderer/index.html`：`:root` 加 motion 变量；`html[data-sc-motion="off"]` 全停规则；环境光、入场/悬停/卡片/弹窗/加载/QQ 桥接/设置动画时长与位移按 motion 缩放；`.sc-prefs-motion*` 样式。
+  - 测试：`scripts/test-desktop-appearance.mjs` 扩充（motion 默认/旧存档补全/越界/分档/profile/applyAppearance/SSR/shell/bundle 标记）；`scripts/test-desktop-qqbridge-shell.mjs` 页签滑块断言改为 `calc(0.32s * var(--sc-motion-speed...))`。
+- 验证：`node desktop/scripts/build-renderer.mjs`（852.6 kb）；`node scripts/test-audit.mjs` → **123/123 scripts passed**（exit 0；`%TEMP%\surfcore-audit-motion.log`）；定向 appearance 通过、ui-state 18、qqbridge-model 222、qqbridge-llbot-ui 317、qqbridge-ui-render、shell 全部通过；无头 Edge+真实 host 实测：初始 high/65/power 1.478/speed 1.183/card 0.44954 s；拖到 100 → extreme/power 2.22/speed 1.4/card 0.532 s；点击预览：wash+ring 出现、washDuration 1.66 s、1.8 s 后清理、`exceptions: []`；截图 `%TEMP%\sc-ui-personalization.png`。
+- 构建：`node scripts/build-portable.mjs` exit 0（**14:36:46**）：`dist/SurfCore-X-3.0.0-win-x64.zip` **203,212,819 字节 / 5,768 条目**；解压 `README.md` 29,605 B `B862B118AC34A1D1`、`README.en.md` 22,352 B `B391035EA8AC60FB`、`renderer/bundle.js` 873,056 B `C744F12BC8009988`、`renderer/index.html` 81,205 B `291D74BF346E9592`、`scripts/test-desktop-appearance.mjs` 10,881 B `753B62C05DAE8E8C`、`scripts/test-desktop-qqbridge-shell.mjs` 13,027 B `BC1CDFFD7187E369`；dist 无 `config.json`、state 0 文件。
+- E 同步：只更新 6 个文件（README.md/README.en.md/renderer bundle+index/2 个测试），备份 6 到 `C:\Users\18136\.dsh\_quarantine\surfcore-portable-pre-motion-20261220-1438`、0 差异；E 用户 config `3B58D297F4F6DBF0`/10,082 B/mtime 2026-12-19 19:48:43、state=7、characters=3、memory=1、modules=4、backups=7 保留。按用户 m22225：独立 app 不再要求与旧 DSH 插件目录（D 盘）同步差异；D 此前同步仅作历史记录，后续交付只以 `dist/` 和 E 独立 app 为准。
+- 文档：新增 `docs/cases/2026-12-20-motion-intensity.md` 并在 `docs/cases/README.md` 顶部登记；`README.md` / `README.en.md` / `CHANGELOG.md` 已补；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-20 14:36`（含交接块）；本快照。
+- 任务缓存清理（用户 m22028，2026-12-20 14:44）：已删除 `%TEMP%` 下本任务的前缀缓存 551 项（`sc-*`、`surfcore-*`、`w1-*`、`qq-*`、`qq_*`、`qqbridge`、`oss-engine-ref`、`llbot*`、`llb-*`、`onebot*`、`native-*`；合计 945,669,683 字节；含截图 `sc-ui-personalization.png` 与全部测试日志/探针/临时数据），并删除仓库根 `.grid-build2.log`；未删除用户数据、`QQ_*.png`、DSH 自身临时文件、`~/.dsh/_quarantine` 备份与任何交付物。
+
+### 未验证 / 残余
+
+- 真实 Electron 窗口逐帧观感/低端机帧率未测；内嵌 SnowLuma 官方 WebUI 不继承主题；`bundle.css` 仍 75 B 占位；仅无头 Edge（未跨浏览器）；动效 0 档对第三方模块自定义动画仅 `html[data-sc-motion="off"]` 全局规则覆盖；真实 QQ 协议/W1 真实登录等仍由大目标后续轮次推进；工作区未 commit、版本 3.0.0 不 bump。
+
+### 下一步（按序）
+
+1. ✅ 已按用户 m22028 清理本轮任务缓存（见上）。
+2. 继续大目标（自研 QQ 零前置/功能对等）：原 goal 仍 active——下一轮按 `docs/plans/qq-native-master-roadmap.md` 推进 W2+；真实协议受 D1–D10 用户拍板与 G2 许可/签名门禁约束。
+
+## 快照：2026-12-20 14:11（主题切换动效/色盘 + W1 / Phase 0 零前置 Native QQ 底座，待发布）
+
+### 当前进度
+
+- 本轮（HEAD `75c6080`，工作区未提交，`commits=worktree`，版本 3.0.0 不 bump）在 13:10 批次之上完成：
+  - **主题体验（用户 2026-12-20 13:31 请求）**：`desktop/renderer/appearance.js` 增 `themeColor`/`accentColor`（`#RRGGBB` 校验、小写化、`themeTokens` 覆盖、非法抛 `appearance.invalid-color`）；`applyAppearance` 按 WeakMap 签名变化播放 `sc-theme-wash` 光洗 + 扫光 + 520 ms 过渡（`prefers-reduced-motion` 降级）；`personalization.jsx` 设置 → 个性化新增「主题配色」双 `<input type="color">` 色盘与「跟随风格」；`index.html` 配套样式；`test-desktop-appearance` 扩展并重建 renderer。
+  - **W1 / Phase 0 零前置 Native QQ 契约底座（10 个子智能体 + lead codec）**：`src/qq-runtime/contract.js` v1（58 错误码/52 动作/配置 schema、`isQQEnabled`/`qqDisabledResult`；仅显式 `qq.enabled===false` 禁用，缺省保持旧行为）；`src/qq-runtime/engine.js` 接入 native 异步工厂与 `qq.enabled` 闸门；`core.js` 三态能力/health TTL；`server.js` GET 只读/最小 `/health`/adminToken 分离；`native/{backend,supervisor}.js` + `src/qq-native/worker/entry.js` IPC 离线 stub；`src/qq-native/store/**`（DPAPI 凭据存储）、`policy/**`（发送账本/限流/重试）、`session.js`/`login/state.js`（登录状态机）、`codec/**`（proto wire 编解码）、`cleanroom/**`（洁净室台账/夹具/journey）；QQ 桥接 native 空态；`package.json` 把 `@snowluma/sdk`/`@snowluma/mcp` 移入 `optionalDependencies` 并新增 `patch:snowluma` 脚本；`config.example.json` 同步。
+  - **明确边界**：native 仅离线 stub（`healthy:false`/`online:false`），**默认不启用**，默认后端仍 `legacy-snowluma`；未实现真实 QQ 协议/登录/网络；真实协议受 `docs/plans/qq-native-master-roadmap.md` 的 D1–D10 用户拍板与 G2 许可/签名门禁约束。
+- 测试：`scripts/test-audit.mjs` 已登记 W1 11 套新测试，合计 **123 套**；全量 `node scripts/test-audit.mjs` → **`Audit suite: 123/123 scripts passed.`**（exit 0；`%TEMP%\surfcore-audit-w1.log`）。关键定向：theme/appearance/SSR、qqbridge-llbot-ui 317、qqbridge-model 114、qqbridge-ui-render、desktop-qqbridge-shell 通过；contract 47/0、config-gate 23/0、core-health 133/0、server-security 178/0、codec 12 组、worker 26/26、credentials 16/0（真实 DPAPI，仅内存凭据）、login 16/0、policy 20/0、cleanroom 11/0、journey 6/12 待真实验证、native UI 222/0、engine 70/0、engine-bot 5/0、runtime 291/0、capabilities 204/0、snowluma-upstream-health 9/0。
+- 构建（2026-12-20 **14:11:17**，`node scripts/build-portable.mjs` exit 0）：`dist/SurfCore-X-3.0.0-win-x64.zip` **203,209,836 字节 / 5,768 条目**；解压核对 `README.md` 29,303 B `694DA1B8D888DFF2`（最新批次说明）、`README.en.md` 22,059 B `A652E0571FD89C0A`、`main.cjs` `441E3D3C2390019A`、`preload.cjs` `CBA566033100F7EB`、`embed-snowluma.cjs` `EBAAA423233CA16B`、`bundle.js` 866,965 B `3D3736DEFD280044`、`index.html` 78,193 B `A20932AE9160EFB1`、`contract.js` 65,616 B `F79DE5A28753F9D0`、`engine.js` 32,513 B `9C1827024A1B72A5`、`core.js` 50,912 B `B4B1D74C4C86F92F`、`server.js` 36,764 B `B6C0BC4501B17CF6`、`native/backend.js` 19,114 B `74290D9908F2F6B6`、`secret-store.js` 28,806 B `001B9EBBB452B4B6`、`test-audit.mjs` 16,661 B `978046419F498EF2`；dist 无 `config.json`、state 0 文件、含 `使用说明.md`。
+- 同步：E `E:\SurfCore-X-3.0.0-win-x64\resources\app` 首次同步比对 **4,951 文件**（复制 61、20 个旧文件备份到 `C:\Users\18136\.dsh\_quarantine\surfcore-portable-pre-w1-20261220-1405`、0 差异），最终构建后补同步 README 并哈希核对；E 用户数据保留：config `3B58D297F4F6DBF0` / 10,082 B / mtime 2026-12-19 19:48:43、state=7、characters=40、memory=1、modules=6、backups=6、services=0、roles=0、bili=0。D `D:\才不是大肥鱼\surfcore` 同步比对 **808 文件**（复制 63、19 个旧文件备份到 `D:\才不是大肥鱼\surfcore\_backups\pre-w1-20261220-1405`、0 差异）；D config `AD9BBE0913E7ABC0` / 11,934 B / mtime 2026-12-19 12:15:48、state=96、roles=11 保留；`plugins\surfcore` junction → `D:\才不是大肥鱼\surfcore\plugins\SurfCore-X`；D 自定义 `plugins\SurfCore-X\modules\builtin\memory\{feature.js,index.js,manifest.json}` 保留；docs/README 收尾后再次同步 D。
+- 文档：新增 `docs/cases/2026-12-20-theme-motion-colors.md`、`docs/cases/2026-12-20-qq-native-w1.md`，`docs/cases/README.md` 顶部登记；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-20 14:11`（含交接块）；`README.md` 第 233 行改为指向本批次；`README.en.md`、`CHANGELOG.md` 已同步；本快照。
+
+### 未验证 / 残余
+
+- 真实 Electron 目视/点击（主题切换光洗/扫光、色盘、设置页个性化、W1 native 空态）；真实 QQ 登录/协议/事件/动作（W1 全部离线 fake + DPAPI 内存测试；journey 12 项待真实验证）；真实 LLBot/SnowLuma；音频/视频/图片编解码与媒体上传；群管全量动作与权限矩阵；D1–D10 用户拍板与 G2 许可/签名门禁；`npm run test:regressions` 全量未复跑；`npm run privacy-scan` 基线未复核；工作区未 commit、版本 3.0.0 未 bump。
+
+### 下一步（按序）
+
+1. 用户真机/Electron 目视验证主题切换动效与主题色/增强色色盘；按反馈小修并重建/同步。
+2. 按 `docs/plans/qq-native-master-roadmap.md` 继续 W2+（真实协议需先取得 D1–D10 拍板、G2 许可/签名门禁与隔离测试号）；不得自动下载/打包/启动第三方协议或 SnowLuma。
+3. 发布按 RELEASE.md：编辑会话不 bump/tag/推送；等发布会话按 RELEASE-QUEUE 顶部批次执行。
+
+---
+
+## 快照：2026-12-20 13:10（视觉个性化重构 + 零前置 Native QQ 路线与离线骨架，待发布）
+
+### 当前进度
+
+- 本轮（HEAD `75c6080`，工作区未提交，`commits=worktree`，版本 3.0.0 不 bump）在 12:20 LLBot 批次之上完成两部分：
+  - **视觉个性化（用户 m21279）**：Astra 子智能体实现亮/暗/跟随系统；简约/亚克力/液态毛玻璃三种预设且模块可贡献风格（`kind:'appearance'` 注册，非法 token 报 issues）；设置页新增「个性化」；`layout-grid.js` 网格 24–240px、每分区 1–300% 贴边缩进（默认 10%，小卡片封顶，旧坐标/隐藏不改写）；`desktop/host/server.mjs` 的 `/dsh-surfcore/api/desktop/ui-state` 原子合并 `appearance` v1 + `appearanceSavedAt`，损坏不覆盖；`desktop/renderer/{appearance.js,personalization.jsx,layout-grid.js,dashboard.jsx,main.jsx,index.html,env-shim.js}` + `scripts/test-desktop-appearance.mjs` 等。
+  - **零前置 Native QQ 路线（用户 m21279）**：7 个子智能体产出 `docs/plans/qq-native-master-roadmap.md`（499 行，12 模块，W1–W32，G0–G7，WS0–WS11，D1–D10）、`docs/plans/qq-native-contract-and-acceptance.md`（85KB，80 项 P0 43/P1 22/P2 15）、`docs/plans/qq-native-protocol-design.md`（27KB）、`docs/plans/qq-native-qqbridge-ui.md`（97KB，10 决策）、`docs/reviews/qq-direct-protocol-evidence.md`（243 行），以及 `src/qq-native/{backend,capabilities,...}.js` 离线骨架（默认不启用）与 `scripts/test-qq-native-skeleton.mjs` 17/17。真实协议受 D1–D10 用户拍板、G2 许可/签名门禁与账号风险约束。
+- 测试：`scripts/test-audit.mjs` 登记 14 套新测试；全量 `node scripts/test-audit.mjs` → **112/112 scripts passed**（exit 0；`%TEMP%\surfcore-audit-visual2.log`）；定向：appearance、ui-state 18/18、renderer-grid-snap 7/7、qq-native-skeleton 17/17、qqbridge-llbot-ui 317、qqbridge-model 114、qqbridge-ui-render、desktop-qqbridge-shell、snowluma-manager 18、snowluma-host-control/host-unify、snowluma-embed 9/9、qq-engine 70、qq-engine-bot 5、qq-runtime 290、client-parts 22 片、console-static、host-smoke 全过。
+- 构建（2026-12-20 **13:19:19**，修正 README 后二次构建，`node scripts/build-portable.mjs` exit 0）：`dist/SurfCore-X-3.0.0-win-x64.zip` **202,937,962 字节 / 5,717 条目**（193.5 MB）；归档内 `resources/app/README.md` 28,348 B `DD739362949111D3`、`README.en.md` 21,063 B `6DFCF5F6CBA47D2B`（其余关键哈希/大小见 RELEASE-QUEUE 顶部批次）。dist 无 `config.json`、state 空目录；E 同步 **4,912 文件 / 0 差异**（复制 15、8 个旧文件备份到 `C:\Users\18136\.dsh\_quarantine\surfcore-portable-pre-visual-20261220-1310`）；二次构建后 E 仅 `README.md` 更新并哈希一致（旧文件备份 `...-readme`）；E 用户数据保留：config `3B58D297F4F6DBF0` / mtime 2026-12-19 19:48:43、state=7、characters=3、memory=1、modules=4、backups=5、services=0。D 同步 **817 文件 / 0 差异**（复制 21、7 个旧文件备份到 `D:\才不是大肥鱼\surfcore\_backups\pre-visual-20261220-1310`）；D config `AD9BBE0913E7ABC0` / mtime 2026-12-19 12:15:48、state=96；D 自定义 `plugins\SurfCore-X\modules\builtin\memory\*` 保留；docs 收尾后再次同步 D（README.md `DD739362949111D3`、RELEASE-QUEUE/HANDOFF 已哈希一致）。
+- 文档：新增 `docs/cases/2026-12-20-visual-personalization.md`、`docs/cases/2026-12-20-qq-native-roadmap.md`，`docs/cases/README.md` 顶部登记；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-20 13:10`（含交接块）；README.md 第 233 行改为指向最新批次；README.en/CHANGELOG 已更新；本快照。
+
+### 未验证 / 残余
+
+- 真实 Electron 窗口目视/点击（个性化页、亮/暗/跟随系统、三预设、拖拽/缩放/松手缩进、重启恢复）；真实 QQ/LLBot/SnowLuma 后端；第三方官方 WebUI 不继承主题；`bundle.css` 仍 75B 占位；`src/qq-native` 仅离线骨架，尚未接入默认引擎/UI；`qq.enabled` 尚未成为真正运行闸门；D1–D10 / G2 待用户拍板；`npm run test:regressions` 全量未复跑；`npm run privacy-scan` 基线未复核；工作区未 commit、版本 3.0.0 未 bump。
+
+### 下一步（按序）
+
+1. 用户真机/Electron 目视验证个性化与 Native 路线文档；按反馈小修并重建/同步（E 全量哈希同步保留用户目录，D 按映射同步保留自定义文件，docs 同步）。
+2. 按 `docs/plans/qq-native-master-roadmap.md` W1/Phase 0 实现契约底座（`qq.enabled` 真闸门、真实 health、native 接线但默认不启用、统一门面/token/发送账本/DPAPI 凭据），并先收集用户对 D1–D10 的拍板；不得自动下载/打包/启动第三方协议或 SnowLuma。
+3. 真实协议 PoC（QR 登录、只读 24–72h、文本/图片）须在隔离测试号、许可/签名门禁 G2 通过后推进；自研/嵌入路线见 `docs/plans/qq-native-protocol-design.md` 与 `docs/reviews/qq-direct-protocol-evidence.md`。
+4. 发布按 RELEASE.md：编辑会话不 bump/tag/推送；等发布会话按 `docs/RELEASE-QUEUE.md` 顶部批次执行。
+
+---
+
+## 快照：2026-12-20 12:20（LLBot 外部 OneBot 11 后端 Phase 1 + QQ 桥接后端向导 + 能力账本/SDK 解耦，待发布）
+
+### 当前进度
+
+- 本轮（HEAD `75c6080`，工作区未提交，`commits=worktree`，版本 3.0.0 不 bump）在 2026-12-19 三页签/QQ 桥接页/SnowLuma 可选后端之上，完成用户 m20588/m20716 的「自建或开源第三方 QQ 后端」Phase 0+1：
+  - 能力账本：新增 `src/qq-runtime/capabilities.js`（52 项：CORE 27 / COMMON 13 / SNOWLUMA 12）；`adapter/core/external-onebot/mock/index` 三态 supported/unknown/unsupported 门控；`src/qq-runtime/engine-bot.js` 透传 `timeoutMs/allowUnknown/probe/__probe`；`src/runtime/main.js` 新增 `classifySendFailure`/`applySendFailureLedger`/`buildSendFailureError`，能力拒绝只写 `lastCapability*` 不累计通道故障、不暂停唤醒；`src/bridge/console.js` 新增 `consoleSendFailure`/`wrapQqError`/`qqCapabilitySummary`（能力拒绝 409、其余按 statusCode/500，body 固定 `{ok:false,code,error,hint,…}`）；`src/bridge/telemetry.js` 透出 5 个 `lastCapability*`；`src/bridge/voice.js`/`console.js`/`src/runtime/helpers.js` 不再静态 import `@snowluma/sdk`，改由 `src/runtime/snowluma-compat.js` 按需动态加载。
+  - LLBot 外部后端：新增 `src/qq-runtime/llbot.js`（发现 `instances/*/plugins.json`，显式 `qq.llbot` > 环境变量 `LLBOT_*` > 常见目录；只读探测 `get_login_info`/`get_status`/`get_version_info`；显式 37 个 supported、8 个 disabled（QZone×6 + 自定义表情写入×2），`send_msg` 等未证动作保持 unknown；`redactSecrets`/`publicLLBotView`/`tokenConfigured`）；`engine.js` 支持 `qq.backend='llbot'`（别名 `lucky-lillia`），复用 `ExternalOneBotBackend`（HTTP 动作 + WS 事件）。
+  - 插件 API：新增 `plugins/SurfCore-X/lib/qq-backend-api.js`，`lib/index.js` 挂 `GET/POST /dsh-surfcore/api/qq-backend` 与 `POST /dsh-surfcore/api/qq-backend/test`；保存只写 `config.json` 的 `qq.backend`/`qq.llbot`，不启动/停止桥接、不自动切换；`GET` 只回 `tokenConfigured`；未知字段 400、回环/同源/JSON 大小校验；所有失败带 `code/error/hint`。`config.example.json` 修正 `external-onebot` 拼写并新增 `qq.llbot`（10,595 B `A82F9935B5BEF111`）。
+  - QQ 桥接页：`desktop/renderer/qq-bridge/backend-model.js` + `backend.jsx` 增加顶部后端切换（`llbot` / `legacy-snowluma` / `external-onebot`）与 LLBot 向导（发现结果、6 字段、草稿测试连接、保存并设为 LLBot、错误码 + 重试）；`qq-bridge.jsx`/`model.js`/`widgets.jsx` 在 `llbot`/`external-onebot` 时收起 SnowLuma 8 子页签并停止 SnowLuma 轮询，只显示后端横幅；`legacy` 保留原 UI。重建 `desktop/renderer/bundle.js`（799,418 B `BF70789408F8B9EC`）与 `index.html`（61,023 B `0A805DF597C883A4`）。
+  - 其他：`scripts/build-portable.mjs` 生成的使用说明补 LLBot 选项与「不下载、不打包、不自动启动」；README/README.en/CHANGELOG/使用说明同步；`scripts/test-audit.mjs` 登记 `test-qq-sdk-decouple.mjs`、`test-llbot-backend.mjs`、`test-qqbridge-llbot-ui.mjs`；`scripts/audit-bridge-harness.mjs` 注入 snowluma-compat；新增 `scripts/fixtures/onebot-server.mjs`。
+- **默认后端仍是 `legacy-snowluma`，不自动迁移配置、不自动启动/下载/打包 LLBot**。LLBot 是外部 GPL-2.0 进程，需要用户自行安装并取得 `auth.luckylillia.com` 的 Auth Token；「完全去掉 SnowLuma 前置、具备 SnowLuma 等价完整功能」的长期目标（m20588/m20716）尚未完成；本轮只完成能力账本 + 可选外部 LLBot。
+- 构建（2026-12-20 12:15:15，`node scripts/build-portable.mjs` exit 0）：`dist/SurfCore-X-3.0.0-win-x64.zip` **202,883,795 字节 / 5,709 条目**；归档含 `resources/app/{main.cjs 10,261 B 441E3D3C2390019A,preload.cjs 1,276 B CBA566033100F7EB,embed-snowluma.cjs 12,844 B EBAAA423233CA16B}`、`renderer/{bundle.js 799,418 B BF70789408F8B9EC,index.html 61,023 B 0A805DF597C883A4,bundle.css 75 B BAB79E8080A784D1}`、`src/qq-runtime/{llbot.js 33,122 B 98AC967E3F5A2717,capabilities.js 13,384 B 602922090D045C97}`、`plugins/SurfCore-X/lib/qq-backend-api.js 25,669 B D5F7881CBD70135A`、`plugins/SurfCore-X/lib/client.js 514,961 B 80351FFA2FF7B501`；README 26,811 B `E5F20E71FC618B44`、README.en 19,470 B `C9B2A092D9D56DA7`；无 `config.json`、无用户 characters/memory/bili/backups，state 空目录（0 文件）。
+- 同步：E `E:\SurfCore-X-3.0.0-win-x64\resources\app` 按文件哈希同步，核对 **4,906 代码文件 / 0 差异**（复制 34 文件，其中 25 个旧文件备份到 `C:\Users\18136\.dsh\_quarantine\surfcore-portable-pre-llbot-20261220-1218`）；E 用户数据保留：config.json 10,082 B mtime 2026-12-19 19:48:43、state=7、characters=40、memory=1、modules=6、backups=5、services=0、roles=0（前后快照不变）。D `D:\才不是大肥鱼\surfcore` 同步 plugins/SurfCore-X、src、scripts、tools、dsh、assets、README/CHANGELOG/config.example、docs，核对 **767 文件 / 0 差异**（复制 45 文件，25 个旧文件备份到 `D:\才不是大肥鱼\surfcore\_backups\pre-llbot-20261220-1218`）；D 用户 config.json 11,934 B mtime 2026-12-19 12:15:48、state=96 文件不动；`plugins\surfcore` Junction 自动生效；D 自定义的 `plugins/SurfCore-X/modules/builtin/memory/*`（3 文件）与 `.bak` 保留未删。
+- 文档：新增 `docs/cases/2026-12-20-llbot-phase1.md`；`docs/cases/README.md` 顶部登记；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-20 12:20`（含可转发交接块）；本快照；`docs/plans/llbot-phase1.md`（含 §9 P1 修复记录）、`docs/reviews/oss-qq-engine-evaluation.md`、`oss-qq-engine-parity-matrix.md`、`phase1-llbot-call-audit*.md`。
+
+### 已验证
+
+- 定向测试全过：`test-llbot-backend` 60/0（含 `/api/send/private` 409 端到端、能力摘要 `gatedActions`、telemetry `lastCapability*`）、`test-qq-capabilities` 193、`test-qqbridge-llbot-ui` 317、`test-qqbridge-model` 114、`test-qqbridge-ui-render`、`test-qq-engine` 70、`test-qq-engine-bot` 5、`test-qq-runtime` 290、`test-qq-sdk-decouple`、`test-desktop-qqbridge-shell`、`test-desktop-ui-state` 16、`test-renderer-grid-snap` 7、`test-snowluma-manager` 18、`test-snowluma-host-control`、`test-snowluma-host-unify`、`test-snowluma-embed` 9/9、`test-client-parts` 22 片、`test-console-static`、`test-host-smoke`（SMOKE OK）。
+- 全量 `node scripts/test-audit.mjs` → `Audit suite: 98/98 scripts passed.`（exit 0；`%TEMP%\surfcore-audit-phase1-final.log`）。
+- 构建 exit 0；zip 关键条目与隐私排除项核对；E/D 代码文件哈希核对 0 差异；E/D 用户 config 与 state 计数/mtime 前后一致。
+
+### 未验证 / 残余
+
+- 真实 LLBot 进程登录 / Auth Token / 真实 OneBot 事件与动作字段（只做过离线假 OneBot 与文档矩阵核对）；真实 SnowLuma/QQ；真实 Electron 窗口目视与点击（LLBot 向导/后端切换横幅/隐藏页停止 SnowLuma 轮询）。
+- `npm run test:regressions` 全量未复跑；`npm run privacy-scan` 基线未复核；工作区未 commit / 未 bump（3.0.0 沿用）。
+- 大目标残余：**去掉 SnowLuma 前置、项目自身具备与 SnowLuma 等价的功能** 未完成；Phase 1 只是可选外部 LLBot（用户自装/自启/自备 Auth Token）且能力白名单不覆盖 SnowLuma 全部扩展（QZone×6、自定义表情写入×2 禁用，`send_msg` 等未知）。后续 Phase 2+ 需真实沙箱验证、动作映射补齐、是否把 LLBot 设为默认（须用户确认）；自研协议路线见 `docs/plans/self-hosted-qq-protocol.md`。
+
+### 下一步（按序）
+
+1. 用户真机验证 LLBot：安装/启动 LLBot、取得 Auth Token，在 QQ 桥接页切换为 `llbot`、测试连接、保存并重启 QQ 桥接；确认中文路径发现与 token 掩码行为。
+2. 真实 Electron 窗口目视与点击新一轮 UI；必要时对本批次做小修并重新构建/同步（同步方法见上：E 全量哈希对照保留用户目录；D 按映射表同步并保留用户文件）。
+3. Phase 2+：按 `docs/reviews/oss-qq-engine-evaluation.md` 的 P0–P3 推进真实登录 PoC、动作矩阵补齐与等价性验证；是否将 LLBot 设为默认/去掉 SnowLuma 需用户确认；不得自动安装/下载/打包 LLBot/SnowLuma。
+4. 发布仍按 RELEASE.md 纪律：编辑会话不 bump/tag/推送；等发布会话按 `docs/RELEASE-QUEUE.md` 顶部批次与清单发布。
+
+---
+
+## 快照：2026-12-19 23:58（三页签 / QQ 桥接页 / SnowLuma 可选后端，待发布；协议与去前置明天再做）
+
+### 当前进度
+
+- 本轮（HEAD `75c6080`，工作区未提交，`commits=worktree`，版本 3.0.0 不 bump）完成用户 m19860/m19871/m19879/m19887 + 布局继承 + SnowLuma 可选后端：
+  - 三页签：`desktop/renderer/main.jsx` 改「主页面 / QQ 桥接 / 设置」，`index.html` 的 `--sc-tab-index` 三页签滑块；Pills 由设置页搬到主页面 `.sc-pills-bar`；设置页首次打开后常驻 `hidden` 保留未保存表单。
+  - QQ 桥接页：`desktop/renderer/qq-bridge.jsx` + `qq-bridge/{model.js,widgets.jsx,panels-overview.jsx,panels-config.jsx,panels-ops.jsx,panels-system.jsx}`（四段状态带 + 8 子页签 + ErrorBlock/AuthGate/ConfirmButton/SnowLumaLogin；5s 状态/隐藏页停轮询、日志 3s；不显示虚假 QQ 扫码，提示 QQ 登录在官方 QQ 客户端→SnowLuma 进程注入加载）。
+  - SnowLuma 公开 API 代理：`plugins/SurfCore-X/lib/snowluma-api.js`（新，223 行）+ `lib/index.js` 路由 `/dsh-surfcore/api/snowluma/*`：status/login/logout/overview、config/global-config、processes+action、logs、debug/actions+invoke、system/notifications/update/check；token 仅宿主内存 ≤24h、no-store、同源+64KB、递归脱敏、写动作确认、统一 `{ok,data}`/`{ok:false,code,error,hint}`；锁定倒计时并发预留修复、TOTP 显式判定、debug params 白名单、配置支持清空。
+  - 统一生命周期：`desktop/host/snowluma.mjs` 单飞 start/stop/restart、owned-only、kill 失败保留记录、PID CIM 校验 fail-closed；`desktop/host/server.mjs` 新增 `/dsh-surfcore/api/desktop/snowluma/{status,start,stop,restart}` 与 `snowlumaControl` 注入；`/services` 与 `/bridge` 的 snowluma 归一（`services-status.js`）；`desktop/main.cjs` 默认自动拉起 SnowLuma，`snowluma.autoStart:false` 或 `SURFCORE_SKIP_AUTOSTART=1` 关闭；退出先销毁 embed → host.close → stopSnowLuma（≤2s）→ app.quit。
+  - 内嵌官方 WebUI：`desktop/embed-snowluma.cjs` + `desktop/preload.cjs`（新）+ `desktop/main.cjs` 用 `WebContentsView`（不做 iframe/不剥 XFO/CSP）；导航 allowlist、window.open external、session 权限清理、主窗口 will-navigate/will-redirect 守卫、IPC sender 校验、销毁置空；`window.surfcoreDesktop.snowlumaEmbed` preload API。
+  - 布局跨启动继承：`desktop/renderer/dashboard.jsx` + `desktop/renderer/layout-grid.js`（80px 网格吸附）+ `desktop/host/server.mjs` `GET/POST /dsh-surfcore/api/desktop/ui-state`（原子写 `state/desktop-ui-state.json`，localStorage 兜底，随机端口 origin 变化不再丢布局）；Pills 开关状态保持。
+  - 构建修复：`scripts/build-portable.mjs` 原先只拷 `main.cjs`/`host/`，漏 `desktop/preload.cjs` 与 `desktop/embed-snowluma.cjs`（main.cjs 直接 require，缺了便携包启动报 `ERR_MODULE_NOT_FOUND`）；已补拷贝 + 缺失即失败；`使用说明.md` 同步。
+- 用户明确：**不依赖 SnowLuma 的内置 QQ 协议（LLBot/其他开源后端/自研）明天再做**（用户 2026-12-19 晚原话：那需要考虑协议这些东西的就明天在做吧）。本轮只把 SnowLuma 做成可选后端/兼容能力；EULA §5.4 仍禁止打包 SnowLuma 本体，不自动安装。
+- 构建（2026-12-19 23:47:24，`node scripts/build-portable.mjs` exit 0）：`dist/SurfCore-X-3.0.0-win-x64.zip` **202,783,571 字节 / 5,700 条目**；归档含 `resources/app/{main.cjs,preload.cjs,embed-snowluma.cjs}`、`renderer/{bundle.js,index.html}`、`plugins/SurfCore-X/lib/snowluma-api.js`；无 `config.json`、用户 characters/memory/bili/backups，state 空目录（0 文件）。`renderer/bundle.js` 767,048 字节 `A39BC1791E276545`、`index.html` 55,041 字节 `D9C866896CECF036`、`bundle.css` 75 字节 `BAB79E8080A784D1`；`main.cjs` `441E3D3C2390019A`、`preload.cjs` `CBA566033100F7EB`、`embed-snowluma.cjs` `EBAAA423233CA16B`、`snowluma-api.js` `B39CC50FFF892A2E`；README.md 24,524 字节 `A9EC6E77F1457DD3`、README.en.md 17,711 字节 `03A7A4B2DDE6D543`。
+- 同步：E `E:\SurfCore-X-3.0.0-win-x64\resources\app` 已用 dist 代码覆盖并核对 **4,897 文件 / 0 差异**；E 用户数据保留（config.json 10,082 字节 mtime 2026-12-19 19:48:43；state=6、characters=26、memory=1、bili=0、backups=2、modules=6、services=0）；旧代码备份 `C:\Users\18136\.dsh\_quarantine\surfcore-portable-pre-qqbridge-20261219-2350`。D `D:\才不是大肥鱼\surfcore` 同步 `plugins\SurfCore-X`（`plugins\surfcore` Junction）、src/scripts/tools/dsh/docs/assets 与顶层 README/CHANGELOG 等，核对 **789 文件 / 0 差异**；D 用户 config.json（11,934 字节 mtime 12:15:48）、state（96 文件）不动；旧代码备份 `D:\才不是大肥鱼\surfcore\_backups\pre-qqbridge-20261219-2355`（774 文件）。
+- 文档：新建 `docs/cases/2026-12-19-qqbridge-snowluma.md`；`docs/cases/README.md` 顶部登记；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-19 23:58`（含交接块）；README/README.en/CHANGELOG 同步；本文档随后复制到 D `docs/`（本批次收尾执行）。
+
+### 已验证
+
+- 16 组测试通过（2026-12-19 23:34–23:43）：`scripts/test-qqbridge-model.mjs`（114 断言）、`scripts/test-qqbridge-ui-render.mjs`、`scripts/test-desktop-qqbridge-shell.mjs`、`scripts/test-desktop-ui-state.mjs`（16 checks）、`scripts/test-renderer-grid-snap.mjs`（7 checks）、`scripts/test-snowluma-manager.mjs`（18 项）、`scripts/test-snowluma-host-control.mjs`、`scripts/test-snowluma-host-unify.mjs`、`scripts/test-snowluma-embed.mjs`（9/9）、`plugins/SurfCore-X/scripts/test-snowluma-api.mjs`、`plugins/SurfCore-X/scripts/test-client-parts.mjs`（22 片）、`plugins/SurfCore-X/scripts/test-dashboard.mjs`、`plugins/SurfCore-X/scripts/test-module-sections.mjs`、`scripts/test-console-static.mjs`、`plugins/SurfCore-X/scripts/test-host-smoke.mjs`（SMOKE OK）；`node scripts/test-audit.mjs` → `Audit suite: 94/94 scripts passed.`（exit 0）。
+- 构建 exit 0；zip 归档关键条目与隐私排除项已核对；E 4,897 文件 / D 789 文件哈希核对 0 差异；E/D 用户 config 与 state 计数/mtime 前后一致。
+
+### 未验证 / 残余
+
+- 真实 Electron 窗口目视与点击（三页签、Pills 搬家、布局跨重启、80px 网格、`WebContentsView` 内嵌官方 WebUI 的显示/定位/隐藏/销毁）；无头 Edge 旧冒烟只覆盖视觉与旧双页签，不覆盖新 QQ 桥接页。
+- 真实 SnowLuma 进程：管理员登录/TOTP/429、OneBot 连接、QQ 账号加载与消息；SnowLuma WebUI 无 QQ 扫码（扫码只能在官方 QQ 客户端完成），本轮未向用户真实 SnowLuma 发任何请求。
+- `npm run test:regressions` 全量未复跑；`npm run privacy-scan` 基线未复核；工作区未 commit / 未 bump（3.0.0 沿用）。
+- 大目标残余：**去掉 SnowLuma 前置、项目自身具备 QQ 功能和协议能力** 尚未开始；LLBot 路线（GPL-2.0、v9.0.13、需 auth.luckylillia.com Auth Token）或其他开源协议后端需用户明天决定/授权后再做。
+
+### 下一步（按序）
+
+1. 本轮文档复制到 D：`docs/cases/2026-12-19-qqbridge-snowluma.md`、`docs/cases/README.md`、`docs/RELEASE-QUEUE.md`、`docs/HANDOFF.md`（以及 README/CHANGELOG 已随同步复制）。
+2. 明天：与用户确认「不再以 SnowLuma 为前置」的落地路线（推荐：内置 LLBot 或其他开源 QQ 协议后端 + OneBot 11 适配；SnowLuma 降级可选兼容；共享包不打包 SnowLuma 本体；注意 Auth Token/账号风控/许可/体积）。确认前不要自行下载安装或改依赖。
+3. 发布仍按 RELEASE.md 纪律：编辑会话不 bump/tag/推送；等发布会话按 `docs/RELEASE-QUEUE.md` 顶部批次与清单发布。
+
+---
+
+## 快照：2026-12-19 21:58（桌面控制台动态视觉交互增强，待发布；后接用户新需求）
+
+### 当前进度
+
+- 本轮（HEAD `75c6080`，工作区未提交，`commits=worktree`，版本 3.0.0 未 bump）按用户 m19684「增强页面的动态视觉交互效果」落地纯 CSS 动效增强：
+  - `desktop/renderer/index.html`：tabs 滑块（`.sc-tabs::before` + `data-active`）、半透明毛玻璃顶栏/仪表盘条、品牌呼吸点、卡片/会话行/消息行/通知/弹窗/加载错峰入场、按钮/胶囊/输入框/搜索框/卡片/滚动条 hover 反馈、`.sc-grid::before` 网格覆盖层展开、`prefers-reduced-motion` 降级、`sc-card-in` 用 `animation-fill-mode: backwards`。
+  - `desktop/renderer/main.jsx`：`.sc-tabs` 加 `data-active={tab}`。
+  - `desktop/renderer/dashboard.jsx`：卡片（`min(idx,10)*28ms`）、会话行（`min(idx,8)*18ms`）、消息行（`min(i,12)*14ms`）、通知（`min(index,6)*35ms`）加 `animationDelay`；布局/拖动/吸附逻辑未改。
+  - `plugins/SurfCore-X/lib/client/parts/00-core-base.js`：`qbw-*` 动效（view 入场、卡片/行/按钮/输入/标签/状态点/进度条/弹窗过渡、reduced-motion 降级）。`parts/manifest.json` 同步：00 片 312→334 行，其余 21 片 `from/to` +22，总 7134 行（生成器 `split-client-parts.mjs` 遇 `89-settings-layout.js` 会拒绝，需手改 manifest）。
+- 构建：`node plugins/SurfCore-X/scripts/build-client.mjs` → 7134 行 / 22 段 / sha16 `80351FFA2FF7B501`；`node desktop/scripts/build-renderer.mjs` → exit 0（bundle.js 664,005 字节 sha16 `E737FE51FE72C19A`、index.html 35,825 字节 sha16 `8DC63E36BCC8DCC1`、bundle.css 75 字节）；`node scripts/build-portable.mjs` exit 0（2026-12-19 21:57:43）：`dist/SurfCore-X-3.0.0-win-x64.zip` 202,699,494 字节 / 5,689 条目。
+- 同步：E 应用 `resources/app/renderer/{bundle.js,bundle.css,index.html}` 与 `plugins/SurfCore-X/lib/client.js|parts/00-core-base.js|parts/manifest.json` 已同步且哈希一致（E 用户 `config.json` mtime 19:48:43、`state/` 6 文件保留）；D 运行副本插件三文件已同步（哈希一致）。
+- 文档：新增 case [2026-12-19-dynamic-visual.md](cases/2026-12-19-dynamic-visual.md) 并在 `docs/cases/README.md` 登记；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-19 21:57`（含交接块）。
+
+### 已验证
+
+- `node plugins/SurfCore-X/scripts/test-client-parts.mjs` → `前端分片契约通过：22 片，每片 ≤400 行，拼接与 client.js 一致，tab 表与分支一一对应`（初次失败 `[parts.line-drift] 00-core-base.js 登记 312 行，实际 334 行`，手改 manifest 后通过）。
+- `node scripts/test-console-static.mjs` → `全部通过`；`node scripts/test-renderer-grid-snap.mjs` → `passed: 7 checks`；`node scripts/test-audit.mjs` → `Audit suite: 94/94 scripts passed.`（exit 0）。
+- 无头 Edge+CDP 冒烟（隔离临时 dataDir + `config.example.json`，临时 host 55014，脚本 `C:\Users\18136\AppData\Local\Temp\sc-ui-check.mjs`）：11 卡、`cardAnim=sc-card-in`、`barBackdrop=blur(10px)`、`topbarBackdrop=blur(14px) saturate(1.3)`、切设置 `tabs::before transform=matrix(1,0,0,1,81,0)`、`data-active=settings`、`qbwAnim=qbw-view-in`、`qbwBtnTransition`/`qbwCardTransition` 含 transform、网格 `::before opacity=1`、`exceptions=[]`；截图 `sc-ui-dashboard.png` / `sc-ui-settings.png` 目视正常；无残留 node/msedge 测试进程。
+
+### 未验证 / 残余
+
+- 真实 Electron 窗口目视与 60fps 体感；`prefers-reduced-motion` 降级目视；`npm run test:regressions` 全量；`npm run privacy-scan` 基线未复核；`CHANGELOG.md` 未补；工作区未 commit / bump。
+- 新建 case 尚未复制到 D 运行副本的 `docs/`（下一条待办）。
+
+### 下一步（必须按序）
+
+1. 同步 D 运行副本 `docs/`（case、cases/README、RELEASE-QUEUE、HANDOFF）。
+2. 新用户需求（m19860/m19871/m19887/m19879）：①把 SnowLuma 所有功能整合进 QQ 桥接（不再以 SnowLuma 为前置）；②在「主页面 / 设置」之外单开一页「QQ 桥接」；③把设置页顶部开关移到主页面。
+3. 发布纪律同前：编辑会话不 bump/tag/推送；发布会话按 RELEASE-QUEUE 与 RELEASE.md 执行。
+
+---
+
+## 快照：2026-12-19 20:35（3.0.0 桌面主页面「仪表盘」、设置页签、模块分区与 SnowLuma 自动管理，待发布）
+
+### 当前进度
+
+- 本轮（HEAD `75c6080`，全部未提交工作区，`commits=worktree`，版本 3.0.0 未 bump）新增桌面主页面：插件只读聚合服务 `plugins/SurfCore-X/lib/services/dashboard.js`（`GET /dsh-surfcore/api/dashboard`、`POST /dsh-surfcore/api/dashboard/notices/ack`）、桥接 `GET /api/dashboard/qq`（`src/bridge/console.js:880-925`，成功写 `state/qq-overview.json`，不可用回 200 degraded + 缓存）、QQ 群通知采集（`src/runtime/main.js:8025-8173`，写 `state/dashboard-notices.json`，ack 写 `state/dashboard-notices-ack.json`）。
+- 桌面渲染重写：`desktop/renderer/dashboard.jsx`（6 张固定卡 + 模块 section 卡、5 秒轮询、拖动/缩放/增删/重置布局存 `localStorage['surfcore.desktop.dashboard.layout.v1']`、通知弹窗确认、ErrorBlock）、`main.jsx`（顶栏「主页面 / 设置」双页签，设置页首次打开后常驻）、新增 `api.js`、重写 `index.html`；`bundle.js` 20:12:45 重建 660,504 字节（`bundle.css` 75 字节）。
+- 模块主页面分区：`registry.js` 支持 manifest `app.sections`（`normalizeSections` 告警不抛）、运行中模块 `ctx.dashboard.register`、`collectDashboardSections`（collector 默认 3 秒超时、失败隔离、同 id 运行时覆盖、停用清理）；5 个内置模块（voice/bili/qq-extra/memory/minecraft）manifest + collector 配齐。
+- SnowLuma 自动管理：新增 `desktop/host/snowluma.mjs`（727 行，状态 `state/snowluma-desktop.json`；`ensureSnowLuma` 发现安装→在听则沿用/external、WebUI 在听→needs-login、未装→not-installed、否则 spawn 并 400ms×最多 40s 等端口；`stopSnowLuma` 只杀 `owned:true`+PID 活+安装目录一致 的进程，win32 `taskkill /PID /T /F`）；`desktop/main.cjs`（182 行）窗口加载后后台 ensureSnowLuma（`SURFCORE_SKIP_AUTOSTART=1` 可跳过），退出顺序 `host.close()` → `stopSnowLuma`（2s 超时）→ `app.quit()`。
+- 文档：case [2026-12-19-dashboard-home.md](cases/2026-12-19-dashboard-home.md)（已登记 `docs/cases/README.md`）；`docs/RELEASE-QUEUE.md` 顶部新增 `批次 2026-12-19 20:35`（含交接块）；README.md / README.en.md 已补桌面主页面 / 设置页签 / 模块分区 / SnowLuma 自动管理说明（并注明 dist 已由 lead 重建并回填实际产物事实）。
+
+### 已验证（lead 20:32–20:35 实报；本 case 20:41–20:42 复跑标 ★）
+
+- ★ `node plugins/SurfCore-X/scripts/test-dashboard.mjs` → `dashboard tests OK`；★ `node plugins/SurfCore-X/scripts/test-module-sections.mjs` → `模块主页面分区测试：通过 3 组，失败 0 组`；★ `node scripts/test-snowluma-manager.mjs` → `全部通过：14 项（未启动真实进程、未打开真实端口）`；★ `node scripts/test-audit.mjs` → `Audit suite: 94/94 scripts passed.`（均 exit 0）。
+- lead 实报既有回归：test-modules 23、test-modules-route 9、test-module-selfcheck、test-qq-extra 9、test-voice-health、test-bili-automation、test-local-agent 通过；test-qq-engine 70、test-qq-engine-bot 5、test-qq-runtime 290 通过；test-host-smoke `SMOKE OK`。
+- lead 临时宿主 E2E：temp config + `startHost()` 起服务，`GET /dsh-surfcore/api/dashboard` → 200 且 `{ok:true,time,core,modules,qq,notices}` 完整、`core.ports.snowlumaWebui=5099`；通知写入→出现→ack→清空；空 body `POST notices/ack` → 400 `dashboard.ack.empty`；放 `qq-overview.json` + `social-v2.json` + `self-identity.json` 后角色/群名/私聊回退生效；`/api/dashboard/qq` 无 rpc → 200 degraded。
+- lead 无头 Edge+CDP 两套探针 27 步 + 13 步通过：真实仪表盘渲染、错误面板+重试、拖动/缩放持久化、通知弹窗确认、添加/移除/重置布局、设置页签保留未保存修改、设置页报红不白屏、刷新按钮（本 case 未复跑）。
+- 构建：`desktop/renderer/bundle.js` 660,504 字节 / `bundle.css` 75 字节（20:12:45）；便携包 2026-12-19 20:54:14 重建（`node scripts/build-portable.mjs` exit 0）：`dist/SurfCore-X-3.0.0-win-x64.zip` 最终 202,694,091 字节（193.3 MB）/ 5,688 条目 / 20:57:45（README 回填后按 build 脚本同款 tar 命令重打）；D / E 已同步并哈希核对（`resources/app` 为平铺布局：`host/snowluma.mjs`、`renderer/bundle.js` 660,504 等；E 保留用户 `config.json` 与 `state/`）。
+
+### 未验证 / 残余
+
+- 真实 Electron 窗口目视；SnowLuma 真实自动拉起 / 退出 `taskkill` / 真实端口（`test-snowluma-manager` 全注入 Fake）；真实 QQ 群禁言/踢人/退群/管理员/入群事件触发通知；真实 OneBot RPC 字段差异；真实 QQ/SnowLuma/OneBot/模型 SSE 端到端。
+- `npm run test:regressions` 全量 20:35 后未复跑；`npm run privacy-scan` 基线（前轮遗留：既有 89 处 + desktop 误报）未复核；`CHANGELOG.md` 本轮未补；新文件未 `git add` / commit / bump。
+- 前轮遗留：B 站生物钟 / 自动化在独立桌面模式不可用，`/model-options`、install/diagnose、pet-chat 未独立适配（详见 `2026-12-19-standalone-local-agent.md` 残余 13）。
+- `dist/` 尚未重建、D/E 运行副本尚未同步本轮。
+
+### 下一步（必须按序）
+
+1. lead：源码冻结后 `node scripts/build-portable.mjs` 重建 `dist/`，同步 D / E（E 保留用户 `config.json` 与 `state/`），回填 `docs/RELEASE-QUEUE.md` 批次 2026-12-19 20:35 与 `docs/cases/2026-12-19-dashboard-home.md`「构建与同步」行的实际产物事实（zip 字节数/时间/条目、`resources/app/` 含 `desktop/host/snowluma.mjs` 与 `renderer/bundle.js` 660,504 字节、哈希核对）。
+2. 发布会话：重读 `git status` / `package.json` / 测试结果，提交后按 `docs/RELEASE.md` 门禁发布 3.0.0（本批及之前两个批次均为 `commits=worktree`）；发布后把 `RELEASE-QUEUE.md` 各批次标题改为「已发布 v3.0.0」。
+3. 后续可选：真实 Electron + SnowLuma 端到端（自动拉起、退出只杀 owned）、真实 QQ 事件通知端到端、真实 OneBot RPC 字段对齐、Electron 窗口内拖拽/缩放目视。
+
+---
+
+## 快照：2026-12-19 16:25（3.0.0 独立桌面应用与便携包已验证，待发布）
+
+### 当前进度
+
+- 版本已 bump 到 `3.0.0`（根 `package.json` 与 `plugins/SurfCore-X/package.json` 工作区改动，**未提交、未 tag、未推送**；本编辑会话不改版本）。
+- 3.0.0 功能全部落地（工作区）：独立 Electron 桌面应用 `desktop/`（`main.cjs` + 最小宿主 `host/ctx.mjs` + `host/server.mjs` + `renderer/`，顶栏四胶囊按模块显隐）、manifest `app` 元数据与 `GET /dsh-surfcore/api/app/modules`（`appModules()` 实时生成，**当前设计无落盘缓存，待未来需要时再加**）、路径去硬编码（`src/mcp-social.js`、`qq-tool-restrict.mjs`、`lib/paths.js`、`src/character-persona.js`、`src/runtime/helpers.js` 支持 `SURFCORE_ROOT` / `SURFCORE_DATA_DIR`；`DSH_NODE` 指向真实 `node.exe`）、便携打包脚本 `scripts/build-portable.mjs`；旧 DSH 会话标题栏胶囊已移除。
+- `qq-tool-restrict.mjs` 已修：`MODULE_TOOLS_FILE = pathMod.join(SURFCORE_ROOT, 'modules', 'tools.json')`，`restrict-apply.log` / `restrict-deny.log` 改写 `SURFCORE_ROOT/state/`，不再落用户目录。
+- 文档：case [2026-12-19-desktop-300.md](cases/2026-12-19-desktop-300.md)（已登记 `docs/cases/README.md`）；CHANGELOG、README、RELEASE-QUEUE、RELEASE.md 已同步；本快照即 HANDOFF 记录。
+
+### 已验证
+
+- **全量测试通过**（在 `_dev/surfcore`，Node v24.21.0）：`npm run test:audit` 94/94；`npm run test:regressions` 全过；`npm run test:contract` 27/27；`test-modules` 22 项；`test-modules-route` 9/9；`test-apply-wiring` 通过；`npm run test:version` v3.0.0 通过。
+- **Electron 运行时已补齐**：`desktop/node_modules/electron/dist/electron.exe` 为 Electron 45.8.2；`desktop/runtime/node/node.exe` 为 Node v22.24.0（npm 10.9.9）。
+- **便携包已构建**：`node scripts/build-portable.mjs` → `dist/SurfCore-X-3.0.0-win-x64.zip`（193.1 MB、5660 条目、`tar.exe` 打包正常，入口 `SurfCore-X.exe`）；产物目录 `dist/portable/SurfCore-X-3.0.0-win-x64/` 存在。
+- **解压冒烟通过**：以 `resources/app/host/server.mjs` 的 `startHost()` 起服务后，`GET /dsh-surfcore/api/app/modules` 返回 200 `{"ok":true,"apiVersion":1,"pluginVersion":"3.0.0","modules":[...]}`。
+- **分享包核对**：不含用户 `config.json` / `state` 数据 / `memory` / 角色卡 / SnowLuma 运行时 / `sessions`；只留空 `roles/`、`state/` 与 `config.example.json`。构建产物已进 `.gitignore`（`desktop/node_modules/`、`desktop/runtime/`、`desktop/renderer/bundle.js`、`bundle.css`、`dist/`）。
+- **运行副本**：`D:\才不是大肥鱼\surfcore` 已同步本次改动的 34 个文件（备份 `_backups\sync-20261219-1625`），在 D 盘复跑 `test-modules` 22 项 / `test-apply-wiring` / `test-client-parts` 均通过。
+
+### 未验证 / 残余
+
+- **未在真实 Electron 桌面窗口目视四胶囊显隐/端到端点击**；本次冒烟只覆盖 `startHost()` + `GET /app/modules`。
+- **`npm run privacy-scan` 失败**：基线既有 89 处 + desktop 误报（`sha512` integrity、打包标识符、示例 SnowLuma 安装路径、第三方 LICENSE），不是本次代码新增的真实泄密；发布前需发布会话复核/豁免并记录。
+- 无桌面/打包自动化测试与失败分支断言；`/app/modules` 拉取失败时，QQ 语音 / MC 操控两个条件胶囊仍被 `.catch(() => null)` 静默隐藏。
+- `desktop/host` 只提供最小 ctx（`slots`/`sessions` 等不可用）；宿主随机端口当前未打印 URL；`banned` 自检只查 4 个路径（本次 zip 已人工核对）。
+- `state/app-modules.json` 缓存：**当前设计为实时生成、无落盘缓存**（不是待确认缺口）。
+
+### 下一步（必须按序）
+
+1. 发布会话重读 `git status` / `package.json` / 测试结果，重建 release manifest（本快照 `commits=worktree`，工作区尚未提交；先提交再走发布门禁）。
+2. 复核 `npm run privacy-scan` 失败项：确认基线既有 89 处 + desktop 误报，决定豁免/修复并在发布记录留痕。
+3. 按 [RELEASE.md](RELEASE.md) 门禁发布 v3.0.0；发布后回填 `RELEASE.md` 表、把 `RELEASE-QUEUE.md` 本批次标题改为「已发布 v3.0.0」。
+4. 后续可选：真实窗口 E2E、桌面/打包失败分支测试、宿主打印随机端口 URL。
+
+## 快照：2026-12-19（SurfCore-X 全插件审计已同步，待发布清单重建）
+
+### 当前事实
+
+- **本轮实现提交**：`035e2cba829aa11bccae96437e6173edc9db742b`；后续另有镜像验证记录提交；版本仍为 `2.3.0`，本编辑会话不改版本、不打 tag、不推公开仓库。
+- 本轮目标是设置页/服务端错误链路全插件审计，不改变核心产品方向。源仓修复已本地提交，隔离候选树与发布镜像已同步并哈希核对。
+- 同步前备份：`_backups/surfcore-x-before-audit-sync-20261219-123749`（镜像原 HEAD `a94c88e`）。候选树：`_backups/audit-mirror-stage-20261219-124102/candidate`；临时生成器及测试日志在同一隔离 staging 目录，不属于仓库源文件。
+
+### 本轮已修复
+
+- 设置页状态栏正确显示 HTTP 200 下的业务失败及网络错误；服务停止/重启把桥接函数显式注入，失败返回 `code/error/hint`。
+- 语音角色先校验再写入配置；一级印象并发更新锁内重读并拒绝损坏数据覆盖；入群提醒只在成功发送后推进去重指纹。
+- 保留旧桌宠停止 ID 的向后兼容成功跳过行为；拆分服务闭包依赖、Minecraft 可选模块状态，以及跨开发/脱敏候选树的测试契约已补齐。
+- 案例：[全插件审计记录](cases/2026-12-19-plugin-audit-regressions.md)。
+
+### 已验证 / 未验证
+
+- 源仓/隔离候选树（实现提交 `035e2cb`）：`npm.cmd run test:audit` → 94/94；`npm.cmd run test:regressions` → 全部通过；`npm.cmd test` → 31 文件（unit 3/3、contract 27/27、e2e 1/1）；插件全量测试通过。源仓 audit/regressions 在补录验证文档后再次通过。
+- 实际发布镜像：regressions、31 文件、插件全量、客户端构建一致性与禁止项检查通过；audit 为 93/94，唯一失败是保留的旧 `release/install-manifest.json` 仍列出已删除的 `scripts/fixtures/console.before.html`、`scripts/test-slang-learn.mjs`、`src/slang-learner.js`。复跑需临时链接开发依赖后仍稳定为同一 manifest 失败；未使用依赖链接时曾额外失败是 `ERR_MODULE_NOT_FOUND`，不是代码回归。镜像与隔离候选树（排除 `.git`、`release`、`node_modules`、`state`、`config.json`）749 个文件逐一 SHA256 一致；安装清单 hash 与同步前备份相同，留待发布会话针对确定后的 HEAD 重建。
+- 源仓/候选树的客户端构建一致性、插件禁止项检查通过；分层 runner（source / candidate）31 个测试文件全过。镜像测试用的 `node_modules` 临时 junction 已移除。
+- 全仓 `node scripts/privacy-scan.mjs --tracked-only --strict --json` 扫描 1036 个跟踪文件，报 89 条命中、0 条扫描不完整；发布树缺少本机私有 `privacy-rules.json`，故使用内置默认规则。逐条命中与本次提交新增行比对为 0 条新增行命中；89 条历史命中未逐条清理/白名单化，**全仓严格隐私扫描仍未通过**。
+- 真实 QQ/B站/语音/SnowLuma 与桌宠外部进程未启动或发送；未验证 DSH 插件实时重载及发布后归档。这些留给运行环境/发布会话。
+
+### 下一步（必须按序）
+
+1. 本交接文档在实现同步后又有镜像验证补记，当前源仓/候选/镜像的两个文档 SHA256 一致；如有后续改动，提交后只同步对应文件并复核一致。`Microsoft/` 是未跟踪的临时分析缓存，不要纳入提交。
+2. 发布清单由发布会话针对确定后的最终 HEAD 重建并验证；旧 2.3.0 manifest 只代表既有发布，不要在编辑会话更新它。发布会话需确认三条已删除路径不再出现在清单，再跑 `node scripts/release-manifest.mjs --verify-ref HEAD`。
+3. 严格隐私扫描的 89 条历史命中仍需发布会话用隐私规则复核；本轮已确认提交新增行无命中，但这不等于全仓扫描通过。
+
 ## 快照：2026-10-31 09:55（对齐 v0.7.22 + 人格分层）
 
 ### 当前事实
@@ -444,7 +743,7 @@
 | `docs/guides/ARCHITECTURE.md` | 334 | 总纲：进程/端口、五层分层、两个世界+三个共享引擎、6 条数据流、两套状态根、三份配置、安全模型、**重启矩阵**、术语表 |
 | `MODULE-BRIDGE.md` | 1,019 | `src/bridge.js` **1–14964 全文**（5 段/批顺序读）：启动、入站、出站、会话、约 110 个控制台端点、8 类闸门、15 个定时器 |
 | `MODULE-CORE-A.md` | 1,000 | 11 个引擎（7,815 行）：记忆卡、角色包、目的、收尾、额度、账本、价目、管理员、自我识别、身份闸、分享范围 |
-| `MODULE-CORE-B.md` | 1,098 | 其余 `src/`：B站 5 个模块、鱼群、表情语义、黑话、md→纯文本、转发、补历史、问候、SSRF、搜索、DSH 客户端、语音内核、ACL |
+| `MODULE-CORE-B.md` | 1,098 | 其余 `src/`：B站 5 个模块、鱼群、表情语义、md→纯文本、转发、补历史、问候、SSRF、搜索、DSH 客户端、语音内核、ACL |
 | `MODULE-PLUGIN.md` | 1,100 | 插件宿主 20 个模块：装配、配置模型、设置页 API 动作面、B站 五条滴答、记忆/对齐、token 采集、扩展/平台、桥接自愈 |
 | `UI-AND-CONSOLE.md` | 670 | `client.js` 1–4349 + `console.html` 1–5416：14 个标签页逐页逐卡片、48 个组件、控制台 10 页与端点表、分工与重叠 |
 | `SUBSYSTEM-BILI.md` | 972 | 34 个命令 + 23 个库、生物钟、四本账、鱼群、脱敏、配置全解 |
@@ -571,7 +870,7 @@
 > 「1、桌宠说话时语音有重影，就是回音… 2、之前 surfcore 的记忆系统是包含 QQ 或者 B站的信息写入吗，现在还要加上桌宠的
 > 3、你说互斥，是指一切 QQ 消息的桥接和桌宠互斥还是单指目的机制」
 > 「对了，你还要确认语音栏位的云端 or 本地功能，那里点了设置会影响到桌宠的语音」
-> 「桌宠右键菜单再加一个专注模式，用户开启后，示例账号不会再打扰用户」
+> 「桌宠右键菜单再加一个专注模式，用户开启后，小肥鱼不会再打扰用户」
 
 ### 做到哪
 
@@ -612,10 +911,10 @@
 ### 本轮需求（用户原话，节选）
 
 > 「给载入 surfcore 之后的 pet 插件增加对话功能，可以利用 surfcore 里的角色（人格卡 + 衰减记忆卡 + 目的机制）进行对话和主动搭话（文本、语音两部分）」
-> 「右键可以选择文本对话或者语音对话…示例账号会返回文本或者语音」
+> 「右键可以选择文本对话或者语音对话…小肥鱼会返回文本或者语音」
 > 「主动搭话…可以在设置页选择为语音或者文本；机制和 QQ 里的目的机制公用一套逻辑」
 > 「为了避免桌宠和 QQ 同时收到消息，可以在设置页选择主动搭话优先为桌宠还是 QQ」
-> 「所有示例账号的对话气泡都要有回复按钮，点击跳转到对话框（按那条话的形式）」
+> 「所有小肥鱼的对话气泡都要有回复按钮，点击跳转到对话框（按那条话的形式）」
 > 「把目的机制单独做成一个栏位，独立于 QQ、B站、记忆之外，里面可以选择触发载体；未安装桌宠默认 QQ」「记得在设置页里显示」
 
 ### 做到哪
@@ -636,7 +935,7 @@
 - **桌宠工程（<工作区>\pet）**
   - 新 `src/main/surfcore.ts`（host.json 发现 / 长轮询 / 断线重连 / 游标随 bootId 重置）、`src/main/chat-host.ts`
     （气泡/对话框窗口、消息、语音播放、回复跳转）、`src/dialog/*`、`src/bubble/*`；
-  - 右键与托盘「文本对话 / 语音对话」；气泡所有示例账号消息都有「回复」；
+  - 右键与托盘「文本对话 / 语音对话」；气泡所有小肥鱼消息都有「回复」；
   - 构建 `dist/dialog.*`、`dist/bubble.*`；`npm run selftest` 输出 `20-bubble.png` / `21-dialog.png`。
 
 ### 已验证（真机）
@@ -859,7 +1158,7 @@
 
 ### 本轮需求（用户原话）
 
-> 「新加入一个对话结束终止判断，以后不管在群里还是QQ里都这样。比如说，示例账号说『原来管理员也会脸红的呀』
+> 「新加入一个对话结束终止判断，以后不管在群里还是QQ里都这样。比如说，小肥鱼说『原来管理员也会脸红的呀』
 > 『那咱们扯平啦，谁都不许先低头』，弥回『嗯嗯』——我发完『嗯』之后就可以进行一次对话是否可以结束的判断，
 > 是的话就不用回复了，这是为了以后不用每一句都回复。判定的话，你可以找几个参数，比如小咪自己是否想继续
 > 此话题的意愿、对方是否想继续的意愿……总之我就是要一套合理的话题结束机制，让她更像真人。
@@ -1034,7 +1333,7 @@
 ### 本轮需求（用户原话）
 
 > 「我构思了一个目的机制，我要求你做一个可以定期的稳定的、主动找主人搭话的机制，原理是，
-> 示例账号可以根据近期QQ+B站的记忆，从之中提取出“目的”，这目的就像人一样，从信息中寻求想要了解、
+> 小肥鱼可以根据近期QQ+B站的记忆，从之中提取出“目的”，这目的就像人一样，从信息中寻求想要了解、
 > 想要做的事等等，然后根据“目的”，将所想🧀分享给主人，或者向主人进行索取。」
 
 ### 结论
@@ -1135,7 +1434,7 @@
 - **第一次真发已验收（2026-10-24 04:42，用户选择「现在真发一条」）**：
   `POST /api/purpose/run {force:true}` → 200 delivered；选中的是 persona 基线目标
   `self/connect`（想找主人说说话，confidence 0.45，risk 0.05）。
-  04:42:56 桥接日志 `[reserved2] 工具统一发送 private:1000100001: 成功 2/2 条`；
+  04:42:56 桥接日志 `[reserved2] 工具统一发送 private:3287064288: 成功 2/2 条`；
   04:42:59 `[目的] 回合结束：sent`；她把内部备忘写成
   「半夜睡不着，想找管理员陪 wo 说两句话」。
   状态：`countToday=1`、`lastOutcome=sent`、goal `attempts=1/lastActionAt=…/status=active`、
@@ -1162,7 +1461,7 @@
 
 - **SnowLuma 不会补发离线消息**：桥接/QQ 掉线期间的群消息只存在 QQ 服务端；重新上线后
   必须用 OneBot 历史接口（`get_group_msg_history` / `get_friend_msg_history`）主动补。
-- 真机只读探测确认两个接口都可用（`group 1000100006` 返回 5 条、私聊返回 3 条），
+- 真机只读探测确认两个接口都可用（`group 767098733` 返回 5 条、私聊返回 3 条），
   不需要新依赖，也不碰 SnowLuma 运行时。
 - 新配置 `socialV2.history`，**缺省 enabled=true**：
   `enabled / limit(30) / maxAgeMinutes(720) / wake(true) / includePrivate(true)`。
@@ -1217,7 +1516,7 @@
 
 ### 本轮需求（用户原话）
 
-> 「现在如果有那种qq群里让示例账号连续回复大量消息的情况（比如白天402群里，示例账号因为5000字太多，
+> 「现在如果有那种qq群里让小肥鱼连续回复大量消息的情况（比如白天402群里，小肥鱼因为5000字太多，
 > 群友说拆成10条回复），这种情况优化了吗」
 
 ### 结论
@@ -1357,7 +1656,7 @@
 - ✅ 词表小修（`再嘲笑 / 别去嘲笑 / 别笑我 / 求求`，以及 agree 去掉裸「就是」）已在 02:15 那次重启里生效。
 - ✅ **02:14 真机复现的「推荐只在唤醒提示里」漏洞已修并在 02:23 重启后验证**：402 群那句
   「求求别再嘲笑我的回复了」到达时会话正在 `qq_wait_for_messages` 里，不会重建唤醒提示；
-  现在 `stickerMatchFor()` 同时接进唤醒 / wait / unread，`GET /api/socialV2/unread?key=group:1000100006`
+  现在 `stickerMatchFor()` 同时接进唤醒 / wait / unread，`GET /api/socialV2/unread?key=group:767098733`
   实测返回 `stickerMatch.hint`（委屈/嘲讽 → #05 #06）+ `matches[]`。PITFALLS #55。
 - 副情绪已在 02:24 用 `tag-stickers --api --apply` 刷回表里的值（接口补了 `emotionAlt`）。
 - ⚠️ **一个排序优化还没生效**：4 条消息窗口会把最新一条冲淡（#05/#06 打平在 0.46），
@@ -1384,7 +1683,7 @@
 
 ### 本轮需求（用户原话）
 
-> 「我需要在观看历史里加上示例账号对看过的视频的操作有哪些（仅仅看了，评论了（怎么评论的，
+> 「我需要在观看历史里加上小肥鱼对看过的视频的操作有哪些（仅仅看了，评论了（怎么评论的，
 > 主评论还是鱼群保护了））」
 
 ### 已做
@@ -1462,14 +1761,14 @@
 
 ### 本轮需求（用户原话）
 
-> 「确认一下抓取的是主人账号（管理员）的偏好不是当前浏览器登录的或者示例账号的账号？」
+> 「确认一下抓取的是主人账号（管理员）的偏好不是当前浏览器登录的或者小肥鱼的账号？」
 > 「有没有这样的可能，我点击抓取的时候，你弹出个码让我B站扫码登录」
-> 「顺便能不能把新用户用来绑定示例账号B站账号那一步跳过浏览器按F12抓取cookie什么的，也改成扫码？」
+> 「顺便能不能把新用户用来绑定小肥鱼B站账号那一步跳过浏览器按F12抓取cookie什么的，也改成扫码？」
 
 ### 结论（先回答）
 
-- 前一版抓的是 **示例账号自己的账号**（nav 实测 mid=1000100010 卡哇伊的示例账号），
-  不是主人 1000100011（管理员 / 示例用户）；浏览器 cookie 从未读取。
+- 前一版抓的是 **小肥鱼自己的账号**（nav 实测 mid=1483638708 卡哇伊的小肥鱼），
+  不是主人 37634003（管理员 / 示例用户）；浏览器 cookie 从未读取。
 - 主人账号的观看历史/点赞/私密收藏只对本人开放；公开数据实测为空，抓不出偏好。
 - 所以改成：**鱼和主人都可以扫码登录**；鱼写 `credentials.json`，主人写独立的
   `owner-credentials.json`，只给偏好抓取用，绝不用于发评论/动态。
@@ -1480,8 +1779,8 @@
   （隐藏 canvas 是空白，实测踩过）→ CDP 轮询 cookie → nav 验证 → 按 target 写文件。
   owner 会校验 `mid === owner.mid`，不一致拒绝保存；关宿主时清理 Edge/profile。
 - 设置页：
-  - B站 凭据卡新增「扫码登录示例账号」，手动 SESSDATA 保留为备用；
-  - 「口味权重 / 一键抓取」新增目标（主人/示例账号/两者，默认主人），主人未登录时点抓取直接弹码，
+  - B站 凭据卡新增「扫码登录小肥鱼」，手动 SESSDATA 保留为备用；
+  - 「口味权重 / 一键抓取」新增目标（主人/小肥鱼/两者，默认主人），主人未登录时点抓取直接弹码，
     扫码成功自动继续；显示抓取账号和来源，扫错号提示期望 mid。
 - `pref-scan` 支持 `target=fish|owner|both`，来源带 `owner-` 前缀；主人额外用 `feedback.json`
   作为弱信号，本地观看记录只算鱼的。
@@ -1500,7 +1799,7 @@
 ### 没验证 / 下一步
 
 - **没有真手机扫码**（会真登录账号，自动化里不能做）：扫码→手机确认→写 cookie 只能人工验收。
-  验收方式：重启 DSH → 设置 → B站 →「扫码登录示例账号」/「一键抓取」选主人 → 手机扫码 →
+  验收方式：重启 DSH → 设置 → B站 →「扫码登录小肥鱼」/「一键抓取」选主人 → 手机扫码 →
   看是否显示 mid、能否抓到候选。
 - **当前运行中的 DSH（15982）实测**：`/bili/accounts`、`/bili/qr/poll` 仍是 405，
   `/preferences/scan` 不返回 target/account —— 还是旧 host。必须重启 DSH / 重载 surfcore；
@@ -1517,7 +1816,7 @@
 
 > 「观看视频的架构似乎有问题，总是搜到相同的视频，能不能解决这个问题？另外，除了预设的视频偏好之外，
 > 你有没有办法直接抓取用户的偏好关键词？这样新用户配置时可以点击一键抓取，并部分选择抓取到的关键词
-> 填入示例账号偏好，最后，我怎么感觉示例账号看视频只会看我填的某个偏好的内容？是我的错觉吗，感觉她并不会
+> 填入小肥鱼偏好，最后，我怎么感觉小肥鱼看视频只会看我填的某个偏好的内容？是我的错觉吗，感觉她并不会
 > 均匀的分配偏好权重，或者你可以加一个用户可以设置每一个偏好的权重的功能，拉高或者降低」
 
 ### 结论（用户的感觉是对的，不是错觉）
@@ -1544,8 +1843,8 @@
 - 一键抓取：新 `tools/lib/pref-scan.mjs` + `prefs scan` CLI + `GET /api/preferences/scan`；
   读观看历史（含 `tag_name`）、收藏夹（文件夹名直取）、本地记录（关注列表可选、默认不读）；只读、不外发。
 - **抓取账号显式化（13:00 用户追问）**：返回 `account { mid,name,role,expectedSelfMid,expectedOwnerMid }`，
-  设置页显示「抓取账号：卡哇伊的示例账号（1000100010）· 示例账号账号」，CLI 同样打印。
-  实测确认抓的是 **示例账号自己的账号**，不是主人 `1000100011`（管理员 / 示例用户），也不读浏览器登录；
+  设置页显示「抓取账号：卡哇伊的小肥鱼（1483638708）· 小肥鱼账号」，CLI 同样打印。
+  实测确认抓的是 **小肥鱼自己的账号**，不是主人 `37634003`（管理员 / 示例用户），也不读浏览器登录；
   主人账号只有公开数据（无公开收藏、关注未公开、2 条动态），抓不到有效偏好 —— 要抓主人必须另配主人 cookie。
 - 设置页：B站页新增「口味权重 / 一键抓取」——每个关键词 0~5 的输入框、删词、手动加词、
   抓取候选 chip 勾选 → 加入爱看（仍需点底部保存）。调度器提示词同步（第 3 / 3.2 步）。
@@ -1558,7 +1857,7 @@
 - `cd plugins/surfcore && npm test` → 全绿；
 - `npm run test:audit` → **55/55**；
 - 真机 `feed --seed 2026-10-23`：排除 43 个 BV（观看历史补 25），改前那 3 条看过的没再出现；
-- 真机 `prefs scan`：账号显示为「卡哇伊的示例账号（1000100010）· 示例账号账号」；
+- 真机 `prefs scan`：账号显示为「卡哇伊的小肥鱼（1483638708）· 小肥鱼账号」；
   history 56 / favorites 24 / local 82 → 24 个候选（单机游戏、手书、同人、异环、凡人修仙传、AMV、MAD 等）；
 - 临时配置（猫咪 3 / AI 0.5）跑 `feed --json`：配额 3/1/1/1；
 - 设置页真实截图通过：B站 页「口味权重 / 一键抓取」渲染出 10 条关键词 + 滑杆 + 删除按钮 +
@@ -1614,7 +1913,7 @@
 ### 真机验证
 
 - 11:29 目标非好友：`[send] … 失败: result=16 请先添加对方为好友`（问题暴露，不再静默）。
-- 好友加上后 **11:36:19 `[send] /api/send/private private:1000100007: 成功 1/1 条`**，
+- 好友加上后 **11:36:19 `[send] /api/send/private private:3362299430: 成功 1/1 条`**，
   随后 `工具已发送消息，跳过自动转发` ⇒ 只发一条。
 - 下次准点：明天 08:00（今天已过补发窗口；今天的问候已用试发补过，不再重发避免刷屏）。
 - 注意：11:32 左右的试发一度卡住，是我在它 turn 进行中重启桥接造成的假死会话；
@@ -1631,9 +1930,9 @@
 
 ### 本轮需求（用户原话，5 条）
 
-> 1、我在QQ群里发了示例账号在别的群的聊天记录，但是她认成那是她在B站发的，你能优化掉这个问题吗
-> 2、示例账号在QQ看到自己的B站主页图，能否认出那就是自己？目前来看似乎是不能，可否解决？
-> 3、在B站的示例账号看到自己的QQ主页图能否认出是自己？
+> 1、我在QQ群里发了小肥鱼在别的群的聊天记录，但是她认成那是她在B站发的，你能优化掉这个问题吗
+> 2、小肥鱼在QQ看到自己的B站主页图，能否认出那就是自己？目前来看似乎是不能，可否解决？
+> 3、在B站的小肥鱼看到自己的QQ主页图能否认出是自己？
 > 4、以后的跨平台互认要怎么做，策略是什么，现在有解决方案吗
 > 5、插件里说留了微博和贴吧入口，把微博删了吧，以后不准备做微博
 >
@@ -1691,8 +1990,8 @@
 
 - **已真机生效**（11:15 重启桥接 + 热重载插件，pid 19992 / `reserved2` / `dshReady=true`；
   11:23 又为「只准自己互认」身份规则重启到 **pid 2760**，状态同样 `reserved2` / `dshReady=true`）：
-  `state/self-identity.json` 已生成 `{nickname:"卡哇伊的示例账号", userId:"1000100014"}` ——
-  注意这是**她自己的 QQ 号**（1000100001 是主人的），所以身份必须从网关 login 取、不能从配置拼。
+  `state/self-identity.json` 已生成 `{nickname:"卡哇伊的小肥鱼", userId:"3760717363"}` ——
+  注意这是**她自己的 QQ 号**（3287064288 是主人的），所以身份必须从网关 login 取、不能从配置拼。
   11:15:03 的 AI 内部输出也证实她能从三张 B站 主页截图里认出自己那张（用户中途也确认过这一点）。
 - **仍需用户验一遍**：再转发一次「她在别的群的聊天记录」，她应该说成 QQ 聊天记录而不是 B站。
 - **B站 侧没有图片输入通道**（DM/评论都是纯文本，`tools/commands/dm-await.mjs` 不取图）：
@@ -1746,12 +2045,12 @@
 
 ### 追记（10:49–11:00）：真机第一次测试「还是回了」—— 填错了框，不是拦截失效
 
-- 用户实测：402 群（`group:1000100006`）里「@机器人 test」照常回复。
+- 用户实测：402 群（`group:767098733`）里「@机器人 test」照常回复。
 - 查证：保存前的备份 `qq-config-2026-10-23T02-49-34-262Z.json` 里 `deny` 全空；保存后
-  `deny.private=["1000100009"]`、`deny.users=[]`；`state/social-v2.json` 的 `unread` 里还躺着那两条
-  `userId=1000100009` 的测试消息。⇒ 那个 QQ 被填进了「**仅拦私聊**」，`deny.users` 根本没赋值。
+  `deny.private=["1011078831"]`、`deny.users=[]`；`state/social-v2.json` 的 `unread` 里还躺着那两条
+  `userId=1011078831` 的测试消息。⇒ 那个 QQ 被填进了「**仅拦私聊**」，`deny.users` 根本没赋值。
 - 已修（本轮实做）：
-  1. 把 `1000100009` 移进 `deny.users`（备份 `_backups/config-before-move-1000100009-to-deny-users-*`）；
+  1. 把 `1011078831` 移进 `deny.users`（备份 `_backups/config-before-move-1011078831-to-deny-users-*`）；
   2. `loadSocialV2State()` 启动时清掉黑名单用户在 `unread/recentMessages` 里的积压（实测清了 4 条）——
      否则拉黑前堆的未读会在下一次唤醒被当成新消息回一遍；
   3. 设置页：字段改名「仅拦私聊（deny.private）」+ 只填在这一档时红字提示 + 一键加到「拉黑的人」；
@@ -1760,12 +2059,12 @@
   模式回落到本地 `chat`。已把 `config.json` 的 `dsh.baseUrl` 改成 `http://127.0.0.1:48904` 并按该端口重启，
   现在 `mode=reserved2`、`dshReady=true`、SnowLuma `good=true`。
   ⚠️ 以后手动重启桥接**别硬编码端口**（要么不传 `dshWebUrl` 让它自发现，要么先看 `state/dsh-port.json` / GUI 地址）。
-- 仍需用户验一遍：设置页硬刷新 → 黑名单卡片应显示「人 1 · 群 0 · 私聊 0」→ 让 `1000100009` 在群里再发一条 →
-  群里无回复，`bridge.log` 出现 `[黑名单] 忽略 group:1000100006 来自 1000100009 的消息`。
+- 仍需用户验一遍：设置页硬刷新 → 黑名单卡片应显示「人 1 · 群 0 · 私聊 0」→ 让 `1011078831` 在群里再发一条 →
+  群里无回复，`bridge.log` 出现 `[黑名单] 忽略 group:767098733 来自 1011078831 的消息`。
 
 ### 没验证 / 下一步
 
-- **真机拦截还没被真消息触发过**：配置已生效（`deny.users=["1000100009"]`），等用户再发一条确认。
+- **真机拦截还没被真消息触发过**：配置已生效（`deny.users=["1011078831"]`），等用户再发一条确认。
 - 插件的 `client.js` 已热重载（`plugin_manager` 关/开 `include:surfcore`），但**浏览器端要刷新一次**设置页才会看到新卡片。
 - 拉黑只拦**入站**，不回溯清理记忆卡里已有的内容；要清走 `/reset` 或控制台删记忆。
 
@@ -1902,7 +2201,7 @@
   `GET /bili/fish-guard` 返回 `checkCount:1`、`fishTopLevel:15 / fishMids:14 / fishRatio:0.375 / totalSample:40 / gather / likeTargets:4`；
 - 放宽规则真机（同一视频）：旧规则 `15 条鱼 / 14 个账号 / 38%` →
   加「最后一个字是鱼」`16 / 15 / 40%`（新认出「莱弗里安家今天的鱼」）→
-  再加「名字包含肥鱼」**`21 / 20 / 52.5%`**（新认出「示例账号小汐」「超级大肥鱼开喽」「无敌大肥鱼女仆」等）；
+  再加「名字包含肥鱼」**`21 / 20 / 52.5%`**（新认出「小肥鱼小汐」「超级大肥鱼开喽」「无敌大肥鱼女仆」等）；
   `fish-guard.json` 记录同步更新（3 条：15/16/21）；
 - 真实配置读回 `nameSuffixes:["肥鱼","fish","鱼"]`、`nameContains:["肥鱼"]`；
   真机 `isFishName`：肥鱼观察员/大肥鱼研究员/观察员肥鱼/咸鱼/鱼 = true，鱼糕 = false；
@@ -1966,8 +2265,8 @@
 ### 本轮需求（用户原话要点）
 
 1. 「关于冲浪的鱼群守则还有什么要优化的吗」——要具体优化，不要只回“都挺好”；
-2. 「我很在意现在的示例账号能不能真正做到点赞别人发言」——要能证实/证伪，不能只显示一个“没反应”；
-3. 「我需要在设置里能看到示例账号观看视频的历史记录」。
+2. 「我很在意现在的小肥鱼能不能真正做到点赞别人发言」——要能证实/证伪，不能只显示一个“没反应”；
+3. 「我需要在设置里能看到小肥鱼观看视频的历史记录」。
 
 ### 结论（先给答案）
 
@@ -2584,7 +2883,7 @@
 
 | 平台 | 值 | 落在哪 |
 | --- | --- | --- |
-| QQ | `1000100001` | `config.json` 的 `ownerQQ`（+ `admin` 投影） |
+| QQ | `3287064288` | `config.json` 的 `ownerQQ`（+ `admin` 投影） |
 | B站 | 用户自己的 mid/昵称 | `~/.dsh/surfcore/bili.config.json` 的 `owner.mid/name` |
 | 称呼 | 用户自填 | 合体层 `~/.dsh/surfcore/config.json` 的 `admin.displayName` |
 
@@ -2597,7 +2896,7 @@
    - 客户端 bundle 已能从磁盘取到新卡片（实测 `plugins/??…surfcore/client.js` 含 `AdminCard`），
      刷新页面就能看到；但**保存投影要等宿主代码生效**，所以建议先重启再改管理员设置。
 2. **QQ 桥接已重启并验证**（`/api/socialV2/prompt` 的 `role.hint` 已含「管理员 · 温柔模式」、
-   `绝不回嘴`、`1000100011`、`用户`）。还差真机发一条管理员消息看语气。
+   `绝不回嘴`、`37634003`、`用户`）。还差真机发一条管理员消息看语气。
 3. `npm run test:audit` 39/39、`npm run test:regressions`、插件 `npm test` 全绿。
 4. B站 侧要等 DSH 重启后才会用新 `scheduler.js`；重启后可在她下一次醒来时看提示词。
 5. 若用户手动改了 `~/.dsh/surfcore/config.json` 的 `admin` 为空对象 `{}`，

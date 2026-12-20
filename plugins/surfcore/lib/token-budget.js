@@ -16,7 +16,7 @@
  *
  * 分类：
  *   · B站：sessionId 以 `bili-whale` 开头（含角色后缀），子会话继承父类；
- *   · 其他：黑话学习会话（state/slang-session.json）或标题含「黑话」的 qq-chat；
+ *   · 其他：无法直接归入 B站/QQ 的后台会话（子会话继承父类）；
  *   · QQ：agentPreset 以 `qq-chat` 开头，或 sessions.json 里映射的会话；
  *   · 其余（cordis / standard 用户会话）**不计入** SurfCore 总额。
  */
@@ -132,7 +132,6 @@ export function createTokenBudgetService({
   const stateFile = path.join(dir, BUDGET_FILES.state);
   const dailyFile = path.join(dir, BUDGET_FILES.daily);
   const budgetFile = path.join(dir, BUDGET_FILES.budget);
-  const slangFile = path.join(qqStateDir, 'slang-session.json');
   const qqSessionsFile = path.join(qqStateDir, 'sessions.json');
 
   let limits = readBudget(dir, budgetFallbackFromQqConfig(getQqConfigSafe()));
@@ -144,7 +143,6 @@ export function createTokenBudgetService({
   let persistTimer = null;
   let lastLimitsRead = 0;
   let priceCache = { at: 0, table: null };
-  let learnerCache = { at: 0, id: null };
   let qqIdsCache = { at: 0, ids: new Set() };
   const queue = [];
   const sessionCategory = new Map();
@@ -169,13 +167,6 @@ export function createTokenBudgetService({
     return String(getQqConfigSafe()?.dsh?.model || DEFAULT_MODEL);
   }
 
-  function readLearnerId() {
-    if (now() - learnerCache.at < 10 * ONE_SECOND) return learnerCache.id;
-    const parsed = readJson(slangFile, null);
-    learnerCache = { at: now(), id: typeof parsed?.sessionId === 'string' ? parsed.sessionId : null };
-    return learnerCache.id;
-  }
-
   function readQqSessionIds() {
     if (now() - qqIdsCache.at < 10 * ONE_SECOND) return qqIdsCache.ids;
     const parsed = readJson(qqSessionsFile, null);
@@ -188,8 +179,6 @@ export function createTokenBudgetService({
   function classify(header = {}, summary = {}) {
     const id = String(header.id ?? summary.sessionId ?? '');
     if (!id) return null;
-    const learnerId = readLearnerId();
-    if (learnerId && id === learnerId) return 'other';
     if (/^bili-whale(?:-|$)/.test(id)) return 'bili';
     const parent = header.parentSession ?? summary.parentSessionId;
     if (parent) {
@@ -198,7 +187,6 @@ export function createTokenBudgetService({
     }
     const preset = String(header.agentPreset ?? summary.agentPreset ?? '');
     const title = String(summary.title ?? sessionMeta.get(id)?.title ?? '');
-    if (preset.startsWith('qq-chat') && /黑话/.test(title)) return 'other';
     if (preset.startsWith('qq-chat')) return 'qq';
     if (readQqSessionIds().has(id)) return 'qq';
     return null;
@@ -289,7 +277,7 @@ export function createTokenBudgetService({
         return; // 下次 status 再试
       }
 
-      // 第一遍：记住元数据 + 能直接判断的分类（B站 / 黑话 / qq-chat）。
+      // 第一遍：记住元数据 + 能直接判断的分类（B站 / qq-chat）。
       for (const item of items) {
         const id = String(item?.sessionId ?? '');
         if (!id) continue;

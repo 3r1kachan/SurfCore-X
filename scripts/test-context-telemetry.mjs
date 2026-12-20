@@ -72,7 +72,7 @@ const bad = createContextTelemetry({ file: path.join(dir, 'no-such-dir', 'x.json
 try { bad.wake({ wakeId: 'x' }); } catch (error) { assert.fail(`遥测写入不能抛：${error.message}`); }
 
 // 接线：插件必须观察所有 session/event；bridge 必须在投递 wake 时记录 prompt。
-const pluginSource = fs.readFileSync(new URL('../plugins/SurfCore-X/lib/index.js', import.meta.url), 'utf8');
+const pluginSource = fs.readFileSync(new URL('../plugins/surfcore/lib/index.js', import.meta.url), 'utf8');
 const bridgeCode = bridgeSource();
 assert.ok(pluginSource.includes('createContextTelemetry'), '插件没有创建遥测器');
 assert.ok(pluginSource.includes('contextTelemetry.ingestEvent'), '插件没有观察 session/event');

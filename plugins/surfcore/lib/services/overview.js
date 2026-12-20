@@ -56,7 +56,8 @@ export function createOverview(deps = {}) {
   const mode = parseModeState();
   let dshMode = null;
   try {
-    const settings = ctx.get('settings');
+    // 这里原本写的是未定义的 ctx.get('settings')，异常被 catch 吞掉，DSH 会话模式永远读不到（standalone-audit P3-1）。
+    const settings = getSettings?.();
     if (settings?.describe) {
       const rows = settings.describe({ redactSecrets: true });
       const row = rows.find((item) => item.ns === 'qq-mode');

@@ -1,7 +1,7 @@
 // SurfCore 插件侧 token 用量采集 / 额度闸门回归（fake DSH，不连真宿主、不发 QQ）。
 //
 // 重点钉住：
-// 1. 分类：QQ（qq-chat / sessions.json）、B站（bili-whale* + 子会话）、其他（黑话），
+// 1. 分类：QQ（qq-chat / sessions.json）、B站（bili-whale* + 子会话），
 //    用户自己的 cordis 会话不计入 SurfCore 总额；
 // 2. 启动回填：按事件时间只补「今天的部分」，不会把昨天的累计算进今天；
 // 3. 热重载：同一天重建服务不会把已经算过的用量再算一遍；
@@ -27,7 +27,6 @@ const dshHome = fs.mkdtempSync(path.join(os.tmpdir(), 'surfcore-token-svc-'));
 const qqStateDir = path.join(dshHome, 'state');
 fs.mkdirSync(qqStateDir, { recursive: true });
 fs.writeFileSync(path.join(qqStateDir, 'sessions.json'), JSON.stringify({ sessions: { 'group:1': 'qq-1' } }), 'utf8');
-fs.writeFileSync(path.join(qqStateDir, 'slang-session.json'), JSON.stringify({ sessionId: 'slang-1' }), 'utf8');
 
 const dayStart = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
 const t0 = dayStart + 3 * 3600_000;
@@ -65,14 +64,6 @@ const items = [
     } },
   },
   {
-    sessionId: 'slang-1', updatedAt: t1,
-    projections: { values: {
-      agentPreset: 'qq-chat', title: '群聊黑话候选词提取',
-      tokenUsage: tokenUsage(500_000, 50_000),
-      modelSelection: { lastUsed: { model: 'deepseek-flash' } },
-    } },
-  },
-  {
     sessionId: 'cordis-1', updatedAt: t1,
     projections: { values: {
       agentPreset: 'cordis', title: '和主人聊天',
@@ -85,7 +76,6 @@ const eventsBySession = {
   'qq-1': [modelEvent(1, 'deepseek-flash'), usageEvent(2, 1, 1, tokenUsage(1_000_000, 100_000))],
   'bili-whale-char-1': [usageEvent(1, 1, 1, tokenUsage(2_000_000, 200_000))],
   'bili-child-1': [usageEvent(1, 1, 1, tokenUsage(300_000, 30_000))],
-  'slang-1': [usageEvent(1, 1, 1, tokenUsage(500_000, 50_000))],
   'cordis-1': [usageEvent(1, 1, 1, tokenUsage(9_000_000, 900_000))],
 };
 
@@ -118,24 +108,23 @@ service.persist = service.persist; // keep API explicit
 const status = await service.status({ takeAlertFlag: true });
 check(near(status.usage.qq.cost, 1.4), `QQ 今日 ¥1.40（实得 ${status.usage.qq.cost.toFixed(4)}）`);
 check(near(status.usage.bili.cost, 2.8 + 0.42), `B站 含子会话 ¥3.22（实得 ${status.usage.bili.cost.toFixed(4)}）`);
-check(near(status.usage.other.cost, 0.7), `其他（黑话）¥0.70（实得 ${status.usage.other.cost.toFixed(4)}）`);
-check(near(status.usage.total.cost, 1.4 + 3.22 + 0.7), `总额 = 三类之和（实得 ${status.usage.total.cost.toFixed(4)}）`);
+check(near(status.usage.other.cost, 0), `没有其他会话时其他为 0（实得 ${status.usage.other.cost.toFixed(4)}）`);
+check(near(status.usage.total.cost, 1.4 + 3.22), `总额 = 三类之和（实得 ${status.usage.total.cost.toFixed(4)}）`);
 check(status.sessions['qq-1'] === 'qq' && status.sessions['bili-whale-char-1'] === 'bili', 'QQ / B站 分类正确');
 check(status.sessions['bili-child-1'] === 'bili', 'B站 子会话继承父类');
-check(status.sessions['slang-1'] === 'other', '黑话学习会话归入其他');
 check(status.sessions['cordis-1'] === undefined, '用户自己的 cordis 会话不计入 SurfCore');
-check(status.usage.total.tokens === 1_100_000 + 2_200_000 + 330_000 + 550_000, `总额 token 数正确（实得 ${status.usage.total.tokens}）`);
+check(status.usage.total.tokens === 1_100_000 + 2_200_000 + 330_000, `总额 token 数正确（实得 ${status.usage.total.tokens}）`);
 
 // 默认 QQ ¥8：当前 1.4 不应拦截；B站 未设额度也不拦截
 check(status.blocked.qq === false && status.blocked.bili === false && status.blocked.total === false, '未到上限不拦截');
-check(status.alert === null, `总额 5.32 < 80%×8=6.4 时不提醒（实得 ${status.usage.total.cost}）`);
+check(status.alert === null, `总额 4.62 < 80%×8=6.4 时不提醒（实得 ${status.usage.total.cost}）`);
 
-// 保存额度：QQ ¥2、B站 4M token、总额 ¥6；此时总额 5.32 已过 80%（4.8），应提醒
+// 保存额度：QQ ¥2、B站 4M token、总额 ¥5；此时总额 4.62 已过 80%（4.0），应提醒
 const saved = service.saveLimits({
   qq: { cny: 2, tokens: null },
   bili: { cny: null, tokens: 4_000_000 },
   other: { cny: null, tokens: null },
-  total: { cny: 6, tokens: null },
+  total: { cny: 5, tokens: null },
 });
 check(saved.qq.cny === 2 && saved.bili.tokens === 4_000_000, '保存额度归一化');
 const alertStatus = await service.status({ takeAlertFlag: true });
@@ -149,7 +138,7 @@ check(afterAlert.alert === null && afterAlert.alertedToday?.day, '同一天第�
 service.saveLimits({
   qq: { cny: 1.2, tokens: null },
   bili: { cny: null, tokens: 4_000_000 },
-  total: { cny: 6, tokens: null },
+  total: { cny: 5, tokens: null },
 });
 const qqGate = await service.block('qq');
 check(qqGate.blocked === true, 'QQ 分项到 100% 拦截');
@@ -157,7 +146,7 @@ check(qqGate.message.includes('QQ') && qqGate.message.includes('%'), `拦截文�
 const biliGate = await service.block('bili');
 check(biliGate.blocked === false, 'B站 当前 3.22/4M token（token 维度未到）不拦');
 const totalGate = await service.block('total');
-check(totalGate.blocked === false, '总额 5.32/6 未到 100%，不拦');
+check(totalGate.blocked === false, '总额 4.62/5 未到 100%，不拦');
 
 // 快捷加额度：QQ +1 元 → 3 元；总额 +20M token
 const added = service.addLimit('qq', 'cny', 1);
@@ -189,7 +178,7 @@ const service2 = createTokenBudgetService({
   now: () => clock,
 });
 const reloaded = await service2.status({ takeAlertFlag: false });
-check(near(reloaded.usage.total.cost, afterMessage.cost + 3.22 + 0.7, 1e-6), `热重载不重复计费（实得 ${reloaded.usage.total.cost.toFixed(4)}）`);
+check(near(reloaded.usage.total.cost, afterMessage.cost + 3.22, 1e-6), `热重载不重复计费（实得 ${reloaded.usage.total.cost.toFixed(4)}）`);
 
 // 跨天：第二天用量归零；当日额度重置
 clock = t1 + 24 * 3600_000;

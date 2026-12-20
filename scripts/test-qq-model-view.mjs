@@ -155,6 +155,8 @@ test('MCP validates/forwards read watermarks and wait purposes against an isolat
     await fs.mkdir(path.join(fixture, 'src'));
     await Promise.all(['mcp-snowluma-safe.js', 'qq-model-view.js', 'sensitive.js', 'sticker-semantics.js'].map((name) =>
       fs.copyFile(path.join(ROOT, 'src', name), path.join(fixture, 'src', name))));
+    // MCP 的 OneBot 调用现在经统一 QQEngine；隔离夹具必须带上它的运行时目录。
+    await fs.cp(path.join(ROOT, 'src', 'qq-runtime'), path.join(fixture, 'src', 'qq-runtime'), { recursive: true });
     await fs.writeFile(path.join(fixture, 'config.json'), JSON.stringify({ consolePort: api.address().port }));
     const transport = new StdioClientTransport({
       command: process.execPath,

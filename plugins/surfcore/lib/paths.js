@@ -13,7 +13,14 @@ import { fileURLToPath } from 'node:url';
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const HOME = process.env.USERPROFILE || os.homedir();
 export const DSH_HOME = process.env.DSH_HOME || path.join(HOME, '.dsh');
-export const STATE_DIR = path.join(DSH_HOME, 'surfcore');
+// 数据根：默认仍是 ~/.dsh/surfcore（DSH 插件模式，老用户路径不变）。
+// 独立桌面版用 SURFCORE_DATA_DIR 指向自己的数据目录（config.json / state / 记忆 / 角色都在这里），
+// 不再把「运行数据」钉死在 DSH 的 home 下；DSH_HOME 本身保持不变，dsh-client 仍要读
+// ~/.dsh/.credentials.yaml 铸 cookie。
+export const SURFCORE_DATA_DIR = process.env.SURFCORE_DATA_DIR
+  ? path.resolve(String(process.env.SURFCORE_DATA_DIR))
+  : path.join(DSH_HOME, 'surfcore');
+export const STATE_DIR = SURFCORE_DATA_DIR;
 export const BACKUP_DIR = path.join(STATE_DIR, 'backups');
 export const MEMORY_DIR = path.join(STATE_DIR, 'memory');
 export const AUDIT_LOG = path.join(STATE_DIR, 'audit.jsonl');
@@ -24,12 +31,16 @@ export const EXT_STATE_FILE = path.join(STATE_DIR, 'extensions.json');
 export const PLUGIN_LOG = path.join(STATE_DIR, 'plugin.log');
 export const BRIDGE_SUPERVISOR_LOG = path.join(STATE_DIR, 'bridge-supervisor.log');
 
-const ROOT_CANDIDATES = [
-  // 显式覆盖优先（多实例 / 桥接不在本仓库旁边时用）。
+// 显式覆盖优先（多实例 / 独立桌面版把 config.json+state 放在自己的数据目录时用）。
+// 显式给了就不再跑探针：桌面版数据目录里没有 src/bridge.js，探针会把它拒掉。
+const EXPLICIT_ROOT = [
   process.env.SURFCORE_ROOT,
   process.env.SURFCORE_QQBOT_ROOT,
   // 兼容迁移前的旧环境变量名。
   process.env.QQBILI_QQBOT_ROOT,
+].map((s) => String(s ?? '').trim()).find(Boolean);
+
+const ROOT_CANDIDATES = [
   // 默认布局：<surfcore>/plugins/surfcore/lib/paths.js
   path.resolve(PLUGIN_ROOT, '..', '..'),
   path.resolve(PLUGIN_ROOT, '..', '..', '..'),
@@ -44,7 +55,9 @@ function looksLikeQqbotRoot(dir) {
   }
 }
 
-export const QQBOT_ROOT = ROOT_CANDIDATES.find(looksLikeQqbotRoot) || path.resolve(PLUGIN_ROOT, '..', '..');
+export const QQBOT_ROOT = EXPLICIT_ROOT
+  ? path.resolve(EXPLICIT_ROOT)
+  : (ROOT_CANDIDATES.find(looksLikeQqbotRoot) || path.resolve(PLUGIN_ROOT, '..', '..'));
 export const QQ_CONFIG = path.join(QQBOT_ROOT, 'config.json');
 export const QQ_CONFIG_EXAMPLE = path.join(QQBOT_ROOT, 'config.example.json');
 export const QQ_STATE_DIR = path.join(QQBOT_ROOT, 'state');

@@ -43,7 +43,6 @@ node scripts/test-console-ui.mjs --artifacts=docs/ui-verification
 - 模式及预设、角色创建与切换、静默模式、白名单、安全设置。
 - 二代配置上下两个保存按钮的完整 payload，时间单位、零值、工具开关、暂停及恢复。
 - 一代社交参数与会话阶段。
-- 黑话添加、搜索、标签切换、确认对话框与学习参数。
 - 测试消息、AI 提醒仅发送到 mock API。
 - 全部 24 次写请求与改造前的 API payload 基线逐项完全比较。
 - 手机 390px 与平板 768px 下九个视图没有页面级横向溢出。

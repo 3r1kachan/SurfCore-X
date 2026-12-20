@@ -112,8 +112,9 @@ await test('发现内置模块：至少 voice/bili/memory/minecraft/qq-extra', (
   }
 });
 
-await test('默认开关：voice 开；未声明则关', () => {
+await test('默认开关：voice 开、minecraft 关；未声明则关', () => {
   assert.equal(host.isEnabled('voice'), true);
+  assert.equal(host.isEnabled('minecraft'), false);
   assert.equal(host.isEnabled('no-such-module'), false);
 });
 
@@ -132,10 +133,11 @@ await test('配置：读取默认值 → 保存合法值 → 保存非法值被�
   assert.equal(host.configOf('voice').maxChars, 200, '失败后配置不应被改');
 });
 
-await test('工具白名单快照：启用中的工具不进 denied', () => {
+await test('工具白名单快照：停用的 minecraft 前缀进 denied', () => {
   const snap = host.toolsSnapshot();
   assert.ok(Array.isArray(snap.prefixes) && snap.prefixes.includes('mcp__snowluma__'));
   assert.ok(Array.isArray(snap.denied), 'toolsSnapshot 必须有 denied');
+  assert.ok(snap.denied.includes('mcp__minecraft__'), `denied 应含 minecraft，实际：${JSON.stringify(snap.denied)}`);
   assert.ok(!snap.denied.includes('mcp__snowluma__qq_send_voice'), '启用中的 voice 工具不该被拒');
 });
 
@@ -367,6 +369,31 @@ await test('超时：handler 不返回 → 抛 module.timeout 而不是挂住内
   assert.ok(error, '应超时抛错而不是一直等');
   assert.ok(['module.timeout', 'module.crash'].includes(error.code), `超时应是 module.timeout，实际 ${error?.code}`);
   assert.ok(elapsed < 5000, `超时要真的生效（用了 ${elapsed}ms）`);
+});
+
+await test('app.switches：声明被规范化，非法项丢弃，服务列表去重', async () => {
+  const host = createModuleHost({ pluginVersion: '0.7.23', getConfig: () => ({}) });
+  const m = host.normalizeManifest({
+    id: 'sw-demo', name: '开关演示', apiVersion: 1,
+    app: {
+      title: '开关演示',
+      switches: [
+        { id: 'mc', label: 'MC 操控', kind: 'mc' },
+        { id: 'voice', label: 'QQ 语音', kind: 'services', services: ['tts-edge', 'tts-breeze', 'tts-edge', 'bad service!'] },
+        { id: 'bad', label: '坏', kind: 'nope' },
+        { id: 'nosvc', label: '无服务', kind: 'services' },
+        { id: 'mc', label: '重复 id', kind: 'mc' },
+      ],
+    },
+  }, 'sw-demo', 'sw-demo', 'user');
+  assert.ok(m, 'manifest 应被接受');
+  const list = m.app.switches;
+  assert.equal(list.length, 2);
+  assert.deepEqual(list[0], { id: 'mc', label: 'MC 操控', kind: 'mc', title: '' });
+  assert.deepEqual(list[1], {
+    id: 'voice', label: 'QQ 语音', kind: 'services', title: '',
+    services: ['tts-edge', 'tts-breeze'],
+  });
 });
 
 

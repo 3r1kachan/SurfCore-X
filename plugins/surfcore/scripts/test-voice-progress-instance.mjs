@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const src = fs.readFileSync(path.resolve('../../src/bridge.js'), 'utf8');
+// The console server was extracted from bridge.js into bridge/console.js.
+// Read the module that owns the request handler and its voice-pack cache.
+const src = fs.readFileSync(path.resolve('../../src/bridge/console.js'), 'utf8');
 
 let failures = 0;
 const ok = (cond, label, extra = '') => {

@@ -3,8 +3,7 @@
 // 关键点：
 // 1. 桥接读插件写的 token-usage-daily.json，看见的是 QQ + B站 + 其他三类总额；
 // 2. QQ 分项到 100%、或总额到 100%，唤醒直接拦；80% 不拦；
-// 3. 黑话学习走「其他 / 总额」闸，不能后台偷烧；
-// 4. 快照过期时回落桥接自己的 ledger，不会把插件没写文件当成「今天 0 花费」。
+// 3. 快照过期时回落桥接自己的 ledger，不会把插件没写文件当成「今天 0 花费」。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -123,37 +122,7 @@ try {
   });
   assert.equal(h.tokenGuardWakeBlock('group:456', { wakeTimes: [] }), null, 'B站 分项额度不应拦 QQ 唤醒');
 
-  // 5. 黑话学习：其他 ¥2 / ¥1 → 拦；总额到顶也拦
-  writeJson(dailyPath, {
-    day, at: now, source: 'surfcore-plugin',
-    qq: { cost: 0, tokens: 0 },
-    bili: { cost: 0, tokens: 0 },
-    other: { cost: 2, tokens: 200_000 },
-    total: { cost: 2, tokens: 200_000 },
-    sessions: {},
-  });
-  writeJson(budgetPath, {
-    version: 1, updatedAt: now,
-    limits: {
-      qq: { cny: 8, tokens: null },
-      bili: { cny: null, tokens: null },
-      other: { cny: 1, tokens: null },
-      total: { cny: null, tokens: null },
-    },
-  });
-  assert.ok(h.learnerBudgetBlock(), '其他额度到 100% 时黑话学习必须停');
-  writeJson(budgetPath, {
-    version: 1, updatedAt: now,
-    limits: {
-      qq: { cny: 8, tokens: null },
-      bili: { cny: null, tokens: null },
-      other: { cny: null, tokens: null },
-      total: { cny: 2, tokens: null },
-    },
-  });
-  assert.ok(h.learnerBudgetBlock(), '总额度到 100% 时黑话学习必须停');
-
-  // 6. 快照过期：不能把插件没写文件当成 0 花费；回落 bridge-ledger（这里没有采样 → 0，不拦）
+  // 5. 快照过期：不能把插件没写文件当成 0 花费；回落 bridge-ledger（这里没有采样 → 0，不拦）
   writeJson(dailyPath, {
     day, at: now - 20 * 60 * 1000, source: 'surfcore-plugin',
     qq: { cost: 9, tokens: 9_000_000 },

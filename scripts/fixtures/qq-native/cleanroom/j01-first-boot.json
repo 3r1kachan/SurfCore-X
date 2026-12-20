@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "cleanroom.j01.first-boot",
+  "journeyStep": "J01",
+  "synthetic": true,
+  "provenance": {
+    "sourceType": "synthetic-fixture",
+    "generator": "W1-12 / WS10 hand-authored offline fixture",
+    "containsRealAccountData": false,
+    "containsThirdPartyArtifact": false,
+    "sampleGeneration": "按验收契约手写；未抓包、未录制、未从第三方项目派生"
+  },
+  "description": "J01 新机首次启动：只装 SurfCore、无 SDK、未登录时的期望投影；期望值待后续实现断言。",
+  "pendingImplementation": ["W1-05", "W1-08"],
+  "operator": {
+    "uin": "900000001",
+    "nickname": "合成号主甲",
+    "avatar": { "placeholder": true, "label": "SYNTHETIC_AVATAR_PLACEHOLDER" }
+  },
+  "input": {
+    "install": { "onlySurfCore": true, "sdkInstalled": false, "thirdPartyRuntimeInstalled": false },
+    "config": { "qq": { "enabled": true, "backend": "native" } }
+  },
+  "expected": {
+    "page": {
+      "reachable": true,
+      "backend": "native",
+      "lifecycle": "stopped",
+      "loginState": "idle",
+      "transport": "offline"
+    },
+    "visibility": { "healthy": false, "indicator": "not-green", "label": "待扫码" },
+    "loginEntry": { "visible": true, "action": "login.start", "label": "扫码登录" },
+    "failureExamples": [
+      {
+        "ok": false,
+        "code": "NOT_STARTED",
+        "error": "QQ 运行时尚未启动",
+        "hint": "在 QQ 设置页启用并扫码登录"
+      },
+      {
+        "ok": false,
+        "code": "BACKEND_UNAVAILABLE",
+        "error": "原生后端暂不可用",
+        "hint": "重新检查安装，或按提示切换到可选后端"
+      },
+      {
+        "ok": false,
+        "code": "CONFIG_INVALID",
+        "error": "QQ 配置无效",
+        "hint": "按提示修正配置后重试"
+      }
+    ],
+    "forbidden": ["healthy-true-before-login", "crash-when-sdk-missing"]
+  },
+  "pendingAssertions": [
+    "J01 默认后端 native；qq.enabled=false 时不启动；无 SDK 时不崩溃。",
+    "J01 未登录时 health.healthy=false，UI 不显示绿点。",
+    "J01 失败路径显示 code/error/hint，且页面提供重试或切换入口。"
+  ]
+}

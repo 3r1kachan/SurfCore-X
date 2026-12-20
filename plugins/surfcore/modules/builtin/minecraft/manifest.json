@@ -1,0 +1,113 @@
+{
+  "id": "minecraft",
+  "name": "Minecraft",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "kind": "plugin",
+  "description": "让她能进服务器陪你玩：连接、寻路、挖矿、打怪、说话。默认关闭——它需要一个独立的 mc-mcp 进程和一台 Java 服务器，不适合所有人。",
+  "installHint": "需要在 DSH 里注册一个 MCP server：id `mcp-minecraft`，命令 `node <仓库>/extras/mc-mcp/server.mjs`。注册本身不随模块开关，模块负责工具白名单与安全策略。",
+  "author": "SurfCore-X",
+  "defaultEnabled": false,
+  "permissions": [
+    "shell",
+    "net"
+  ],
+  "deps": [],
+  "provides": [
+    "minecraft.tools"
+  ],
+  "tools": [
+    {
+      "name": "mcp__minecraft__",
+      "description": "整个 Minecraft 工具组（connect/status/goto/collect/attack/chat…）"
+    }
+  ],
+  "app": {
+    "title": "MC 操控",
+    "icon": "gamepad",
+    "order": 80,
+    "ui": "mc",
+    "toggleLabel": "MC 操控",
+    "sections": [
+      { "id": "overview", "title": "电脑操控（Minecraft）", "order": 80, "icon": "gamepad" }
+    ],
+    "switches": [
+      {
+        "id": "mc",
+        "label": "MC 操控",
+        "kind": "mc",
+        "title": "点击启动/停止 MC 唤醒器（mc-mcp）；需要 Minecraft 模块已启用"
+      }
+    ]
+  },
+  "panel": {
+    "title": "Minecraft",
+    "icon": "gamepad",
+    "order": 80,
+    "sections": [
+      {
+        "title": "服务器",
+        "note": "离线服随便填用户名；正版服要填邮箱与密码，密码只存在本机。",
+        "fields": [
+          "host",
+          "port",
+          "username",
+          "version"
+        ]
+      },
+      {
+        "title": "行为",
+        "fields": [
+          "autoConnect",
+          "allowAttack",
+          "safeRadius"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "host": {
+      "type": "string",
+      "label": "服务器地址",
+      "default": "127.0.0.1",
+      "placeholder": "mc.example.com"
+    },
+    "port": {
+      "type": "port",
+      "label": "端口",
+      "default": 25565
+    },
+    "username": {
+      "type": "string",
+      "label": "游戏内名字",
+      "default": "SurfCoreX",
+      "hint": "离线服可以随便起；正版服要用你的正版 ID。"
+    },
+    "version": {
+      "type": "string",
+      "label": "协议版本",
+      "default": "",
+      "placeholder": "留空＝自动协商",
+      "advanced": true
+    },
+    "autoConnect": {
+      "type": "boolean",
+      "label": "启动后自动连服",
+      "default": false
+    },
+    "allowAttack": {
+      "type": "boolean",
+      "label": "允许攻击怪物",
+      "default": true,
+      "hint": "永远不允许攻击玩家——这条写死在 mc-mcp 里。"
+    },
+    "safeRadius": {
+      "type": "integer",
+      "label": "离家多远就不去",
+      "default": 128,
+      "min": 16,
+      "max": 4096,
+      "unit": "格"
+    }
+  }
+}
